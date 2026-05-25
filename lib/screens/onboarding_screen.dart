@@ -1,0 +1,543 @@
+import 'dart:ui';
+import 'package:flutter/material.dart';
+import 'package:google_sign_in/google_sign_in.dart';
+import '../constants/app_constants.dart';
+import '../services/api_service.dart';
+import 'face_auth_screen.dart';
+import 'warehouse_manager_screen.dart';
+import 'wholesaler_screen.dart';
+import 'logistics_screen.dart';
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  OnboardingScreen — 4-role animated login/register
+// ═══════════════════════════════════════════════════════════════════════════
+
+enum _Role { none, farmer, warehouse, wholesaler, logistics }
+
+class OnboardingScreen extends StatefulWidget {
+  final void Function(String action) onAction;
+  final void Function(Map<String, dynamic> loginData)? onLoginSuccess;
+  final VoidCallback? onFaceLogin;
+
+  const OnboardingScreen({
+    super.key,
+    required this.onAction,
+    this.onLoginSuccess,
+    this.onFaceLogin,
+  });
+
+  @override
+  State<OnboardingScreen> createState() => _OnboardingScreenState();
+}
+
+class _OnboardingScreenState extends State<OnboardingScreen>
+    with TickerProviderStateMixin {
+
+  _Role _selected = _Role.none;
+  bool  _googleLoading = false;
+
+  final ValueNotifier<bool> _isTypingNotifier = ValueNotifier(false);
+
+  // Panel slide animation
+  late AnimationController _panelCtrl;
+  late Animation<Offset>   _panelSlide;
+  late AnimationController _bgCtrl;
+  late Animation<double>   _bgFade;
+
+  @override
+  void initState() {
+    super.initState();
+    _panelCtrl = AnimationController(vsync: this,
+        duration: const Duration(milliseconds: 420));
+    _panelSlide = Tween<Offset>(begin: const Offset(0, 1), end: Offset.zero)
+        .animate(CurvedAnimation(parent: _panelCtrl, curve: Curves.easeOutCubic));
+    _bgCtrl = AnimationController(vsync: this,
+        duration: const Duration(milliseconds: 500));
+    _bgFade = CurvedAnimation(parent: _bgCtrl, curve: Curves.easeInOut);
+  }
+
+  @override
+  void dispose() {
+    _panelCtrl.dispose();
+    _bgCtrl.dispose();
+    _isTypingNotifier.dispose();
+    super.dispose();
+  }
+
+  void _selectRole(_Role role) {
+    if (_selected == role) {
+      // Deselect
+      _panelCtrl.reverse();
+      _bgCtrl.reverse();
+      setState(() => _selected = _Role.none);
+    } else {
+      final wasNone = _selected == _Role.none;
+      setState(() => _selected = role);
+      if (wasNone) {
+        _bgCtrl.forward();
+        _panelCtrl.forward();
+      } else {
+        _bgCtrl.forward(from: 0.5);
+      }
+    }
+  }
+
+  String get _gifAsset {
+    switch (_selected) {
+      case _Role.farmer:    return 'assets/animations/farmer.gif';
+      case _Role.warehouse: return 'assets/animations/warehouse.gif';
+      case _Role.wholesaler:return 'assets/animations/wholesaler.gif';
+      case _Role.logistics: return 'assets/animations/logistics.gif';
+      default:              return '';
+    }
+  }
+
+  Color get _roleColor {
+    switch (_selected) {
+      case _Role.farmer:    return const Color(0xFF2E7D32);
+      case _Role.warehouse: return const Color(0xFF7B1FA2);
+      case _Role.wholesaler:return const Color(0xFFE65100);
+      case _Role.logistics: return const Color(0xFF0277BD);
+      default:              return const Color(0xFF2E7D32);
+    }
+  }
+
+  String get _roleTitle {
+    switch (_selected) {
+      case _Role.farmer:    return 'Farmer Login';
+      case _Role.warehouse: return 'Warehouse Manager';
+      case _Role.wholesaler:return 'Wholesaler';
+      case _Role.logistics: return 'Logistics Partner';
+      default:              return '';
+    }
+  }
+
+  String get _roleSubtitle {
+    switch (_selected) {
+      case _Role.farmer:    return 'AI-powered precision farming';
+      case _Role.warehouse: return 'Manage your storage facilities';
+      case _Role.wholesaler:return 'Buy crops from farmers directly';
+      case _Role.logistics: return 'Track & manage deliveries';
+      default:              return '';
+    }
+  }
+
+  Future<void> _handleGoogleSignIn() async {
+    setState(() => _googleLoading = true);
+    try {
+      final gsi    = GoogleSignIn(scopes: ['email','profile']);
+      final acct   = await gsi.signIn();
+      if (acct == null) { setState(() => _googleLoading = false); return; }
+      final auth   = await acct.authentication;
+      final result = await ApiService.googleSignIn(
+          idToken: auth.idToken ?? '');
+      if (!mounted) return;
+      widget.onLoginSuccess?.call(result);
+    } catch (_) {}
+    if (mounted) setState(() => _googleLoading = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final size = MediaQuery.of(context).size;
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: Stack(children: [
+
+        // ── Static background image ────────────────────────────────────
+        Positioned.fill(
+          child: Image.asset('assets/images/login_bg.jpg',
+              fit: BoxFit.cover)),
+
+        // ── Role GIF overlay (fades in on role tap) ────────────────────
+        if (_selected != _Role.none && _gifAsset.isNotEmpty)
+          Positioned.fill(
+            child: FadeTransition(
+              opacity: _bgFade,
+              child: Image.asset(_gifAsset, fit: BoxFit.cover,
+                  key: ValueKey(_gifAsset)),
+            )),
+
+        // ── Dark gradient overlay ─────────────────────────────────────
+        Positioned.fill(
+          child: Container(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  Colors.black.withOpacity(0.45),
+                  Colors.black.withOpacity(0.30),
+                  Colors.black.withOpacity(0.70),
+                  Colors.black.withOpacity(0.92),
+                ],
+                stops: const [0.0, 0.3, 0.65, 1.0],
+              ))),
+        ),
+
+        // ── Top section: logo + tagline ───────────────────────────────
+        SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                const Icon(Icons.agriculture_rounded, color: Colors.white, size: 28),
+                const SizedBox(width: 8),
+                const Text('cropO',
+                    style: TextStyle(fontSize: 26, fontWeight: FontWeight.w900,
+                        color: Colors.white, letterSpacing: -0.5)),
+                const SizedBox(width: 6),
+                Container(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  decoration: BoxDecoration(
+                      color: Colors.green.withOpacity(0.3),
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: Colors.green.shade300, width: 1)),
+                  child: const Text('AI', style: TextStyle(fontSize: 10,
+                      fontWeight: FontWeight.w900, color: Colors.greenAccent))),
+              ]),
+              const SizedBox(height: 6),
+              Text(
+                _selected == _Role.none
+                    ? 'Smart farming, powered by AI'
+                    : _roleSubtitle,
+                style: TextStyle(fontSize: 13,
+                    color: Colors.white.withOpacity(0.75),
+                    fontWeight: FontWeight.w500)),
+            ])),
+        ),
+
+        // ── Role cards grid ───────────────────────────────────────────
+        Positioned(
+          left: 0, right: 0,
+          bottom: _selected == _Role.none ? 60 : size.height * 0.44,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: Column(children: [
+              if (_selected == _Role.none)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 16),
+                  child: Text('Choose your role to get started',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white.withOpacity(0.9)))),
+              Row(children: [
+                _roleCard(_Role.farmer,    '🌾', 'Farmer',    const Color(0xFF2E7D32)),
+                const SizedBox(width: 12),
+                _roleCard(_Role.warehouse, '🏭', 'Warehouse', const Color(0xFF7B1FA2)),
+              ]),
+              const SizedBox(height: 12),
+              Row(children: [
+                _roleCard(_Role.wholesaler,'📦', 'Wholesaler',const Color(0xFFE65100)),
+                const SizedBox(width: 12),
+                _roleCard(_Role.logistics, '🚛', 'Logistics', const Color(0xFF0277BD)),
+              ]),
+            ])),
+        ),
+
+        // ── Login/Register panel (slides up when role selected) ───────
+        if (_selected != _Role.none)
+          Positioned(
+            left: 0, right: 0, bottom: 0,
+            child: SlideTransition(
+              position: _panelSlide,
+              child: _loginPanel(),
+            )),
+      ]),
+    );
+  }
+
+  // ── Role card ─────────────────────────────────────────────────────────
+  Widget _roleCard(_Role role, String emoji, String label, Color color) {
+    final selected = _selected == role;
+    return Expanded(
+      child: GestureDetector(
+        onTap: () => _selectRole(role),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeOutCubic,
+          height: selected ? 90 : 82,
+          decoration: BoxDecoration(
+            color: selected
+                ? color.withOpacity(0.85)
+                : Colors.white.withOpacity(0.10),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+                color: selected ? color : Colors.white.withOpacity(0.25),
+                width: selected ? 2.5 : 1.5),
+            boxShadow: selected ? [BoxShadow(
+                color: color.withOpacity(0.5), blurRadius: 20,
+                offset: const Offset(0, 6))] : null,
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(19),
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Row(children: [
+                  Text(emoji, style: TextStyle(fontSize: selected ? 26 : 22)),
+                  const SizedBox(width: 10),
+                  Expanded(child: Text(label,
+                      style: TextStyle(
+                          fontSize: 13, fontWeight: FontWeight.w800,
+                          color: selected ? Colors.white : Colors.white.withOpacity(0.85)))),
+                  if (selected)
+                    const Icon(Icons.check_circle_rounded, color: Colors.white, size: 16),
+                ]),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ── Login/Register panel ──────────────────────────────────────────────
+  Widget _loginPanel() {
+    final color = _roleColor;
+    return Container(
+      padding: EdgeInsets.fromLTRB(24, 20, 24, MediaQuery.of(context).padding.bottom + 24),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+        boxShadow: [BoxShadow(
+            color: Colors.black.withOpacity(0.25), blurRadius: 24, offset: const Offset(0,-4))],
+      ),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        // Handle
+        Container(width: 40, height: 4,
+            decoration: BoxDecoration(color: Colors.grey.shade300,
+                borderRadius: BorderRadius.circular(2))),
+        const SizedBox(height: 16),
+        // Role indicator
+        Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          Container(padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(color: color.withOpacity(0.10), shape: BoxShape.circle),
+            child: Icon(_roleIcon(_selected), color: color, size: 22)),
+          const SizedBox(width: 10),
+          Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(_roleTitle, style: TextStyle(
+                fontSize: 17, fontWeight: FontWeight.w900, color: color)),
+            Text(_roleSubtitle, style: const TextStyle(
+                fontSize: 11, color: Colors.black38, fontWeight: FontWeight.w500)),
+          ]),
+        ]),
+        const SizedBox(height: 20),
+        const Divider(height: 1),
+        const SizedBox(height: 16),
+
+        if (_selected == _Role.farmer) ...[
+          // Register
+          _panelBtn('Register My Farm', Icons.agriculture_rounded, color, () {
+            widget.onAction('register');
+          }),
+          const SizedBox(height: 10),
+          // Google
+          _panelBtn(_googleLoading ? 'Signing in…' : 'Continue with Google',
+              Icons.account_circle_rounded, Colors.blue, _googleLoading ? null : _handleGoogleSignIn,
+              outlined: true),
+          const SizedBox(height: 10),
+          // Phone
+          _panelBtn('Login with Phone', Icons.phone_rounded, Colors.grey.shade700,
+              () => _showPhoneLogin(context), outlined: true),
+          const SizedBox(height: 10),
+          // Face ID
+          _panelBtn('Face ID', Icons.face_retouching_natural, Colors.indigo,
+              () => Navigator.of(context).push(MaterialPageRoute(
+                builder: (_) => FaceAuthScreen(
+                  mode: FaceAuthMode.verify,
+                  onSuccess: () { Navigator.of(context).pop(); widget.onFaceLogin?.call(); },
+                  onSkip:    () => Navigator.of(context).pop(),
+                ))), outlined: true),
+        ] else if (_selected == _Role.warehouse) ...[
+          _panelBtn('Register Warehouse', Icons.warehouse_rounded, color, () {
+            Navigator.of(context).push(MaterialPageRoute(
+                builder: (_) => WarehouseManagerScreen(
+                    startView: WMView.register,
+                    onBack: () => Navigator.of(context).pop())));
+          }),
+          const SizedBox(height: 10),
+          _panelBtn('Login to Dashboard', Icons.login_rounded, color,
+              () => Navigator.of(context).push(MaterialPageRoute(
+                  builder: (_) => WarehouseManagerScreen(
+                      startView: WMView.login,
+                      onBack: () => Navigator.of(context).pop()))),
+              outlined: true),
+        ] else if (_selected == _Role.wholesaler) ...[
+          _panelBtn('Register as Wholesaler', Icons.shopping_cart_rounded, color, () {
+            Navigator.of(context).push(MaterialPageRoute(
+                builder: (_) => WholesalerScreen(
+                    startView: WSView.register,
+                    onBack: () => Navigator.of(context).pop())));
+          }),
+          const SizedBox(height: 10),
+          _panelBtn('Login to Marketplace', Icons.login_rounded, color,
+              () => Navigator.of(context).push(MaterialPageRoute(
+                  builder: (_) => WholesalerScreen(
+                      startView: WSView.login,
+                      onBack: () => Navigator.of(context).pop()))),
+              outlined: true),
+        ] else if (_selected == _Role.logistics) ...[
+          _panelBtn('Register as Logistics Partner', Icons.local_shipping_rounded, color, () {
+            Navigator.of(context).push(MaterialPageRoute(
+                builder: (_) => LogisticsScreen(
+                    startView: LogisticsView.register,
+                    onBack: () => Navigator.of(context).pop())));
+          }),
+          const SizedBox(height: 10),
+          _panelBtn('Login to Dashboard', Icons.login_rounded, color,
+              () => Navigator.of(context).push(MaterialPageRoute(
+                  builder: (_) => LogisticsScreen(
+                      startView: LogisticsView.login,
+                      onBack: () => Navigator.of(context).pop()))),
+              outlined: true),
+        ],
+      ]),
+    );
+  }
+
+  IconData _roleIcon(_Role r) {
+    switch (r) {
+      case _Role.farmer:    return Icons.agriculture_rounded;
+      case _Role.warehouse: return Icons.warehouse_rounded;
+      case _Role.wholesaler:return Icons.shopping_cart_rounded;
+      case _Role.logistics: return Icons.local_shipping_rounded;
+      default:              return Icons.person_rounded;
+    }
+  }
+
+  Widget _panelBtn(String label, IconData icon, Color color, VoidCallback? onTap,
+      {bool outlined = false, bool disabled = false}) {
+    return SizedBox(
+      width: double.infinity,
+      child: outlined
+          ? OutlinedButton.icon(
+              onPressed: disabled ? null : onTap,
+              icon: Icon(icon, size: 18),
+              label: Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: color,
+                side: BorderSide(color: color.withOpacity(0.5), width: 1.5),
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              ))
+          : ElevatedButton.icon(
+              onPressed: disabled ? null : onTap,
+              icon: Icon(icon, size: 18),
+              label: Text(label, style: const TextStyle(fontWeight: FontWeight.w800)),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: color,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                elevation: 3,
+              )),
+    );
+  }
+
+  // ── Phone login sheet (farmer only) ──────────────────────────────────
+  void _showPhoneLogin(BuildContext context) {
+    final phoneCtrl = TextEditingController();
+    final passCtrl  = TextEditingController();
+    bool loading     = false;
+    bool obscurePass = true;
+    String? error;
+
+    phoneCtrl.addListener(() => _isTypingNotifier.value =
+        phoneCtrl.text.isNotEmpty || passCtrl.text.isNotEmpty);
+    passCtrl.addListener(()  => _isTypingNotifier.value =
+        phoneCtrl.text.isNotEmpty || passCtrl.text.isNotEmpty);
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => StatefulBuilder(
+        builder: (ctx, setSheet) {
+          Future<void> doLogin() async {
+            final phone = phoneCtrl.text.trim();
+            final pass  = passCtrl.text;
+            if (phone.isEmpty || pass.isEmpty) {
+              setSheet(() => error = 'Please enter phone and password.'); return;
+            }
+            setSheet(() { loading = true; error = null; });
+            try {
+              final result = await ApiService.login(
+                  phoneNumber: phone, password: pass);
+              if (!context.mounted) return;
+              Navigator.of(context).pop();
+              widget.onLoginSuccess?.call(result);
+            } catch (e) {
+              setSheet(() { loading = false;
+                error = e.toString().replaceAll(RegExp(r'^[A-Za-z]+Exception:\s*'), ''); });
+            }
+          }
+
+          return Padding(
+            padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
+            child: Container(
+              padding: const EdgeInsets.all(24),
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Container(width: 40, height: 4,
+                    decoration: BoxDecoration(color: Colors.grey.shade300,
+                        borderRadius: BorderRadius.circular(2))),
+                const SizedBox(height: 18),
+                const Text('Farmer Login', style: TextStyle(
+                    fontSize: 18, fontWeight: FontWeight.w900)),
+                const SizedBox(height: 16),
+                TextField(controller: phoneCtrl,
+                  keyboardType: TextInputType.phone,
+                  decoration: InputDecoration(
+                    labelText: 'Phone / Username',
+                    prefixIcon: const Icon(Icons.phone_rounded, size: 18,
+                        color: Color(0xFF2E7D32)),
+                    filled: true, fillColor: Colors.grey.shade50,
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                    enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12),
+                        borderSide: BorderSide(color: Colors.grey.shade200)),
+                    focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(color: Color(0xFF2E7D32), width: 2)))),
+                const SizedBox(height: 12),
+                StatefulBuilder(builder: (_, setSub) =>
+                  TextField(controller: passCtrl, obscureText: obscurePass,
+                    decoration: InputDecoration(
+                      labelText: 'Password',
+                      prefixIcon: const Icon(Icons.lock_rounded, size: 18,
+                          color: Color(0xFF2E7D32)),
+                      suffixIcon: IconButton(
+                          icon: Icon(obscurePass ? Icons.visibility_off : Icons.visibility,
+                              size: 18, color: Colors.grey),
+                          onPressed: () => setSub(() => obscurePass = !obscurePass)),
+                      filled: true, fillColor: Colors.grey.shade50,
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12),
+                          borderSide: BorderSide(color: Colors.grey.shade200)),
+                      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12),
+                          borderSide: const BorderSide(color: Color(0xFF2E7D32), width: 2))))),
+                if (error != null) ...[
+                  const SizedBox(height: 10),
+                  Text(error!, style: TextStyle(color: Colors.red.shade600, fontSize: 12)),
+                ],
+                const SizedBox(height: 16),
+                SizedBox(width: double.infinity,
+                  child: ElevatedButton(
+                    onPressed: loading ? null : doLogin,
+                    style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF2E7D32),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 16),
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14))),
+                    child: loading
+                        ? const SizedBox(width: 20, height: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                        : const Text('Login', style: TextStyle(
+                            fontSize: 16, fontWeight: FontWeight.w800)))),
+              ])));
+        })).then((_) => _isTypingNotifier.value = false);
+  }
+}

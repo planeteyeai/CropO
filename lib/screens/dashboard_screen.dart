@@ -1,0 +1,5996 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:developer' as dev;
+import 'dart:math';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+import 'package:fl_chart/fl_chart.dart';
+import 'package:intl/intl.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:latlong2/latlong.dart';
+import 'package:geolocator/geolocator.dart';
+import '../constants/app_constants.dart';
+import '../widgets/common_widgets.dart';
+import '../widgets/weather_widgets.dart';
+import '../widgets/market_marquee_widget.dart';
+import '../widgets/windy_overlay.dart';
+import '../widgets/live_environment_overlay.dart';
+import '../widgets/wind_particles_overlay.dart';
+import '../widgets/rain_overlay.dart';
+import '../widgets/weather_alert_banner.dart';
+import '../widgets/cluster_fab.dart';
+import '../services/weather_service.dart';
+import '../services/plot_layer_api.dart';
+import '../services/soil_param_api.dart';
+import 'side_panels.dart';
+import 'face_auth_screen.dart';
+import 'chatbot_screen.dart';
+import '../widgets/api_debug_panel.dart';
+import '../main.dart' show appLocale;
+import 'ai_recommendation_centre.dart';
+import '../constants/app_strings.dart';
+import 'insights_screen.dart';
+import 'market_storage_screen.dart';
+import '../widgets/crop_field_overlay.dart';
+import '../widgets/farm_bubble_popup.dart';
+import '../services/streak_service.dart';
+import '../services/api_service.dart';
+import '../config/app_env.dart';
+import 'alert_feed_screen.dart' show ActionableAlert;
+import '../widgets/farmer_animations.dart';
+
+class DashboardScreen extends StatefulWidget {
+  final FieldModel field;
+  final List<FieldModel> fields;
+  final List<AlertModel> alerts;
+  final String userName;
+  final int streak;
+  final int longestStreak;
+  final bool isNewDayOpen;
+  /// True when the farmer just registered — triggers the app tour immediately
+  final bool isFirstTime;
+  final void Function(String) onSelectField;
+  final Future<void> Function(String) onDeleteField;
+  final void Function(String, String) onRenameField;
+  final VoidCallback onAddNewField;
+  final void Function(String) onResolveAlert;
+  final Future<void> Function() onLogout;
+  /// Alert tapped from the feed — dashboard will zoom to it and open the panel
+  final ActionableAlert? pendingAlert;
+  /// Full list of actionable alerts for AI Recommendation Centre
+  final List<ActionableAlert> actionableAlerts;
+
+  const DashboardScreen({
+    super.key,
+    required this.field,
+    required this.fields,
+    required this.alerts,
+    required this.userName,
+    this.streak        = 0,
+    this.longestStreak = 0,
+    this.isNewDayOpen  = false,
+    this.isFirstTime   = false,
+    required this.onSelectField,
+    required this.onDeleteField,
+    required this.onRenameField,
+    required this.onAddNewField,
+    required this.onResolveAlert,
+    required this.onLogout,
+    this.pendingAlert,
+    this.actionableAlerts = const [],
+  });
+
+  @override
+  State<DashboardScreen> createState() => _DashboardScreenState();
+}
+
+class _DashboardScreenState extends State<DashboardScreen>
+    with TickerProviderStateMixin {
+
+  // ── Static: persists across plot switches within the same app session ──
+  static bool _tourDone = false;
+  ActivePanel _panel = ActivePanel.none;
+  bool _is3D = false;
+  bool _showMapSettings = false;
+  String _mapType = 'satellite';
+  bool _showProfile     = false;   // profile/settings panel
+  bool _showFaceEnroll  = false;   // face enroll from profile settings
+  bool _loggingOut      = false;
+  bool _showStreakToast  = false;  // new-day streak celebration toast
+  final MapController _mapCtrl    = MapController();
+  final MapController _miniMapCtrl = MapController();
+  StreamSubscription<MapEvent>? _mapSyncSub;
+
+  LatLng? _userPos;
+  bool _showingUserLoc = false; // toggles between user location and field
+  double _bearing = 0;
+  double _deviceHeading = 0; // device compass heading (like Google Maps arrow)
+  bool _isMoving = false;     // true when walking speed > 0.5 m/s
+  String? _distance;
+
+  // ── Footprint trail ──────────────────────────────────────────────
+  final List<LatLng> _footprintTrail = [];
+  final List<double> _footprintOpacity = [];
+  static const int _maxFootprints = 40;  // max trail length
+
+  // ── Weather ──────────────────────────────────────────────────────
+  WeatherData? _weather;
+  bool _weatherLoading = true;
+  bool _showDebug = false;       // API debug panel
+
+  // ── Cluster FAB state ─────────────────────────────────────────
+  String? _openCluster; // 'ai_help' | 'farm_board' | 'map_layers' | null
+  bool _showClusterFabs = false; // gear/cross toggle: false = hidden, true = visible
+
+  // ── Crop visualization (maize tiles, vector crops, etc.) ──────
+  bool _showCrops = true;
+
+  /// Railway analysis raster overlays (GROWTH / WATER / SOIL / PESTS tile URLs)
+  static const _plotLayerOrder = ['GROWTH', 'WATER', 'SOIL', 'PESTS'];
+  final Map<String, String> _plotAnalysisTileUrls = {};
+
+  // ── Live environment animations ────────────────────────────────
+  late AnimationController _pulseCtrl;
+
+  // ── Main map field-data popup ────────────────────────────────────
+  bool _showFieldPopup    = false;
+  // Alert pin — shown on map when farmer taps an alert card
+  LatLng? _alertPinPos;
+  String? _alertPinType;
+  String? _alertMsg;  // pest|water|soil|growth|weather|harvest
+  bool _loadingFieldPopup = false;
+  Map<String, String> _fieldPopupValues = {};
+  // Pre-fetched compact values (icon → numeric string) ready before tap
+  Map<String, String> _bgValues = {};
+  bool _bgFetching = false;
+  bool _bgReady    = false;
+  // Tap position for the floating popup
+  Offset _popupTapPos = Offset.zero;
+  // Tapped lat/lng for pixel-status API call
+  LatLng? _popupTapLatLng;
+  Timer? _popupDismissTimer;
+  // Wind animation toggle
+  bool _windEnabled = true;
+  // Dynamic engagement popup — new comic bubble system
+  Timer? _engageTimer;
+  Timer? _layerReminderTimer;   // fires 10 min after a layer is applied
+  FarmBubbleConfig? _bubbleConfig;
+  // ── Pixel-status live data for the tapped point ──────────────────
+  PixelStatusResult? _pixelStatus;
+  bool _pixelStatusLoading = false;
+
+
+  // ── DRONE / CINEMATIC VIEW ────────────────────────────────────────
+  bool   _droneMode    = false;
+  double _droneBearing = 30.0;
+  double _droneTilt    = 0.38;   // Google-Maps-like 22° (0.38 rad). Slider: 0→0.62
+  AnimationController? _flightAnim;
+  double _fLat = 0, _fLng = 0, _fZoom = 2, _fRot = 0;
+  double _tLat = 0, _tLng = 0, _tZoom = 18, _tRot = 0;
+
+  // ── Farmer animation states ───────────────────────────────────────
+  bool _showFarmerSplash   = true;   // walk-in splash on open
+  bool _showFarmerGreeting = false;  // hi bubble from bottom bar
+  bool _showAppTour        = false;  // app tour
+
+  // ── Tour spotlight GlobalKeys — used to get exact render positions ─
+  final GlobalKey _tourKeyActiveField = GlobalKey();
+  final GlobalKey _tourKeyWeather     = GlobalKey();
+  final GlobalKey _tourKeyGear        = GlobalKey();
+  final GlobalKey _tourKeyAiHelp      = GlobalKey();
+  final GlobalKey _tourKeyFarmBoard   = GlobalKey();
+  final GlobalKey _tourKeyMapLayers   = GlobalKey();
+  final GlobalKey _tourKeyMyLands     = GlobalKey();
+  final GlobalKey _tourKeyDroneView    = GlobalKey();
+  final GlobalKey _tourKeyLeftFab      = GlobalKey();
+
+  // ── Google Earth zoom-in animation ───────────────────────────────
+  late AnimationController _zoomInCtrl;
+  late Animation<double>   _zoomAnim;
+  late Animation<double>   _latAnim;
+  late Animation<double>   _lngAnim;
+  bool _zoomInDone = false;
+  LatLng? _zoomTarget;
+
+  @override
+  void initState() {
+    super.initState();
+    _startLocationWatch();
+    // Fetch weather for the field center immediately
+    _fetchWeather(widget.field.center[0], widget.field.center[1]);
+
+    // ── Drone view flight animation ───────────────────────────────
+    _flightAnim = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1800),
+    )..addListener(_onFlightTick);
+
+    _pulseCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 3),
+    )..repeat(reverse: true);
+
+    // Google Earth zoom-in — 5-second fly-in from whole earth to field
+    _zoomTarget = LatLng(widget.field.center[0], widget.field.center[1]);
+    _zoomInCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 8500),
+    );
+    // Zoom: starts at 2 (whole earth), ends at 18 (field level)
+    // Uses a custom easeIn curve — slow at start, accelerates as it "falls"
+    _zoomAnim = Tween<double>(begin: 2.0, end: 18.0).animate(
+      CurvedAnimation(parent: _zoomInCtrl,
+          curve: const _EarthZoomCurve()),
+    );
+    // Lat/Lng: fly from near (0,0) centre of earth toward the field
+    _latAnim = Tween<double>(
+      begin: 20.5937,  // India geographic centre
+      end:   widget.field.center[0],
+    ).animate(CurvedAnimation(parent: _zoomInCtrl,
+        curve: const Interval(0.20, 1.0, curve: Curves.easeInOutCubic)));
+    _lngAnim = Tween<double>(
+      begin: 78.9629,  // India geographic centre
+      end:   widget.field.center[1],
+    ).animate(CurvedAnimation(parent: _zoomInCtrl,
+        curve: const Interval(0.20, 1.0, curve: Curves.easeInOutCubic)));
+
+    // Trigger the fly-in after the map is ready
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _startZoomIn(widget.field);
+      // Start syncing mini-map with every main-map camera change
+      _mapSyncSub = _mapCtrl.mapEventStream.listen((event) {
+        if (!mounted) return;
+        try {
+          _miniMapCtrl.move(event.camera.center, event.camera.zoom);
+        } catch (_) {}
+      });
+    });
+
+    // Pre-fetch field analysis values in background so popup shows instantly
+    WidgetsBinding.instance.addPostFrameCallback((_) => _bgFetchValues());
+
+    // Show streak celebration toast on the first frame if this is a new day open
+    if (widget.isNewDayOpen && widget.streak > 0) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          setState(() => _showStreakToast = true);
+          Future.delayed(const Duration(seconds: 4), () {
+            if (mounted) setState(() => _showStreakToast = false);
+          });
+        }
+      });
+    }
+
+    // ── Handle alert tap — zoom to exact plant-level hotspot + show pin ──
+    if (widget.pendingAlert != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        Future.delayed(const Duration(milliseconds: 600), () {
+          if (!mounted) return;
+          final a = widget.pendingAlert!;
+
+          if (a.hotspotLat != null && a.hotspotLng != null) {
+            final pinPos = LatLng(a.hotspotLat!, a.hotspotLng!);
+            setState(() {
+              _alertPinPos  = pinPos;
+              _alertPinType = a.type;
+              _alertMsg     = '${a.title} — ${a.message}';
+            });
+            _mapCtrl.move(pinPos, 22.0);
+          } else if (a.polygon.isNotEmpty) {
+            final lats = a.polygon.map((p) => p[0]).toList();
+            final lngs = a.polygon.map((p) => p[1]).toList();
+            _mapCtrl.fitCamera(CameraFit.bounds(
+              bounds: LatLngBounds(
+                LatLng(lats.reduce(min), lngs.reduce(min)),
+                LatLng(lats.reduce(max), lngs.reduce(max)),
+              ),
+              padding: const EdgeInsets.all(40),
+              maxZoom: 22,
+            ));
+          }
+        });
+      });
+    }
+
+    // ── Dynamic engagement popups every 10-30 seconds ────────────────
+    _scheduleNextEngagePopup();
+
+    // ── Farmer greeting bubble — show 4s after splash vanishes ───────
+    // Only show greeting when tour is NOT shown
+    if (!widget.isFirstTime) {
+      Future.delayed(const Duration(milliseconds: 4500), () {
+        if (mounted) setState(() => _showFarmerGreeting = true);
+      });
+    }
+
+    // ── App tour — shows ONCE per app launch, not on every plot switch ────
+    if (!_tourDone) {
+      Future.delayed(const Duration(milliseconds: 3500), () {
+        if (mounted) setState(() {
+          _showFarmerSplash   = false;
+          _showFarmerGreeting = false;
+          _showAppTour        = true;
+          _tourDone           = true;
+        });
+      });
+    }
+  }
+
+  // Called by tour when it reaches the gear/cluster steps — auto-opens FABs
+  void _tourOpenClusterFabs() {
+    if (mounted) setState(() => _showClusterFabs = true);
+  }
+
+  void _tourCloseClusterFabs() {
+    if (mounted) setState(() { _showClusterFabs = false; _openCluster = null; });
+  }
+
+  void _scheduleNextEngagePopup() {
+    final delay = 10 + Random().nextInt(20); // 10-30 seconds
+    _engageTimer = Timer(Duration(seconds: delay), () {
+      if (!mounted) return;
+      _showEngagePopup();
+      _scheduleNextEngagePopup();
+    });
+  }
+
+  void _showEngagePopup() {
+    // ── Never show popups during the app tour or splash ──────────────
+    // Wait until the farmer has finished the tour before showing any alerts.
+    if (_showAppTour || _showFarmerSplash) return;
+    final rng  = Random();
+    final crop = widget.field.crop;
+
+    final messages = [
+      // ── Weather → appears below active field badge ─────────────────
+      FarmBubbleConfig(
+        id: 'weather_${DateTime.now().millisecondsSinceEpoch}',
+        icon: Icons.wb_sunny_rounded,
+        accentColor: const Color(0xFFF57C00),
+        typeLabel: 'Weather',
+        title: '${_weather?.tempC?.toStringAsFixed(0) ?? '—'}°C — Check Forecast',
+        message: 'Tap to see humidity, wind, and 7-day weather for your field.',
+        ctaLabel: 'View Forecast',
+        onCta: _openWeatherSheet,
+        source: BubbleSource.weather,
+      ),
+
+      // ── Water uptake → from FARM STATUS ────────────────────────────
+      FarmBubbleConfig(
+        id: 'water_${DateTime.now().millisecondsSinceEpoch}',
+        icon: Icons.water_drop_rounded,
+        accentColor: const Color(0xFF0288D1),
+        typeLabel: 'Irrigation',
+        title: 'Soil Moisture Low',
+        message: 'Water uptake dropping — tap to open soil moisture layer.',
+        ctaLabel: 'Open Water Layer',
+        onCta: () => _openEngageLayer('WATER'),
+        source: BubbleSource.farmStatus,
+      ),
+
+      // ── Pest → from FARM STATUS ─────────────────────────────────────
+      FarmBubbleConfig(
+        id: 'pest_${DateTime.now().millisecondsSinceEpoch}',
+        icon: Icons.bug_report_rounded,
+        accentColor: const Color(0xFFE53935),
+        typeLabel: 'Pest Risk',
+        title: 'Pest Activity Detected',
+        message: 'High-risk zone found near field boundary. Tap to open pest layer.',
+        ctaLabel: 'Open Pest Layer',
+        onCta: () => _openEngageLayer('PESTS'),
+        source: BubbleSource.farmStatus,
+      ),
+
+      // ── Growth → from FARM STATUS ───────────────────────────────────
+      FarmBubbleConfig(
+        id: 'growth_${DateTime.now().millisecondsSinceEpoch}',
+        icon: Icons.eco_rounded,
+        accentColor: const Color(0xFF2E7D32),
+        typeLabel: 'Growth',
+        title: 'Canopy Stress Alert',
+        message: 'Growth stress detected in your $crop plot. Tap to view.',
+        ctaLabel: 'Open Growth Layer',
+        onCta: () => _openEngageLayer('GROWTH'),
+        source: BubbleSource.farmStatus,
+      ),
+
+      // ── Soil moisture → from FARM STATUS ────────────────────────────
+      FarmBubbleConfig(
+        id: 'soil_${DateTime.now().millisecondsSinceEpoch}',
+        icon: Icons.terrain_rounded,
+        accentColor: const Color(0xFF8D6E63),
+        typeLabel: 'Soil',
+        title: 'Moisture Dropped 1%',
+        message: 'Soil moisture below optimal range. Open soil layer to check.',
+        ctaLabel: 'Open Soil Layer',
+        onCta: () => _openEngageLayer('SOIL'),
+        source: BubbleSource.farmStatus,
+      ),
+
+      // ── Market price → from live mandi marquee ──────────────────────
+      FarmBubbleConfig(
+        id: 'mandi_${DateTime.now().millisecondsSinceEpoch}',
+        icon: Icons.trending_up_rounded,
+        accentColor: const Color(0xFF43A047),
+        typeLabel: 'Mandi Prices',
+        title: '$crop Price Update',
+        message: 'Latest mandi rates updated for your region. Tap to check.',
+        ctaLabel: 'Check Rates',
+        onCta: () => setState(() => _panel = ActivePanel.market),
+        source: BubbleSource.market,
+      ),
+
+      // ── Chatbot → from AI HELP ──────────────────────────────────────
+      FarmBubbleConfig(
+        id: 'ai_${DateTime.now().millisecondsSinceEpoch}',
+        icon: Icons.chat_bubble_rounded,
+        accentColor: const Color(0xFF1565C0),
+        typeLabel: 'AI Assistant',
+        title: 'Ask Your Farm AI',
+        message: 'Get personalised advice for $crop in Hindi, Marathi or English.',
+        ctaLabel: 'Open Chat',
+        onCta: () => _pushFullScreen(context, ChatbotScreen(
+            field: widget.field,
+            sessionId: ApiService.farmerId?.toString() ?? widget.field.id)),
+        source: BubbleSource.aiHelp,
+      ),
+
+      // ── AI Camera scan → from AI HELP ───────────────────────────────
+      FarmBubbleConfig(
+        id: 'aicam_${DateTime.now().millisecondsSinceEpoch}',
+        icon: Icons.camera_enhance_outlined,
+        accentColor: const Color(0xFF7B1FA2),
+        typeLabel: 'Vision AI',
+        title: 'Scan Your Crop',
+        message: 'Point camera at your $crop and let AI detect disease or pests instantly.',
+        ctaLabel: 'Open AI Camera',
+        onCta: () => _pushFullScreen(context, AiRecommendationCentre(
+            field: widget.field,
+            alerts: widget.actionableAlerts,
+            onClose: () => Navigator.of(context).pop())),
+        source: BubbleSource.aiCam,
+      ),
+
+      // ── Wind direction → from WIND toggle ───────────────────────────
+      FarmBubbleConfig(
+        id: 'wind_${DateTime.now().millisecondsSinceEpoch}',
+        icon: Icons.air_rounded,
+        accentColor: const Color(0xFF0097A7),
+        typeLabel: 'Wind',
+        title: 'Wind: ${_weather?.windSpeedMs.toStringAsFixed(1) ?? '--'} m/s',
+        message: 'Wind from ${_windDirLabel()} — affects spray drift. Tap to toggle animation.',
+        ctaLabel: _windEnabled ? 'Turn Off Wind' : 'Turn On Wind',
+        onCta: () => setState(() => _windEnabled = !_windEnabled),
+        source: BubbleSource.windToggle,
+      ),
+
+      // ── Farm insights → from FARM BOARD ─────────────────────────────
+      FarmBubbleConfig(
+        id: 'insights_${DateTime.now().millisecondsSinceEpoch}',
+        icon: Icons.map_rounded,
+        accentColor: const Color(0xFF00897B),
+        typeLabel: 'Field Insights',
+        title: 'Explore Your Field',
+        message: 'Detailed soil, growth and irrigation analytics ready to view.',
+        ctaLabel: 'Open Insights',
+        onCta: () => _pushFullScreen(context, InsightsFullScreen(
+            soilData: widget.field.soilData,
+            fieldLat: widget.field.center[0],
+            fieldLon: widget.field.center[1],
+            plotName: widget.field.plotNameForAnalysis,
+            field: widget.field,
+            actionableAlerts: widget.actionableAlerts)),
+        source: BubbleSource.farmBoard,
+      ),
+    ];
+
+    final pick = messages[rng.nextInt(messages.length)];
+    setState(() {
+      _bubbleConfig = pick.copyWith(
+        onDismiss: () {
+          if (mounted) setState(() => _bubbleConfig = null);
+        },
+      );
+    });
+  }
+
+  String _windDirLabel() {
+    final deg = _weather?.windDeg ?? 270.0;
+    const dirs = ['N','NNE','NE','ENE','E','ESE','SE','SSE',
+                   'S','SSW','SW','WSW','W','WNW','NW','NNW'];
+    return dirs[(deg / 22.5).round() % 16];
+  }
+
+  // Fetch the analysis layer and apply the tile heatmap to the map
+  // This is exactly what the FARM STATUS cluster buttons do
+  Future<void> _openEngageLayer(String layerLabel) async {
+    final plot  = widget.field.plotNameForAnalysis;
+    if (plot.isEmpty) return;
+    final today = DateTime.now().toString().split(' ')[0];
+
+    try {
+      PlotLayerResponse res;
+      switch (layerLabel) {
+        case 'PESTS':
+          res = await PlotLayerApi.fetchPest(plot, today)
+              .timeout(const Duration(seconds: 30));
+          break;
+        case 'SOIL':
+          res = await PlotLayerApi.fetchSoil(plot, today)
+              .timeout(const Duration(seconds: 30));
+          break;
+        case 'WATER':
+          res = await PlotLayerApi.fetchWater(plot)
+              .timeout(const Duration(seconds: 30));
+          break;
+        case 'GROWTH':
+          res = await PlotLayerApi.fetchGrowth(plot)
+              .timeout(const Duration(seconds: 30));
+          break;
+        default: return;
+      }
+
+      final url = res.tileUrl;
+      if (url == null || url.isEmpty) return;
+
+      if (mounted) {
+        setState(() {
+          // Apply tile to map — same as _onPlotAnalysisLayer
+          _plotAnalysisTileUrls.clear();
+          _plotAnalysisTileUrls[layerLabel] = url;
+        });
+      }
+    } catch (e) {
+      dev.log('_openEngageLayer $layerLabel error: $e');
+    }
+  }
+
+  // ══════════════════════════════════════════════════════════════════════
+  //  DRONE / CINEMATIC CAMERA
+  //  flutter_map has no native tilt.  We achieve the effect by:
+  //   1. Applying Matrix4 perspective + rotateX to the FlutterMap widget.
+  //   2. Using moveAndRotate() for bearing so tiles rotate on-map (not CSS).
+  //   3. Animating with a custom AnimationController for cinematic easing.
+  //  Flutter's hit-test infrastructure applies the inverse transform during
+  //  gesture dispatch, so onTap / pan / pinch all remain correct.
+  // ══════════════════════════════════════════════════════════════════════
+
+  /// Called every frame during a flight animation.
+  void _onFlightTick() {
+    if (!mounted) return;
+    final t = Curves.easeInOutCubic.transform(_flightAnim!.value);
+    final lat  = _fLat  + (_tLat  - _fLat)  * t;
+    final lng  = _fLng  + (_tLng  - _fLng)  * t;
+    final zoom = _fZoom + (_tZoom - _fZoom) * t;
+    final rot  = _fRot  + (_tRot  - _fRot)  * t;
+    _mapCtrl.moveAndRotate(LatLng(lat, lng), zoom, rot);
+  }
+
+  /// Smooth cinematic flight to [target].
+  /// [zoom] defaults to 18.5 for drone view, 17 for flat.
+  /// [bearing] is the map rotation in degrees (30 = slight diagonal).
+  /// If [enableDrone] is true the perspective tilt is also activated.
+  void _flyToPoint(LatLng target, {
+    double zoom     = 18.5,
+    double bearing  = 30.0,
+    bool   enableDrone = true,
+  }) {
+    final cam = _mapCtrl.camera;
+    _fLat  = cam.center.latitude;
+    _fLng  = cam.center.longitude;
+    _fZoom = cam.zoom;
+    _fRot  = cam.rotation;
+    _tLat  = target.latitude;
+    _tLng  = target.longitude;
+    _tZoom = zoom;
+    _tRot  = bearing;
+
+    if (enableDrone && !_droneMode) {
+      setState(() => _droneMode = true);
+    }
+    _flightAnim!
+      ..duration = const Duration(milliseconds: 1800)
+      ..reset()
+      ..forward();
+  }
+
+  /// Exit drone view — smoothly level the camera and reset rotation.
+  void _exitDroneView() {
+    final cam = _mapCtrl.camera;
+    _fLat  = cam.center.latitude;
+    _fLng  = cam.center.longitude;
+    _fZoom = cam.zoom;
+    _fRot  = cam.rotation;
+    _tLat  = _fLat;
+    _tLng  = _fLng;
+    _tZoom = _fZoom;
+    _tRot  = 0.0;  // level north
+    setState(() => _droneMode = false);
+    _flightAnim!
+      ..duration = const Duration(milliseconds: 900)
+      ..reset()
+      ..forward();
+  }
+
+  /// Build the Matrix4 for perspective tilt.
+  /// Uses Alignment.center so the farm stays centered while tilting.
+  /// Perspective 0.0007 keeps all tiles visible (no behind-camera clipping).
+  Matrix4 _droneMatrix() => Matrix4.identity()
+      ..setEntry(3, 2, 0.0007)
+      ..rotateX(-_droneTilt);
+
+  void _openWeatherSheet() {
+    if (_weather == null) {
+      _fetchWeather(widget.field.center[0], widget.field.center[1]);
+      return;
+    }
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _WeatherForecastSheet(
+        weather: _weather!,
+        plotName: widget.field.plotNameForAnalysis,
+      ),
+    );
+  }
+
+
+  Future<void> _fetchWeather(double lat, double lon) async {
+    final data = await WeatherService.fetchByCoords(lat, lon);
+    if (mounted) setState(() { _weather = data; _weatherLoading = false; });
+  }
+
+  @override
+  void dispose() {
+    _mapSyncSub?.cancel();
+    _popupDismissTimer?.cancel();
+    _engageTimer?.cancel();
+    _layerReminderTimer?.cancel();
+    _pulseCtrl.dispose();
+    _zoomInCtrl.dispose();
+    _flightAnim?.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(DashboardScreen old) {
+    super.didUpdateWidget(old);
+    // Re-fetch background values whenever we switch to a different field
+    if (old.field.id != widget.field.id) {
+      _bgValues   = {};
+      _bgReady    = false;
+      _bgFetching = false;
+      _bgFetchValues();
+    }
+    if (old.field.id != widget.field.id) {
+      _plotAnalysisTileUrls.clear();
+      _footprintTrail.clear();
+      _footprintOpacity.clear();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _startZoomIn(widget.field);
+      });
+    }
+  }
+
+  // ── Google Earth fly-in animation ─────────────────────────────────
+  // Called on app open and every time the farmer switches plots.
+  // Starts at zoom=2 (whole earth), flies to zoom=18 (field level).
+  void _startZoomIn(FieldModel field) {
+    if (!mounted) return;
+    _zoomTarget = LatLng(field.center[0], field.center[1]);
+
+    // Re-create animations targeting the NEW field
+    _zoomAnim = Tween<double>(begin: 2.0, end: 18.0).animate(
+      CurvedAnimation(parent: _zoomInCtrl, curve: const _EarthZoomCurve()),
+    );
+    _latAnim = Tween<double>(
+      begin: 20.5937, end: field.center[0],
+    ).animate(CurvedAnimation(parent: _zoomInCtrl,
+        curve: const Interval(0.15, 1.0, curve: Curves.easeInOutCubic)));
+    _lngAnim = Tween<double>(
+      begin: 78.9629, end: field.center[1],
+    ).animate(CurvedAnimation(parent: _zoomInCtrl,
+        curve: const Interval(0.15, 1.0, curve: Curves.easeInOutCubic)));
+
+    setState(() => _zoomInDone = false);
+    _zoomInCtrl.reset();
+
+    // Move map to starting position (whole earth view)
+    _mapCtrl.move(const LatLng(20.5937, 78.9629), 2.0);
+
+    // Animate on every tick
+    void onTick() {
+      if (!mounted) return;
+      final zoom = _zoomAnim.value;
+      final lat  = _latAnim.value;
+      final lng  = _lngAnim.value;
+      _mapCtrl.move(LatLng(lat, lng), zoom);
+      if (_zoomInCtrl.isCompleted) {
+        if (mounted) {
+          setState(() => _zoomInDone = true);
+          // Final fit-to-bounds after fly-in
+          final poly = field.polygon
+              .map((p) => LatLng(p[0], p[1])).toList();
+          if (poly.length >= 3) {
+            final lats = poly.map((p) => p.latitude).toList();
+            final lngs = poly.map((p) => p.longitude).toList();
+            _mapCtrl.fitCamera(CameraFit.bounds(
+              bounds: LatLngBounds(
+                LatLng(lats.reduce((a,b) => a<b?a:b),
+                       lngs.reduce((a,b) => a<b?a:b)),
+                LatLng(lats.reduce((a,b) => a>b?a:b),
+                       lngs.reduce((a,b) => a>b?a:b)),
+              ),
+              padding: const EdgeInsets.all(80),
+              maxZoom: 22,
+            ));
+          }
+          // ── After the intro fly-in, automatically enter drone view ──
+          // 600ms delay lets the fit-to-bounds settle first.
+          if (_droneMode) {
+            Future.delayed(const Duration(milliseconds: 600), () {
+              if (mounted) {
+                _flyToPoint(
+                  LatLng(field.center[0], field.center[1]),
+                  zoom:    18.5,
+                  bearing: _droneBearing,
+                  enableDrone: true,
+                );
+              }
+            });
+          }
+        }
+      }
+    }
+
+    _zoomInCtrl.addListener(onTick);
+    _zoomInCtrl.forward().then((_) {
+      _zoomInCtrl.removeListener(onTick);
+    });
+  }
+
+  // ── Layer visualisation colours ────────────────────────────────────────
+  Color _layerFillColor(String label) {
+    switch (label.toUpperCase()) {
+      case 'GROWTH': return const Color(0xFF43A047).withOpacity(0.45);
+      case 'WATER':  return const Color(0xFF0288D1).withOpacity(0.45);
+      case 'SOIL':   return const Color(0xFF8D6E63).withOpacity(0.45);
+      case 'PESTS':  return const Color(0xFFE53935).withOpacity(0.45);
+      default:       return const Color(0xFF9C27B0).withOpacity(0.40);
+    }
+  }
+
+  Color _layerAccentColor(String label) {
+    switch (label.toUpperCase()) {
+      case 'GROWTH': return const Color(0xFF2E7D32);
+      case 'WATER':  return const Color(0xFF01579B);
+      case 'SOIL':   return const Color(0xFF6D4C41);
+      case 'PESTS':  return const Color(0xFFC62828);
+      default:       return const Color(0xFF7B1FA2);
+    }
+  }
+
+  void _onPlotAnalysisLayer(
+    String layerLabel,
+    bool active,
+    String? tileUrl,
+    Map<String, dynamic>? pixelSummary,
+  ) {
+    setState(() {
+      if (active && tileUrl != null && tileUrl.isNotEmpty) {
+        _plotAnalysisTileUrls.clear();
+        _plotAnalysisTileUrls[layerLabel] = tileUrl;
+      } else {
+        _plotAnalysisTileUrls.remove(layerLabel);
+      }
+    });
+
+    // ── Layer reminder timer ─────────────────────────────────────────
+    _layerReminderTimer?.cancel();
+    if (_plotAnalysisTileUrls.isNotEmpty) {
+      // After 10 minutes, remind the farmer the analysis view is still on
+      _layerReminderTimer = Timer(const Duration(minutes: 10), () {
+        if (!mounted || _plotAnalysisTileUrls.isEmpty) return;
+        final label = _plotAnalysisTileUrls.keys.first;
+        final emoji = label == 'GROWTH' ? '🌱'
+            : label == 'WATER'  ? '💧'
+            : label == 'SOIL'   ? '🏔️'
+            : '🐛';
+        setState(() {
+          _bubbleConfig = FarmBubbleConfig(
+            id:          'layer_reminder_$label',
+            icon:        Icons.layers_rounded,
+            accentColor: label == 'GROWTH' ? const Color(0xFF43A047)
+                : label == 'WATER'  ? const Color(0xFF0288D1)
+                : label == 'SOIL'   ? const Color(0xFF8D6E63)
+                : const Color(0xFFE53935),
+            typeLabel:   'LAYER ACTIVE',
+            title:       '$emoji $label Layer is still on',
+            message:     'Your field\'s $label analysis is still visible. '
+                'Tap to close the overlay.',
+            ctaLabel:    'Close Layer',
+            onCta:       () {
+              setState(() {
+                _plotAnalysisTileUrls.clear();
+                _bubbleConfig = null;
+              });
+            },
+            onDismiss:   () {
+              if (mounted) setState(() => _bubbleConfig = null);
+            },
+            source:      BubbleSource.farmStatus,
+            autoDismiss: const Duration(seconds: 8),
+          );
+        });
+      });
+    }
+  }
+
+  // ── Background pre-fetch (runs silently on initState / field change) ───────
+  // All 5 APIs are called in parallel via Future.wait so total wait time
+  // equals the slowest single call, not the sum of all.
+  Future<void> _bgFetchValues() async {
+    if (_bgFetching) return;
+    final plot = widget.field.plotNameForAnalysis;
+    if (plot.isEmpty) return;
+
+    if (mounted) setState(() => _bgFetching = true);
+
+    final today = DateTime.now().toString().split(' ')[0];
+    final pDate = widget.field.plantationDate ?? today;
+
+    // Run all fetches in parallel
+    final results = await Future.wait([
+      // 0 — Soil Moisture
+      SoilMoistureApi.fetch(plot).then<String>((r) {
+        final avg = r.avgMoisture;
+        return '${avg.toStringAsFixed(1)}%';
+      }).catchError((e) { dev.log('BG soil: $e'); return '--'; }),
+
+      // 1 — Water Uptake: show adequate% / low%
+      PlotLayerApi.fetchWater(plot).then<String>((r) {
+        final ps = r.pixelSummary;
+        if (ps == null) return '--';
+        final adq  = (ps['adequat_pixel_percentage']   as num?)?.toDouble() ?? 0;
+        final less = (ps['less_pixel_percentage']       as num?)?.toDouble() ?? 0;
+        final exc  = (ps['excellent_pixel_percentage']  as num?)?.toDouble() ?? 0;
+        if (adq == 0 && less == 0 && exc == 0) return '--';
+        return '${(adq + exc).toStringAsFixed(0)}% ok';
+      }).catchError((e) { dev.log('BG water: $e'); return '--'; }),
+
+      // 2 — Growth: latest NDVI date + image count
+      PlotLayerApi.fetchGrowth(plot).then<String>((r) {
+        final features = r.raw['features'] as List?;
+        final props = features?.isNotEmpty == true
+            ? features![0]['properties'] as Map?
+            : null;
+        if (props == null) return '--';
+        // API has a typo: "letest_image_date"
+        final date  = props['letest_image_date']
+                   ?? props['latest_image_date']
+                   ?? '';
+        final count = (props['image_count']
+                    ?? props['image_count_in_range']
+                    ?? 0) as int;
+        // Show short date (dd/mm) + count
+        String shortDate = '--';
+        if (date is String && date.length >= 10) {
+          final parts = date.split('-');
+          if (parts.length == 3) shortDate = '${parts[2]}/${parts[1]}';
+        }
+        return count > 0 ? '$count imgs ($shortDate)' : shortDate;
+      }).catchError((e) { dev.log('BG growth: $e'); return '--'; }),
+
+      // 3 — Pest Risk: percentage + level label
+      PlotLayerApi.fetchPest(plot, today).then<String>((r) {
+        final ps = r.pixelSummary;
+        if (ps == null || ps.isEmpty) return '--';
+        final score = (ps['mean'] ?? ps['score'] ?? ps['risk']) as num?;
+        if (score == null) return '--';
+        final pct   = (score * 100).toStringAsFixed(0);
+        final level = score > 0.7 ? 'HIGH'
+                    : score > 0.4 ? 'MOD'
+                    : 'LOW';
+        return '$pct% $level';
+      }).catchError((e) { dev.log('BG pest: $e'); return '--'; }),
+
+      // 4 — NPK from soil-param API
+      SoilParamApi.fetchNpk(
+        plotName:       plot,
+        plantationDate: pDate,
+        endDate:        today,
+      ).then<String>((r) {
+        final n = r.soilN.toStringAsFixed(0);
+        final p = r.soilP.toStringAsFixed(0);
+        final k = r.soilK.toStringAsFixed(0);
+        return 'N$n P$p K$k';
+      }).catchError((e) { dev.log('BG npk: $e'); return '--'; }),
+    ]);
+
+    if (mounted) {
+      setState(() {
+        _bgValues = {
+          '💧': results[0],
+          '🌊': results[1],
+          '🌱': results[2],
+          '🐛': results[3],
+          '🌾': results[4],
+        };
+        _bgReady    = true;
+        _bgFetching = false;
+        if (_showFieldPopup) _fieldPopupValues = _expandedValues(_bgValues);
+      });
+    }
+  }
+
+  // Expand compact bg values into the full-label map used by the old popup
+  Map<String, String> _expandedValues(Map<String, String> v) => {
+    '💧 Soil Moisture':  v['💧'] ?? '--',
+    '🌊 Water Uptake':   v['🌊'] ?? '--',
+    '🌱 Growth (NDVI)':  v['🌱'] ?? '--',
+    '🐛 Pest Risk':      v['🐛'] ?? '--',
+    '🌾 N-P-K':          v['🌾'] ?? '--',
+  };
+
+  // ── Fetch all field values for main map popup ────────────────────────────
+  // Show popup at a given screen-pixel position, then auto-dismiss after 7 s
+  void _showPopupAt(Offset localPos, {LatLng? tapLatLng}) {
+    _popupDismissTimer?.cancel();
+    setState(() {
+      _popupTapPos     = localPos;
+      _popupTapLatLng  = tapLatLng;
+      _showFieldPopup  = true;
+      _pixelStatus     = null;
+    });
+    _popupDismissTimer = Timer(const Duration(seconds: 10), () {
+      if (mounted) setState(() => _showFieldPopup = false);
+    });
+    // Kick off background field values if not ready
+    if (!_bgReady && !_bgFetching) _bgFetchValues();
+    // Kick off pixel-status for the exact tap point
+    if (tapLatLng != null) _fetchPixelStatus(tapLatLng);
+  }
+
+  /// Fetch /pixel-status for the given coordinate
+  Future<void> _fetchPixelStatus(LatLng pos) async {
+    if (_pixelStatusLoading) return;
+    if (mounted) setState(() => _pixelStatusLoading = true);
+    try {
+      final today = DateTime.now().toString().split(' ')[0];
+      final result = await PixelStatusApi.fetch(
+        lat: pos.latitude,
+        lon: pos.longitude,
+        endDate: today,
+      );
+      if (mounted) setState(() {
+        _pixelStatus        = result;
+        _pixelStatusLoading = false;
+      });
+    } catch (e) {
+      dev.log('_fetchPixelStatus error: $e');
+      if (mounted) setState(() => _pixelStatusLoading = false);
+    }
+  }
+
+  // ── Ray-casting point-in-polygon test ──────────────────────────────────
+  bool _isPointInPolygon(LatLng point, List<LatLng> polygon) {
+    if (polygon.length < 3) return false;
+    int crossings = 0;
+    final double px = point.longitude;
+    final double py = point.latitude;
+    for (int i = 0; i < polygon.length; i++) {
+      final a = polygon[i];
+      final b = polygon[(i + 1) % polygon.length];
+      final double ax = a.longitude, ay = a.latitude;
+      final double bx = b.longitude, by = b.latitude;
+      if (((ay <= py && py < by) || (by <= py && py < ay)) &&
+          px < (bx - ax) * (py - ay) / (by - ay) + ax) {
+        crossings++;
+      }
+    }
+    return crossings.isOdd;
+  }
+
+  Future<void> _fetchMainMapPopup() async {
+    // If bg pre-fetch already has values, just show the compact pill instantly
+    if (_bgReady) {
+      setState(() { _showFieldPopup = true; });
+      return;
+    }
+    if (_loadingFieldPopup) return;
+    setState(() { _loadingFieldPopup = true; _showFieldPopup = true; _fieldPopupValues = {}; });
+
+    final plot = widget.field.plotNameForAnalysis;
+    if (plot.isEmpty) {
+      setState(() { _loadingFieldPopup = false; _fieldPopupValues = {'Error': 'No plot name'}; });
+      return;
+    }
+
+    final results = <String, String>{};
+
+    try {
+      final r = await SoilMoistureApi.fetch(plot);
+      final avg = r.avgMoisture;
+      final label = avg >= 80 ? '🔵 High' : avg >= 40 ? '🟢 Good' : '🟡 Low';
+      results['💧 Soil Moisture'] = '\${avg.toStringAsFixed(1)}%  \$label';
+    } catch (_) { results['💧 Soil Moisture'] = 'Unavailable'; }
+
+    try {
+      final r = await PlotLayerApi.fetchWater(plot);
+      final ps = r.pixelSummary;
+      if (ps != null) {
+        final less = (ps['less_pixel_percentage'] as num?)?.toDouble() ?? 0;
+        final adq  = (ps['adequat_pixel_percentage'] as num?)?.toDouble() ?? 0;
+        final exc  = (ps['excellent_pixel_percentage'] as num?)?.toDouble() ?? 0;
+        final icon = adq + exc > 50 ? '🟢' : less > 70 ? '🔴' : '🟡';
+        results['🌊 Water Uptake'] = '\$icon  Adequate \${adq.toStringAsFixed(0)}%  Low \${less.toStringAsFixed(0)}%';
+      } else {
+        results['🌊 Water Uptake'] = 'No data';
+      }
+    } catch (_) { results['🌊 Water Uptake'] = 'Unavailable'; }
+
+    try {
+      final r = await PlotLayerApi.fetchGrowth(plot);
+      final features = r.raw['features'] as List?;
+      final props = features?.isNotEmpty == true ? features![0]['properties'] as Map? : null;
+      final date  = props?['letest_image_date'] ?? props?['latest_image_date'] ?? '—';
+      final count = props?['image_count'] ?? props?['image_count_in_range'] ?? 0;
+      results['🌱 Growth (NDVI)'] = 'Latest: \$date  Images: \$count';
+    } catch (_) { results['🌱 Growth (NDVI)'] = 'Unavailable'; }
+
+    try {
+      final today = DateTime.now().toString().split(' ')[0];
+      final r = await PlotLayerApi.fetchPest(plot, today);
+      final ps = r.pixelSummary;
+      if (ps != null && ps.isNotEmpty) {
+        final score = (ps['mean'] ?? ps['score'] ?? ps['risk']) as num?;
+        if (score != null) {
+          final pct  = (score * 100).toStringAsFixed(0);
+          final icon = score > 0.7 ? '🔴 HIGH' : score > 0.4 ? '🟡 MOD' : '🟢 LOW';
+          results['🐛 Pest Risk'] = '\$icon  Score: \$pct%';
+        } else {
+          results['🐛 Pest Risk'] = 'Monitored';
+        }
+      } else {
+        results['🐛 Pest Risk'] = 'Monitored';
+      }
+    } catch (_) { results['🐛 Pest Risk'] = 'Unavailable'; }
+
+    try {
+      final today = DateTime.now().toString().split(' ')[0];
+      final r = await SoilParamApi.fetchNpk(
+        plotName: plot,
+        plantationDate: widget.field.plantationDate ?? today,
+        endDate: today,
+      );
+      results['🌾 N-P-K'] =
+          'N: \${r.soilN.toStringAsFixed(0)} | P: \${r.soilP.toStringAsFixed(0)} | K: \${r.soilK.toStringAsFixed(0)} kg/ha';
+    } catch (_) { results['🌾 N-P-K'] = 'Unavailable'; }
+
+    if (mounted) setState(() { _fieldPopupValues = results; _loadingFieldPopup = false; });
+  }
+
+  void _startLocationWatch() async {
+    try {
+      if (!await Geolocator.isLocationServiceEnabled()) return;
+      var perm = await Geolocator.checkPermission();
+      if (perm == LocationPermission.denied)
+        perm = await Geolocator.requestPermission();
+      if (perm == LocationPermission.denied ||
+          perm == LocationPermission.deniedForever) return;
+      Geolocator.getPositionStream(
+        locationSettings: const LocationSettings(accuracy: LocationAccuracy.high),
+      ).listen((pos) {
+        if (!mounted) return;
+        final bearing = _calcBearing(pos.latitude, pos.longitude,
+            widget.field.center[0], widget.field.center[1]);
+        final dist = _calcDistance(pos.latitude, pos.longitude,
+            widget.field.center[0], widget.field.center[1]);
+        final isFirst = _userPos == null;
+        setState(() {
+          final newPos = LatLng(pos.latitude, pos.longitude);
+          // Add footprint dot if moved > 3m (avoids GPS jitter noise)
+          if (_userPos != null && _calcDistanceM(
+              _userPos!.latitude, _userPos!.longitude,
+              newPos.latitude, newPos.longitude) > 3.0) {
+            _footprintTrail.add(newPos);
+            _footprintOpacity.add(1.0);
+            if (_footprintTrail.length > _maxFootprints) {
+              _footprintTrail.removeAt(0);
+              _footprintOpacity.removeAt(0);
+            }
+            // Fade oldest → newest
+            for (int i = 0; i < _footprintOpacity.length; i++) {
+              _footprintOpacity[i] = (i + 1) / _footprintOpacity.length;
+            }
+          }
+          _userPos = newPos;
+          _bearing = bearing;
+          _deviceHeading = (pos.heading != null && pos.heading! >= 0)
+              ? pos.heading!
+              : bearing;
+          // Walking animation when speed > 0.5 m/s
+          _isMoving = (pos.speed) > 0.5;
+          _distance = dist;
+        });
+        // Refresh weather using actual GPS on first fix
+        if (isFirst) _fetchWeather(pos.latitude, pos.longitude);
+      });
+    } catch (_) {}
+  }
+
+  double _calcBearing(
+      double lat1, double lng1, double lat2, double lng2) {
+    final y = sin((lng2 - lng1) * pi / 180) * cos(lat2 * pi / 180);
+    final x = cos(lat1 * pi / 180) * sin(lat2 * pi / 180) -
+        sin(lat1 * pi / 180) *
+            cos(lat2 * pi / 180) *
+            cos((lng2 - lng1) * pi / 180);
+    return (atan2(y, x) * 180 / pi + 360) % 360;
+  }
+
+  String _calcDistance(
+      double lat1, double lng1, double lat2, double lng2) {
+    const R = 6371e3;
+    final p1 = lat1 * pi / 180, p2 = lat2 * pi / 180;
+    final dp = (lat2 - lat1) * pi / 180, dl = (lng2 - lng1) * pi / 180;
+    final a = sin(dp / 2) * sin(dp / 2) +
+        cos(p1) * cos(p2) * sin(dl / 2) * sin(dl / 2);
+    final d = R * 2 * atan2(sqrt(a), sqrt(1 - a));
+    return d > 1000
+        ? '${(d / 1000).toStringAsFixed(1)}KM'
+        : '${d.round()}M';
+  }
+
+  // Returns raw metres between two coordinates
+  double _calcDistanceM(double lat1, double lng1, double lat2, double lng2) {
+    const R = 6371e3;
+    final p1 = lat1 * pi / 180, p2 = lat2 * pi / 180;
+    final dp = (lat2 - lat1) * pi / 180, dl = (lng2 - lng1) * pi / 180;
+    final a = sin(dp / 2) * sin(dp / 2) +
+        cos(p1) * cos(p2) * sin(dl / 2) * sin(dl / 2);
+    return R * 2 * atan2(sqrt(a), sqrt(1 - a));
+  }
+
+  String get _tileUrl {
+    switch (_mapType) {
+      case 'satellite':
+        return 'http://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}';
+      case 'hybrid':
+        // Google Hybrid — satellite + road/village labels
+        return 'https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}';
+      case 'esri':
+        // ESRI World Imagery — sharp satellite, great fallback
+        return 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
+      case 'terrain':
+        // Google Terrain — elevation, contours, physical map
+        return 'https://mt1.google.com/vt/lyrs=p&x={x}&y={y}&z={z}';
+      case 'osm':
+        // OpenStreetMap — village names, canals, field tracks
+        return 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+      case 'mapbox':
+        return 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}';
+      case 'google_satellite':
+        return 'https://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}';
+      case 'google_hybrid':
+        return 'https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}';
+      default:
+        return 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
+    }
+  }
+
+  // ── Initials avatar ─────────────────────────────────────────────
+  String get _initials {
+    final parts = widget.userName.trim().split(' ');
+    if (parts.length >= 2) {
+      return '${parts[0][0]}${parts[1][0]}'.toUpperCase();
+    }
+    return widget.userName.isNotEmpty
+        ? widget.userName[0].toUpperCase()
+        : 'F';
+  }
+
+  // ── Full-screen swipe-up push (shared by all action buttons) ─────
+  void _pushFullScreen(BuildContext context, Widget child) {
+    Navigator.of(context).push(PageRouteBuilder(
+      pageBuilder: (_, __, ___) => Scaffold(
+        backgroundColor: Colors.white,
+        body: child,
+      ),
+      transitionsBuilder: (_, anim, __, page) {
+        final curve =
+            CurvedAnimation(parent: anim, curve: Curves.easeOutCubic);
+        return SlideTransition(
+          position: Tween<Offset>(
+            begin: const Offset(0, 1),
+            end: Offset.zero,
+          ).animate(curve),
+          child: page,
+        );
+      },
+      transitionDuration: const Duration(milliseconds: 420),
+      reverseTransitionDuration: const Duration(milliseconds: 300),
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final fieldCenter =
+        LatLng(widget.field.center[0], widget.field.center[1]);
+    final polygon =
+        widget.field.polygon.map((p) => LatLng(p[0], p[1])).toList();
+    final hasAlerts = widget.alerts.isNotEmpty;
+
+    return Scaffold(
+      backgroundColor: Colors.white,
+      body: Stack(
+        clipBehavior: Clip.none,   // allow tilted map to render outside bounds
+        children: [
+
+        // ─── MAP ─────────────────────────────────────────────────
+        Positioned.fill(child: RepaintBoundary(child: OverflowBox(
+            alignment: Alignment.center,
+            maxWidth:  double.infinity,
+            maxHeight: double.infinity,
+            child: SizedBox(
+              // In drone mode expand the map to 1.3×1.4 of screen so the
+              // perspective transform never leaves empty corners visible.
+              width:  MediaQuery.of(context).size.width  *
+                  (_droneMode ? 1.30 : 1.0),
+              height: MediaQuery.of(context).size.height *
+                  (_droneMode ? 1.45 : 1.0),
+              child: Transform(
+            alignment: Alignment.center,
+            transform: _droneMode ? _droneMatrix() : Matrix4.identity(),
+            child: FlutterMap(
+            mapController: _mapCtrl,
+            options: MapOptions(
+              initialCenter: const LatLng(20.5937, 78.9629),
+              initialZoom: 2,
+              minZoom: 10,
+              maxZoom: 22,                    // raised to 22 for deep zoom
+              // ── Smooth interactive zoom/pan ──────────────────────
+              interactionOptions: const InteractionOptions(
+                flags: InteractiveFlag.all,   // pinch, double-tap, scroll, drag
+                pinchZoomThreshold: 0.1,      // very sensitive pinch-to-zoom
+                scrollWheelVelocity: 0.005,   // smooth scroll wheel speed
+                rotationThreshold: 5.0,
+                pinchMoveThreshold: 5.0,
+              ),
+              onMapReady: () {
+                // Map ready — zoom-in animation is started by initState
+                // via addPostFrameCallback, so nothing needed here.
+              },
+              onTap: (tapPos, latLng) {
+                // Only show popup when tapping INSIDE the plot polygon
+                if (polygon.isNotEmpty && _isPointInPolygon(latLng, polygon)) {
+                  _showPopupAt(tapPos.relative ?? tapPos.global, tapLatLng: latLng);
+                }
+              },
+            ),
+            children: [
+              TileLayer(
+                urlTemplate: _tileUrl,
+                maxZoom: 22,
+                panBuffer: 2,     // pre-loads adjacent tiles for smooth panning
+              ),
+              // ── Plot polygon fill with animated pulse ──────────
+              if (polygon.length >= 3)
+                PolygonLayer(polygons: [
+                  Polygon(
+                    points: polygon,
+                    color: AppColors.accent.withOpacity(0.15),
+                    borderColor: Colors.transparent,
+                    borderStrokeWidth: 0,
+                    isFilled: true,
+                  ),
+                ]),
+              // ── Crop animation — ALWAYS rendered, opacity reduced when layer active ──
+              if (_showCrops && polygon.length >= 3)
+                Opacity(
+                  opacity: _plotAnalysisTileUrls.isNotEmpty ? 0.38 : 1.0,
+                  child: CropFieldLayer(
+                    key:           ValueKey('${widget.field.id}_${widget.field.crop}'),
+                    polygon:       polygon,
+                    cropType:      widget.field.crop,
+                    fieldName:     widget.field.name,
+                    fieldId:       widget.field.id,
+                    windSpeedMs:   _weather?.windSpeedMs ?? 0.0,
+                    windDeg:       _weather?.windDeg     ?? 270.0,
+                    heatmapActive: _plotAnalysisTileUrls.isNotEmpty,
+                    rowSpacingM:    widget.field.rowSpacingM,
+                    plantSpacingM:  widget.field.plantSpacingM,
+                    plantationDate: widget.field.plantationDate,
+                  ),
+                ),
+
+              // ── Plant buffer circles (translucent, spacing-based) ──
+              _PlantBufferLayer(
+                polygon:      polygon,
+                rowSpacingM:  widget.field.rowSpacingM,
+                plantSpacingM: widget.field.plantSpacingM,
+              ),
+              // Uses PolygonLayer fill: always stable on zoom/pan, no tile reload.
+              // Color encodes layer type + health from pixel_summary.
+              if (_plotAnalysisTileUrls.isNotEmpty && polygon.length >= 3)
+                PolygonLayer(polygons: [
+                  Polygon(
+                    points:           polygon,
+                    color:            _layerFillColor(_plotAnalysisTileUrls.keys.first),
+                    borderColor:      _layerAccentColor(_plotAnalysisTileUrls.keys.first),
+                    borderStrokeWidth: 3.5,
+                    isFilled:         true,
+                  ),
+                ]),
+              // ── Animated glow border ───────────────────────────
+              if (polygon.length >= 2)
+                AnimatedBuilder(
+                  animation: _pulseCtrl,
+                  builder: (_, __) {
+                    final glow = 2.5 + _pulseCtrl.value * 2.5;
+                    return PolylineLayer(polylines: [
+                      Polyline(
+                        points: [...polygon, polygon.first],
+                        color: AppColors.accent.withOpacity(0.4 + _pulseCtrl.value * 0.35),
+                        strokeWidth: glow,
+                        strokeCap: StrokeCap.round,
+                        strokeJoin: StrokeJoin.round,
+                      ),
+                      Polyline(
+                        points: [...polygon, polygon.first],
+                        color: Colors.white.withOpacity(0.6 + _pulseCtrl.value * 0.25),
+                        strokeWidth: 1.5,
+                        strokeCap: StrokeCap.round,
+                      ),
+                    ]);
+                  },
+                ),
+              // ── Corner markers ─────────────────────────────────
+              if (polygon.length >= 3)
+                MarkerLayer(
+                  markers: polygon.asMap().entries.map((e) {
+                    final isFirst = e.key == 0;
+                    return Marker(
+                      point: e.value,
+                      width: 18,
+                      height: 18,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: isFirst ? AppColors.primary : AppColors.accent,
+                          border: Border.all(color: Colors.white, width: 2),
+                          boxShadow: [BoxShadow(
+                            color: (isFirst ? AppColors.primary : AppColors.accent).withOpacity(0.6),
+                            blurRadius: 6,
+                          )],
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
+              // ── Farm-status heatmap clipped to polygon ─────────────────
+              // Layer applied via PolygonLayer above
+
+              // ── Dotted path trail (Google Maps style) ────────────
+              if (_footprintTrail.isNotEmpty)
+                MarkerLayer(
+                  markers: List.generate(_footprintTrail.length, (i) {
+                    final opacity = _footprintOpacity[i];
+                    // Alternating dot sizes for a natural dotted-path look
+                    final isMajor = i % 3 == 0;
+                    final dotSize = isMajor ? 10.0 : 7.0;
+                    return Marker(
+                      point: _footprintTrail[i],
+                      width: dotSize,
+                      height: dotSize,
+                      child: Opacity(
+                        opacity: opacity.clamp(0.20, 0.95),
+                        child: Container(
+                          width: dotSize,
+                          height: dotSize,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: const Color(0xFF4FC3F7),
+                            border: Border.all(
+                              color: Colors.white.withOpacity(0.85),
+                              width: isMajor ? 2.0 : 1.5,
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: const Color(0xFF29B6F6).withOpacity(0.5),
+                                blurRadius: isMajor ? 6 : 3,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  }),
+                ),
+              if (_userPos != null)
+                MarkerLayer(markers: [
+                  Marker(
+                    point: _userPos!,
+                    width: 56,
+                    height: 56,
+                    child: WalkingManMarker(
+                      heading: _deviceHeading,
+                      isMoving: _isMoving,
+                    ),
+                  ),
+                ]),
+
+              // ── Alert pin — shown when farmer taps an alert card ──
+              if (_alertPinPos != null)
+                MarkerLayer(markers: [
+                  Marker(
+                    point: _alertPinPos!,
+                    width: 80,
+                    height: 100,
+                    alignment: Alignment.bottomCenter,
+                    child: _AlertPin(type: _alertPinType ?? 'pest',
+                        onDismiss: () => setState(() {
+                          _alertPinPos  = null;
+                          _alertPinType = null;
+                        })),
+                  ),
+                ]),
+            ],
+          ),         // end FlutterMap
+          ),         // end Transform (drone perspective)
+          ),         // end SizedBox (expanded map)
+          )),        // end OverflowBox + RepaintBoundary
+        ),           // end Positioned.fill
+
+        // ─── ATMOSPHERIC DEPTH GRADIENT (drone mode only) ────────────
+        if (_droneMode)
+          Positioned(
+            top: 0, left: 0, right: 0,
+            height: 80,
+            child: IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Colors.black.withOpacity(0.28),
+                      Colors.transparent,
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+
+        // ─── LIVE ENVIRONMENT OVERLAY (weather + time-of-day) ─────────
+        Positioned.fill(
+          child: LiveEnvironmentOverlay(
+            weather: _weather,
+            isLoading: _weatherLoading,
+          ),
+        ),
+
+        // ─── WIND PARTICLES OVERLAY ───────────────────────────────────
+        Positioned.fill(
+          child: _windEnabled ? WindParticlesOverlay(
+            weather: _weather,
+            forceShow: _windEnabled, // show even without weather data
+          ) : const SizedBox.shrink(),
+        ),
+
+        // ─── RAIN OVERLAY (only when raining / thunderstorm) ──────────
+        Positioned.fill(
+          child: RainOverlay(weather: _weather),
+        ),
+
+        // ─── BASE GRADIENT (always-on vignette for UI legibility) ─────
+        IgnorePointer(
+          child: Container(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  Colors.black.withOpacity(0.45),
+                  Colors.transparent,
+                  Colors.black.withOpacity(0.6),
+                ],
+                stops: const [0, 0.4, 1],
+              ),
+            ),
+          ),
+        ),
+
+        // ─── WEATHER ALERT BANNER ────────────────────────────────────
+        Positioned(
+          top: 0, left: 0, right: 0,
+          child: WeatherAlertBanner(weather: _weather),
+        ),
+
+        // ─── ENGAGEMENT POPUP — fixed above bottom bar ──────────────
+        // Hidden during the app tour so alerts don't distract from the walkthrough.
+        if (_bubbleConfig != null && !_showAppTour && !_showFarmerSplash)
+          Positioned(
+            bottom: 70 + MediaQuery.of(context).padding.bottom,
+            left: 44,
+            right: 44,
+            child: _DismissableBubble(
+              key: ValueKey(_bubbleConfig!.id),
+              config: _bubbleConfig!,
+              onDismissed: () => setState(() => _bubbleConfig = null),
+            ),
+          ),
+
+        // ─── MAIN MAP FIELD DATA POPUP (tap-position floating box) ────
+        if (_showFieldPopup)
+          _FloatingFieldPopup(
+            tapPos:            _popupTapPos,
+            values:            _bgReady ? _bgValues : null,
+            isLoading:         _bgFetching || _loadingFieldPopup,
+            pixelStatus:       _pixelStatus,
+            pixelStatusLoading: _pixelStatusLoading,
+            onDismiss: () {
+              _popupDismissTimer?.cancel();
+              setState(() => _showFieldPopup = false);
+            },
+            onRetry: () {
+              setState(() { _bgReady = false; _bgFetching = false; _bgValues = {}; });
+              _bgFetchValues();
+            },
+            onNavigate: (panel) {
+              _popupDismissTimer?.cancel();
+              setState(() => _showFieldPopup = false);
+              switch (panel) {
+                case ActivePanel.soilMoisture:
+                  // Soil Moisture → Soil Summary graph in InsightsFullScreen
+                  _pushFullScreen(context, InsightsFullScreen(
+                    soilData: widget.field.soilData,
+                    fieldLat: widget.field.center[0],
+                    fieldLon: widget.field.center[1],
+                    plotName: widget.field.plotNameForAnalysis,
+                field: widget.field,
+                actionableAlerts: widget.actionableAlerts,
+                    initialSection: 'moisture',
+                  ));
+                  break;
+                case ActivePanel.waterUptake:
+                  // Water Uptake → Irrigation Depth Analysis
+                  _pushFullScreen(context, InsightsFullScreen(
+                    soilData: widget.field.soilData,
+                    fieldLat: widget.field.center[0],
+                    fieldLon: widget.field.center[1],
+                    plotName: widget.field.plotNameForAnalysis,
+                field: widget.field,
+                actionableAlerts: widget.actionableAlerts,
+                    initialSection: 'water',
+                  ));
+                  break;
+                case ActivePanel.pestRisk:
+                  // Pest Risk → Entomological Forecast
+                  _pushFullScreen(context, InsightsFullScreen(
+                    soilData: widget.field.soilData,
+                    fieldLat: widget.field.center[0],
+                    fieldLon: widget.field.center[1],
+                    plotName: widget.field.plotNameForAnalysis,
+                field: widget.field,
+                actionableAlerts: widget.actionableAlerts,
+                    initialSection: 'pest',
+                  ));
+                  break;
+                case ActivePanel.soil:
+                  // N-P-K → Soil Nutrients panel
+                  _pushFullScreen(context, SoilPanel(
+                    soilData: widget.field.soilData,
+                    polygon:  widget.field.polygon,
+                    center:   widget.field.center,
+                    plotName: widget.field.plotNameForAnalysis,
+                    plantationDate: widget.field.plantationDate,
+                    onClose: () => Navigator.of(context).pop(),
+                  ));
+                  break;
+                default:
+                  setState(() => _panel = panel);
+              }
+            },
+          ),
+
+        // ─── WINDY ANIMATED OVERLAY ──────────────────────────────────
+
+        // ─── LEFT FAB — expandable vertically ───────────────────────
+        Positioned(
+          bottom: 146 + MediaQuery.of(context).padding.bottom,
+          left: 16,
+          child: SizedBox(
+            key: _tourKeyLeftFab,
+            child: _ExpandableFab(
+            windEnabled:     _windEnabled,
+            showingUserLoc:  _showingUserLoc,
+            distance:        _distance,
+            deviceHeading:   _deviceHeading,
+            mapType:         _mapType,
+            onWindToggle:    () => setState(() => _windEnabled = !_windEnabled),
+            onLocationToggle: () {
+              setState(() => _showingUserLoc = !_showingUserLoc);
+              if (_showingUserLoc) {
+                if (_userPos != null) _mapCtrl.move(_userPos!, 18);
+              } else {
+                final poly = widget.field.polygon
+                    .map((p) => LatLng(p[0], p[1])).toList();
+                if (poly.length >= 3) {
+                  final lats = poly.map((p) => p.latitude).toList();
+                  final lngs = poly.map((p) => p.longitude).toList();
+                  _mapCtrl.fitCamera(CameraFit.bounds(
+                    bounds: LatLngBounds(
+                      LatLng(lats.reduce((a,b)=>a<b?a:b),
+                             lngs.reduce((a,b)=>a<b?a:b)),
+                      LatLng(lats.reduce((a,b)=>a>b?a:b),
+                             lngs.reduce((a,b)=>a>b?a:b)),
+                    ),
+                    padding: const EdgeInsets.all(80), maxZoom: 22));
+                } else {
+                  _mapCtrl.move(
+                    LatLng(widget.field.center[0], widget.field.center[1]), 18);
+                }
+              }
+            },
+            onMapTypeChanged: (t) => setState(() => _mapType = t),
+          ),  // _ExpandableFab
+          ),  // SizedBox
+        ),
+
+        // ─── DRONE VIEW TOGGLE ───────────────────────────────────────
+        Positioned(
+          bottom: 88 + MediaQuery.of(context).padding.bottom,
+          left: 16,
+          child: GestureDetector(
+            onTap: () {
+              if (_droneMode) {
+                _exitDroneView();
+              } else {
+                final center = widget.field.center;
+                _flyToPoint(
+                  LatLng(center[0], center[1]),
+                  zoom:    18.5,
+                  bearing: _droneBearing,
+                  enableDrone: true,
+                );
+              }
+            },
+            child: AnimatedContainer(
+              key: _tourKeyDroneView,
+              duration: const Duration(milliseconds: 280),
+              curve: Curves.easeInOut,
+              width: 46, height: 46,
+              decoration: BoxDecoration(
+                color: _droneMode
+                    ? AppColors.primary
+                    : Colors.black.withOpacity(0.75),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: _droneMode
+                      ? AppColors.accent.withOpacity(0.7)
+                      : Colors.white.withOpacity(0.15),
+                  width: 1.5,
+                ),
+                boxShadow: [BoxShadow(
+                  color: _droneMode
+                      ? AppColors.primary.withOpacity(0.45)
+                      : Colors.black.withOpacity(0.35),
+                  blurRadius: 12, offset: const Offset(0, 4),
+                )],
+              ),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(_droneMode ? '🛸' : '🚁',
+                      style: const TextStyle(fontSize: 18)),
+                  Text(
+                    _droneMode ? 'FLAT' : '3D',
+                    style: TextStyle(
+                      fontSize: 7.5, fontWeight: FontWeight.w900,
+                      color: _droneMode
+                          ? Colors.white
+                          : Colors.white.withOpacity(0.8),
+                      letterSpacing: 0.5,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+
+        // ─── TILT SLIDER (drone mode only) ──────────────────────────
+        // Vertical pill — drag UP to increase tilt, DOWN to decrease.
+        // The RotatedBox(quarterTurns:3) makes the horizontal Slider
+        // vertical and inverts the drag direction so up = increase.
+        if (_droneMode)
+          Positioned(
+            left: 8,
+            top: MediaQuery.of(context).size.height * 0.22,
+            child: SizedBox(
+              height: 200,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // ↑ hint
+                  Icon(Icons.keyboard_arrow_up_rounded,
+                      color: Colors.white.withOpacity(0.7), size: 16),
+                  Expanded(
+                    child: Container(
+                      width: 32,
+                      decoration: BoxDecoration(
+                        color: Colors.black.withOpacity(0.55),
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                            color: AppColors.primary.withOpacity(0.4),
+                            width: 1.2),
+                        boxShadow: [BoxShadow(
+                          color: AppColors.primary.withOpacity(0.2),
+                          blurRadius: 8,
+                        )],
+                      ),
+                      child: RotatedBox(
+                        quarterTurns: 3,
+                        child: SliderTheme(
+                          data: SliderTheme.of(context).copyWith(
+                            trackHeight: 3,
+                            thumbShape: const RoundSliderThumbShape(
+                                enabledThumbRadius: 6),
+                            overlayShape: const RoundSliderOverlayShape(
+                                overlayRadius: 10),
+                            activeTrackColor: AppColors.primary,
+                            inactiveTrackColor:
+                                Colors.white.withOpacity(0.15),
+                            thumbColor: Colors.white,
+                            overlayColor: AppColors.primary.withOpacity(0.2),
+                          ),
+                          child: Slider(
+                            value: _droneTilt,
+                            min: 0.0,
+                            max: 0.62,
+                            onChanged: (v) =>
+                                setState(() => _droneTilt = v),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  // ↓ hint
+                  Icon(Icons.keyboard_arrow_down_rounded,
+                      color: Colors.white.withOpacity(0.7), size: 16),
+                  const SizedBox(height: 4),
+                  Text('TILT',
+                      style: TextStyle(
+                        fontSize: 7,
+                        fontWeight: FontWeight.w900,
+                        color: Colors.white.withOpacity(0.6),
+                        letterSpacing: 1,
+                      )),
+                ],
+              ),
+            ),
+          ),
+
+              // ── Wind animation toggle ───────────────────────────
+        // ─── MARKET MARQUEE – pinned to very top of screen ───────────
+        Positioned(
+          top: 0, left: 0, right: 0,
+          child: SafeArea(
+            bottom: false,
+            child: MarketMarqueeWidget(
+              onTap: () => setState(() => _panel = ActivePanel.market),
+            ),
+          ),
+        ),
+
+        // ─── TOP LEFT: ACTIVE FIELD badge ──────────────────────────────
+        // Hidden when a farm-status layer panel is open (panel covers it).
+        if (_plotAnalysisTileUrls.isEmpty)
+        Positioned(
+          top: 108, left: 12,
+          child: Container(
+            key: _tourKeyActiveField,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 16, vertical: 9),
+                        decoration: const BoxDecoration(),
+                        child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.center,
+                            children: [
+                              // Active plot info
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Row(mainAxisSize: MainAxisSize.min, children: [
+                                    Container(
+                                      width: 6, height: 6,
+                                      decoration: const BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        color: Color(0xFF69F0AE),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 5),
+                                    Builder(builder: (ctx) => Text(AppStrings.of(ctx).activeField,
+                                        style: const TextStyle(
+                                            fontSize: 9,
+                                            fontWeight: FontWeight.w900,
+                                            color: Color(0xFFF59E0B),
+                                            letterSpacing: 1.5))),
+                                  ]),
+                                  const SizedBox(height: 2),
+                                  Text(widget.field.name,
+                                      style: const TextStyle(
+                                          fontSize: 18,
+                                          fontWeight: FontWeight.w900,
+                                          color: Colors.white,
+                                          letterSpacing: -0.5)),
+                                ],
+                              ),
+                              // Weather chip right beside active plot name
+                              ...[
+                                const SizedBox(width: 10),
+                                GestureDetector(
+                                  key: _tourKeyWeather,
+                                  onTap: () {
+                                    if (_weather != null) {
+                                      showModalBottomSheet(
+                                        context: context,
+                                        isScrollControlled: true,
+                                        backgroundColor: Colors.transparent,
+                                        builder: (_) => _WeatherForecastSheet(
+                                          weather: _weather!,
+                                          plotName: widget.field.plotNameForAnalysis,
+                                        ),
+                                      );
+                                    } else {
+                                      _fetchWeather(widget.field.center[0], widget.field.center[1]);
+                                    }
+                                  },
+                                  child: WindyInfoBadge(
+                                    weather: _weather,
+                                    isLoading: _weatherLoading,
+                                  ),
+                                ),
+                              ],
+                            ]),
+                      ),
+        ),
+
+        // ─── FLOATING LAYER POLYGON — just below mandi bar ──────────
+        // Moved from top:162 to top:62 so it sits below the market ticker
+        // but ABOVE the active field badge, covering it when a layer is on.
+        // ─── TOP LEFT: MINI-MAP (shown when layer active) ────────────────
+        if (_plotAnalysisTileUrls.isNotEmpty && widget.field.polygon.length >= 3)
+          Positioned(
+            top: 108, left: 12,
+            child: _SyncedMiniMap(
+              key:         ValueKey('minimap_${_plotAnalysisTileUrls.keys.first}'),
+              polygon:     widget.field.polygon,
+              layerLabel:  _plotAnalysisTileUrls.keys.first,
+              miniCtrl:    _miniMapCtrl,
+              layerColor:  _layerFillColor(_plotAnalysisTileUrls.keys.first),
+              borderColor: _layerAccentColor(_plotAnalysisTileUrls.keys.first),
+            ),
+          ),
+
+        // ─── TOP RIGHT: PROFILE AVATAR + STREAK FLAME BADGE ─────
+        Positioned(
+          top: 110, right: 16,
+          child: GestureDetector(
+            onTap: () => setState(() => _showProfile = true),
+            onLongPress: () => setState(() => _showDebug = true),
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                Container(
+                  width: 46, height: 46,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: const LinearGradient(
+                      colors: [AppColors.primary, AppColors.secondary],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                    border: Border.all(color: Colors.white, width: 2),
+                    boxShadow: [
+                      BoxShadow(
+                          color: Colors.black.withOpacity(0.3),
+                          blurRadius: 10)
+                    ],
+                  ),
+                  child: ClipOval(
+                    child: Center(
+                      child: Text(_initials,
+                          style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w900,
+                              fontSize: 16)),
+                    ),
+                  ),
+                ),
+                // Streak flame badge — shown only when streak > 0
+                if (widget.streak > 0)
+                  Positioned(
+                    right: -4, bottom: -4,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 5, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: widget.streak >= 7
+                            ? const Color(0xFFFF6D00)
+                            : const Color(0xFFFFA000),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: Colors.white, width: 1.5),
+                        boxShadow: [
+                          BoxShadow(
+                              color: Colors.orange.withOpacity(0.5),
+                              blurRadius: 6)
+                        ],
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            StreakService.streakEmoji(widget.streak),
+                            style: const TextStyle(fontSize: 9),
+                          ),
+                          const SizedBox(width: 2),
+                          Text(
+                            '${widget.streak}',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w900,
+                              fontSize: 9,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+
+        // ─── STREAK CELEBRATION TOAST ─────────────────────────────
+        if (_showStreakToast)
+          Positioned(
+            top: 140, left: 16, right: 16,
+            child: _StreakToast(
+              streak: widget.streak,
+              onDismiss: () => setState(() => _showStreakToast = false),
+            ),
+          ),
+
+        // map btn moved into unified left column above
+        // nav arrow moved into unified left column above
+
+        // ─── RIGHT: CLUSTER FABs + GEAR/CROSS TOGGLE ─────────────
+        // The gear button always shows. Tapping it shows/hides the 3 cluster FABs.
+        // All cluster trigger buttons align exactly right: 16 from screen edge.
+        // ClusterFab's trigger is at right:0 of its 180px SizedBox, so this
+        // Positioned(right:16) gives every FAB the same 16px right margin.
+        Positioned(
+          right: 16, top: 0, bottom: 0,
+          child: Center(
+            child: TapRegion(
+              onTapOutside: (_) {
+                if (_openCluster != null) {
+                  setState(() => _openCluster = null);
+                }
+              },
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  // ── Animated cluster FABs (hidden until gear tapped) ──
+                  AnimatedSize(
+                    duration: const Duration(milliseconds: 300),
+                    curve: Curves.easeInOutCubic,
+                    alignment: Alignment.bottomCenter,
+                    child: AnimatedOpacity(
+                      opacity: _showClusterFabs ? 1.0 : 0.0,
+                      duration: const Duration(milliseconds: 250),
+                      child: IgnorePointer(
+                        ignoring: !_showClusterFabs,
+                        child: _showClusterFabs ? Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            // ── AI HELP cluster (AI Scan, Assist, AI Cam) ──
+                            ClusterFab(
+                                key: _tourKeyAiHelp,
+                                clusterName: 'AI HELP',
+                                clusterIcon: Icons.auto_awesome,
+                                clusterImage: 'assets/images/aihelp.png',
+                                clusterColor: AppColors.accent,
+                                isOpen: _openCluster == 'ai_help',
+                                onToggle: () => setState(() =>
+                                    _openCluster =
+                                        _openCluster == 'ai_help' ? null : 'ai_help'),
+                                onClose: () => setState(() => _openCluster = null),
+                                arcStartDeg: 185.0,
+                                arcEndDeg:   245.0,
+                                arcRadius:   100.0,
+                                sizeBox:     202.0,
+                                items: [
+                                  ClusterFabItem(
+                                    icon: Icons.document_scanner,
+                                    label: 'AI SCAN',
+                                    color: AppColors.accent,
+                                    onTap: () => _pushFullScreen(context,
+                                        ScanPanel(
+                                            onClose: () => Navigator.of(context).pop())),
+                                  ),
+                                  ClusterFabItem(
+                                    icon: Icons.smart_toy_outlined,
+                                    label: 'ASSIST',
+                                    color: AppColors.primary,
+                                    onTap: () => _pushFullScreen(context,
+                                        ChatbotScreen(
+                                          field:     widget.field,
+                                          sessionId: ApiService.farmerId?.toString() ??
+                                              widget.field.id,
+                                        )),
+                                  ),
+                                  ClusterFabItem(
+                                    icon: Icons.camera_enhance_outlined,
+                                    label: 'AI CAM',
+                                    color: const Color(0xFF7C3AED),
+                                    onTap: () => _pushFullScreen(context,
+                                        GrapeCountPanel(
+                                            onClose: () => Navigator.of(context).pop())),
+                                  ),
+                                ],
+                              ),
+
+                              const SizedBox(height: 8),
+
+                              // ── FARM BOARD cluster (Insights, Soil) ──────
+                              ClusterFab(
+                                key: _tourKeyFarmBoard,
+                                clusterName: 'FARM BOARD',
+                                clusterIcon: Icons.dashboard_outlined,
+                                clusterImage: 'assets/images/farmboard.png',
+                                clusterColor: const Color(0xFFFBC02D),
+                                isOpen: _openCluster == 'farm_board',
+                                onToggle: () => setState(() =>
+                                    _openCluster =
+                                        _openCluster == 'farm_board' ? null : 'farm_board'),
+                                onClose: () => setState(() => _openCluster = null),
+                                arcStartDeg: 180.0,  // 3 items: INSIGHTS, SOIL, MARKET
+                                arcEndDeg:   260.0,
+                                arcRadius:   92.0,
+                                sizeBox:     170.0,
+                                items: [
+                                  ClusterFabItem(
+                                    icon: Icons.lightbulb_outline,
+                                    label: 'INSIGHTS',
+                                    color: const Color(0xFFFBC02D),
+                                    onTap: () => _pushFullScreen(context,
+                                        InsightsFullScreen(
+                                          soilData: widget.field.soilData,
+                                          fieldLat: widget.field.center[0],
+                                          fieldLon: widget.field.center[1],
+                                          plotName: widget.field.plotNameForAnalysis,
+                              field: widget.field,
+                              actionableAlerts: widget.actionableAlerts,
+                                        )),
+                                  ),
+                                  ClusterFabItem(
+                                    icon: Icons.terrain,
+                                    label: 'SOIL',
+                                    color: AppColors.secondary,
+                                    onTap: () => _pushFullScreen(context,
+                                        SoilPanel(
+                                          soilData:       widget.field.soilData,
+                                          polygon:        widget.field.polygon,
+                                          center:         widget.field.center,
+                                          plotName:       widget.field.plotNameForAnalysis,
+                                          plantationDate: widget.field.plantationDate,
+                                          onClose: () => Navigator.of(context).pop(),
+                                        )),
+                                  ),
+                                  ClusterFabItem(
+                                    icon: Icons.storefront_rounded,
+                                    label: 'MARKET',
+                                    color: const Color(0xFF1565C0),
+                                    onTap: () => _pushFullScreen(context,
+                                        MarketStorageScreen(
+                                          fieldLat:  widget.field.center[0],
+                                          fieldLon:  widget.field.center[1],
+                                          fieldName: widget.field.name,
+                                        )),
+                                  ),
+                                ],
+                              ),
+
+                              const SizedBox(height: 8),
+
+                              // ── MAP LAYERS cluster ────────────────────────
+                              MapLayersCluster(
+                                key: _tourKeyMapLayers,
+                                isOpen: _openCluster == 'map_layers',
+                                onToggle: () => setState(() =>
+                                    _openCluster =
+                                        _openCluster == 'map_layers' ? null : 'map_layers'),
+                                plotName: widget.field.plotNameForAnalysis,
+                                analysisEndDate:
+                                    DateFormat('yyyy-MM-dd').format(DateTime.now()),
+                                onAnalysisLayer: _onPlotAnalysisLayer,
+                              ),
+
+                              const SizedBox(height: 10),
+                          ],
+                        ) : const SizedBox.shrink(),
+                      ),
+                    ),
+                  ),
+
+                  // ── Cluster toggle — gearwheel when closed, × when open ─
+                  GestureDetector(
+                    key: _tourKeyGear,
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => setState(() {
+                      _showClusterFabs = !_showClusterFabs;
+                      if (!_showClusterFabs) _openCluster = null;
+                    }),
+                    child: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 220),
+                      transitionBuilder: (child, anim) =>
+                          ScaleTransition(scale: anim, child: child),
+                      child: _showClusterFabs
+                          // ── Open: × close ──────────────────────────────
+                          ? Container(
+                              key: const ValueKey('gear_close'),
+                              width: 54, height: 54,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: Colors.black.withOpacity(0.65),
+                                border: Border.all(
+                                    color: Colors.white.withOpacity(0.45),
+                                    width: 1.5),
+                                boxShadow: [BoxShadow(
+                                  color: Colors.black.withOpacity(0.3),
+                                  blurRadius: 10,
+                                  offset: const Offset(0, 3))],
+                              ),
+                              child: const Icon(Icons.close_rounded,
+                                  color: Colors.white, size: 24),
+                            )
+                          // ── Closed: original gearwheel image ───────────
+                          : Container(
+                              key: const ValueKey('gear_open'),
+                              width: 54, height: 54,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: Colors.white,
+                                border: Border.all(
+                                    color: const Color(0xFF4CAF50), width: 2),
+                                boxShadow: [BoxShadow(
+                                  color: Colors.black.withOpacity(0.25),
+                                  blurRadius: 10,
+                                  offset: const Offset(0, 4))],
+                              ),
+                              child: ClipOval(
+                                child: Image.asset(
+                                  'assets/images/gearwheel.png',
+                                  width: 54, height: 54,
+                                  fit: BoxFit.cover,
+                                ),
+                              ),
+                            ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+
+        // ── BOTTOM STATUS BAR (weather-aware glassmorphism) ──────────
+        Positioned(
+          bottom: 24, left: 20, right: 82,
+          child: Row(children: [
+            Expanded(
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(28),
+                child: BackdropFilter(
+                  filter: ui.ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 20, vertical: 14),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withOpacity(0.18),
+                      borderRadius: BorderRadius.circular(28),
+                      border: Border.all(
+                          color: Colors.white.withOpacity(0.25), width: 1),
+                      boxShadow: [
+                        BoxShadow(
+                            color: Colors.black.withOpacity(0.12),
+                            blurRadius: 20)
+                      ],
+                    ),
+                    child: Row(children: [
+                      Row(children: [
+                        const Icon(Icons.water_drop,
+                            size: 18, color: Color(0xFF4FC3F7)),
+                        const SizedBox(width: 6),
+                        Text(
+                          _weather?.rainMmLastHour != null && _weather!.rainMmLastHour! > 0
+                              ? '${(_weather!.rainMmLastHour! * 10).round()}mm rain'
+                              : '–– L',
+                          style: const TextStyle(
+                              fontWeight: FontWeight.w900,
+                              fontSize: 14,
+                              color: Colors.white),
+                        ),
+                      ]),
+                      Container(
+                          width: 1,
+                          height: 20,
+                          margin: const EdgeInsets.symmetric(
+                              horizontal: 12),
+                          color: Colors.white.withOpacity(0.25)),
+                      Row(children: [
+                        const Icon(Icons.eco,
+                            size: 18, color: Color(0xFF81C784)),
+                        const SizedBox(width: 6),
+                        Text(
+                          '–– kg',
+                          style: const TextStyle(
+                              fontWeight: FontWeight.w900,
+                              fontSize: 14,
+                              color: Colors.white),
+                        ),
+                      ]),
+                      const Spacer(),
+                      Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            const Text('Field Status',
+                                style: TextStyle(
+                                    fontSize: 8,
+                                    fontWeight: FontWeight.w900,
+                                    color: Colors.white60,
+                                    letterSpacing: 1)),
+                            Text(
+                              _weather == null ? 'LOADING'
+                              : (_weather!.condition == WeatherCondition.rain ||
+                                 _weather!.condition == WeatherCondition.thunderstorm)
+                                  ? 'IRRIGATED' : 'GOOD',
+                              style: const TextStyle(
+                                  fontSize: 9,
+                                  fontWeight: FontWeight.w900,
+                                  color: Color(0xFF69F0AE),
+                                  letterSpacing: 1)),
+                          ]),
+                    ]),
+                  ),
+                ),
+              ),
+            ),
+          ]),
+        ),
+
+        // ── BOTTOM RIGHT: LAND / FIELDS ICON ─────────────────────────
+        // Positioned with right: 16 to match all other right-side FABs.
+        Positioned(
+          bottom: 24, right: 16,
+          child: GestureDetector(
+            key: _tourKeyMyLands,
+            onTap: () => setState(() => _panel = ActivePanel.lands),
+            child: Stack(children: [
+              Container(
+                width: 50, height: 50,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: const Color(0xFF5C6BC0),
+                  border: Border.all(color: Colors.white, width: 2),
+                  boxShadow: [
+                    BoxShadow(
+                        color: Colors.black.withOpacity(0.3),
+                        blurRadius: 10)
+                  ],
+                ),
+                child: const Icon(Icons.landscape,
+                    color: Colors.white, size: 22),
+              ),
+              if (hasAlerts)
+                Positioned(
+                  top: 0, right: 0,
+                  child: Container(
+                    width: 16, height: 16,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: Colors.red,
+                      border:
+                          Border.all(color: Colors.white, width: 2),
+                    ),
+                  ),
+                ),
+            ]),
+          ),
+        ),
+
+        // ─── MAP SETTINGS MODAL ───────────────────────────────────
+        if (_showMapSettings)
+          GestureDetector(
+            onTap: () =>
+                setState(() => _showMapSettings = false),
+            child: Container(
+              color: Colors.black54,
+              child: Center(
+                child: GestureDetector(
+                  onTap: () {},
+                  child: Container(
+                    margin: const EdgeInsets.all(24),
+                    padding: const EdgeInsets.all(24),
+                    decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(32)),
+                    child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(children: [
+                            const Expanded(
+                              child: Text('Map Details',
+                                  style: TextStyle(
+                                      fontSize: 20,
+                                      fontWeight: FontWeight.w900)),
+                            ),
+                            IconButton(
+                                onPressed: () => setState(
+                                    () => _showMapSettings = false),
+                                icon: const Icon(Icons.close)),
+                          ]),
+                          const SizedBox(height: 16),
+                          const Text('Map Type',
+                              style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w900)),
+                          const SizedBox(height: 12),
+                          Row(children: [
+                            _mapTypeBtn('default', 'Default', '🗺️'),
+                            const SizedBox(width: 12),
+                            _mapTypeBtn('satellite', 'Satellite', '🛰️'),
+                          ]),
+                          const SizedBox(height: 12),
+                          Row(children: [
+                            _mapTypeBtn('mapbox', 'Streets', '🛣️'),
+                            const SizedBox(width: 12),
+                            _mapTypeBtn('google_satellite', 'Google Sat', '🌍'),
+                          ]),
+                          const SizedBox(height: 12),
+                          Row(children: [
+                            _mapTypeBtn('google_hybrid', 'Google Hybrid', '🔀'),
+                            const SizedBox(width: 12),
+                            const Expanded(child: SizedBox()),
+                          ]),
+                          const SizedBox(height: 20),
+                          const Text('Layers',
+                              style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w900)),
+                          const SizedBox(height: 12),
+                        ]),
+                  ),
+                ),
+              ),
+            ),
+          ),
+
+        // ─── PROFILE / SETTINGS PANEL ─────────────────────────────
+        if (_showProfile)
+          _ProfilePanel(
+            userName:      widget.userName,
+            plotCount:     widget.fields.length,
+            streak:        widget.streak,
+            longestStreak: widget.longestStreak,
+            loggingOut:    _loggingOut,
+            onClose: () => setState(() => _showProfile = false),
+            onLogout: () async {
+              setState(() => _loggingOut = true);
+              await widget.onLogout();
+              if (mounted) setState(() => _loggingOut = false);
+            },
+            onRegisterFace: () => setState(() => _showFaceEnroll = true),
+          ),
+
+        // ─── FACE ENROLL FROM PROFILE SETTINGS ───────────────────
+        if (_showFaceEnroll)
+          Positioned.fill(
+            child: _FaceEnrollFromSettings(
+              onDone: () => setState(() => _showFaceEnroll = false),
+            ),
+          ),
+
+        // ─── ALERT PIN BANNER + CLEAR PIN BUTTON ─────────────────────
+        if (_alertPinPos != null)
+          Positioned(
+            bottom: 90, left: 12, right: 12,
+            child: Row(children: [
+              Expanded(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF1B2E1B).withOpacity(0.96),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: Colors.white12),
+                  ),
+                  child: Text(
+                    '📍 ${_alertMsg ?? 'Alert detected'}',
+                    style: const TextStyle(color: Colors.white, fontSize: 12, height: 1.4),
+                    maxLines: 2, overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              GestureDetector(
+                onTap: () => setState(() {
+                  _alertPinPos  = null;
+                  _alertPinType = null;
+                  _alertMsg     = null;
+                }),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF2E7D32).withOpacity(0.96),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                        color: const Color(0xFF69F0AE).withOpacity(0.4)),
+                  ),
+                  child: const Text('Clear Pin',
+                      style: TextStyle(
+                          color: Color(0xFF69F0AE),
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700)),
+                ),
+              ),
+            ]),
+          ),
+
+        // ─── SIDE PANELS ─────────────────────────────────────────
+        if (_panel != ActivePanel.none)
+          Positioned.fill(
+            child: SidePanelController(
+              type: _panel,
+              onClose: () =>
+                  setState(() => _panel = ActivePanel.none),
+              soilData: widget.field.soilData,
+              alerts: widget.alerts,
+              fields: widget.fields,
+              selectedFieldId: widget.field.id,
+              onSelectField: widget.onSelectField,
+              onDeleteField: widget.onDeleteField,
+              onRenameField: widget.onRenameField,
+              onAddNewField: widget.onAddNewField,
+              onResolveAlert: widget.onResolveAlert,
+              fieldLat: widget.field.center[0],
+              fieldLon: widget.field.center[1],
+            ),
+          ),
+
+        // ─── API DEBUG PANEL (long-press FP avatar to open) ───────
+        if (_showDebug)
+          Positioned.fill(
+            child: GestureDetector(
+              onTap: () => setState(() => _showDebug = false),
+              child: Container(
+                color: Colors.black.withOpacity(0.65),
+                child: Center(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(16),
+                    child: ApiDebugPanel(
+                      onClose: () => setState(() => _showDebug = false),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+
+        // ─── FARMER SPLASH OVERLAY (dashboard open animation) ─────────
+        if (_showFarmerSplash)
+          FarmerSplashOverlay(
+            onDone: () {
+              if (mounted) setState(() => _showFarmerSplash = false);
+            },
+          ),
+
+        // ─── FARMER GREETING BUBBLE (pops from bottom) ────────────────
+        if (_showFarmerGreeting && !_showFarmerSplash && !_showAppTour)
+          FarmerGreetingBubble(
+            onDismiss: () {
+              if (mounted) setState(() => _showFarmerGreeting = false);
+            },
+          ),
+
+        // ─── APP TOUR (every session, skippable) ─────────────────────
+        if (_showAppTour)
+          TourWrapper(
+            tourKeys: TourKeys(
+              activeField: _tourKeyActiveField,
+              weather:     _tourKeyWeather,
+              gear:        _tourKeyGear,
+              aiHelp:      _tourKeyAiHelp,
+              farmBoard:   _tourKeyFarmBoard,
+              mapLayers:   _tourKeyMapLayers,
+              myLands:     _tourKeyMyLands,
+              droneView:   _tourKeyDroneView,
+              leftFab:     _tourKeyLeftFab,
+            ),
+            onStepChanged: (stepId) {
+              // Auto-open gear FAB when entering cluster icon steps
+              if (stepId == 'gear_fab' || stepId == 'ai_help' ||
+                  stepId == 'farm_board' || stepId == 'map_layers') {
+                _tourOpenClusterFabs();
+              } else {
+                _tourCloseClusterFabs();
+              }
+            },
+            onComplete: () {
+              _tourCloseClusterFabs();
+              if (mounted) setState(() => _showAppTour = false);
+            },
+          ),
+      ]),
+    );
+  }
+
+  Widget _mapBtn({
+    required IconData icon,
+    required bool active,
+    required VoidCallback onTap,
+    required String tooltip,
+  }) =>
+      GestureDetector(
+        onTap: onTap,
+        child: Container(
+          width: 48, height: 48,
+          decoration: BoxDecoration(
+            color: active
+                ? AppColors.primary
+                : Colors.white.withOpacity(0.9),
+            borderRadius: BorderRadius.circular(14),
+            boxShadow: [
+              BoxShadow(
+                  color: Colors.black.withOpacity(0.2), blurRadius: 8)
+            ],
+          ),
+          child: Icon(icon,
+              color: active ? Colors.white : AppColors.textDark,
+              size: 22),
+        ),
+      );
+
+  Widget _mapTypeBtn(String val, String label, String emoji) =>
+      Expanded(
+        child: GestureDetector(
+          onTap: () => setState(() => _mapType = val),
+          child: Container(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            decoration: BoxDecoration(
+              color: _mapType == val
+                  ? AppColors.greenLight
+                  : Colors.grey.shade50,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                  color: _mapType == val
+                      ? AppColors.primary
+                      : AppColors.borderLight,
+                  width: 2),
+            ),
+            child: Column(children: [
+              Text(emoji, style: const TextStyle(fontSize: 24)),
+              const SizedBox(height: 4),
+              Text(label,
+                  style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w900,
+                      color: _mapType == val
+                          ? AppColors.primary
+                          : AppColors.textLight)),
+            ]),
+          ),
+        ),
+      );
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// PROFILE PANEL
+// ═══════════════════════════════════════════════════════════════════
+class _ProfilePanel extends StatefulWidget {
+  final String userName;
+  final int plotCount;
+  final int streak;
+  final int longestStreak;
+  final bool loggingOut;
+  final VoidCallback onClose;
+  final Future<void> Function() onLogout;
+  final VoidCallback onRegisterFace;
+
+  const _ProfilePanel({
+    required this.userName,
+    required this.plotCount,
+    this.streak       = 0,
+    this.longestStreak = 0,
+    required this.loggingOut,
+    required this.onClose,
+    required this.onLogout,
+    required this.onRegisterFace,
+  });
+
+  @override
+  State<_ProfilePanel> createState() => _ProfilePanelState();
+}
+
+class _ProfilePanelState extends State<_ProfilePanel>
+    with SingleTickerProviderStateMixin {
+  late AnimationController _anim;
+  late Animation<Offset> _slide;
+  late String _language;
+  bool _showLangPicker = false;
+
+  String _localeToLanguage(String code) {
+    switch (code) {
+      case 'hi': return 'हिंदी (Hindi)';
+      case 'mr': return 'मराठी (Marathi)';
+      case 'kn': return 'ಕನ್ನಡ (Kannada)';
+      default:   return 'English';
+    }
+  }
+
+  // FIX 6: Only 4 supported languages; each maps to a real locale code
+  static const _languages = ['English', 'हिंदी (Hindi)', 'मराठी (Marathi)', 'ಕನ್ನಡ (Kannada)'];
+  static const _localeCodes = ['en', 'hi', 'mr', 'kn'];
+
+  @override
+  void initState() {
+    super.initState();
+    _language = _localeToLanguage(appLocale.value.languageCode);
+    _anim = AnimationController(
+        vsync: this, duration: const Duration(milliseconds: 280));
+    _slide = Tween<Offset>(
+            begin: const Offset(1, 0), end: Offset.zero)
+        .animate(
+            CurvedAnimation(parent: _anim, curve: Curves.easeOutCubic));
+    _anim.forward();
+  }
+
+  @override
+  void dispose() {
+    _anim.dispose();
+    super.dispose();
+  }
+
+  Future<void> _close() async {
+    await _anim.reverse();
+    widget.onClose();
+  }
+
+  // Initials
+  String get _initials {
+    final parts = widget.userName.trim().split(' ');
+    if (parts.length >= 2) {
+      return '${parts[0][0]}${parts[1][0]}'.toUpperCase();
+    }
+    return widget.userName.isNotEmpty
+        ? widget.userName[0].toUpperCase()
+        : 'F';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = AppStrings.of(context);
+    return GestureDetector(
+      onTap: _close,
+      child: Container(
+        color: Colors.black54,
+        child: Align(
+          alignment: Alignment.topRight,
+          child: GestureDetector(
+            onTap: () {}, // prevent close on panel tap
+            child: SlideTransition(
+              position: _slide,
+              child: SafeArea(
+                child: Container(
+                  width: MediaQuery.of(context).size.width * 0.80,
+                  margin: const EdgeInsets.only(top: 8, right: 8),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(28),
+                    boxShadow: [
+                      BoxShadow(
+                          color: Colors.black.withOpacity(0.25),
+                          blurRadius: 30,
+                          offset: const Offset(-4, 4))
+                    ],
+                  ),
+                  child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                    // ── Header ─────────────────────────────────
+                    Container(
+                      padding: const EdgeInsets.all(20),
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          colors: [AppColors.primary, AppColors.secondary],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                        ),
+                        borderRadius: const BorderRadius.vertical(
+                            top: Radius.circular(28)),
+                      ),
+                      child: Row(children: [
+                        Container(
+                          width: 52, height: 52,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: Colors.white.withOpacity(0.2),
+                            border: Border.all(
+                                color: Colors.white, width: 2),
+                          ),
+                          child: Center(
+                            child: Text(_initials,
+                                style: const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w900,
+                                    fontSize: 20)),
+                          ),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                              crossAxisAlignment:
+                                  CrossAxisAlignment.start,
+                              children: [
+                                Text(widget.userName,
+                                    style: const TextStyle(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.w900,
+                                        fontSize: 18)),
+                                const SizedBox(height: 2),
+                                Text(
+                                  '${widget.plotCount} ${widget.plotCount == 1 ? 'Plot' : 'Plots'}',
+                                  style: TextStyle(
+                                      color: Colors.white
+                                          .withOpacity(0.8),
+                                      fontWeight: FontWeight.w600,
+                                      fontSize: 13),
+                                ),
+                              ]),
+                        ),
+                        IconButton(
+                          onPressed: _close,
+                          icon: const Icon(Icons.close,
+                              color: Colors.white, size: 22),
+                        ),
+                      ]),
+                    ),
+
+                    // ── Stats row ──────────────────────────────
+                    Container(
+                      margin: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                      padding: const EdgeInsets.symmetric(
+                          vertical: 14, horizontal: 12),
+                      decoration: BoxDecoration(
+                        color: AppColors.greenLight,
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Row(
+                          mainAxisAlignment:
+                              MainAxisAlignment.spaceAround,
+                          children: [
+                            _stat('${widget.plotCount}', 'Plots'),
+                            Container(
+                                width: 1,
+                                height: 36,
+                                color: AppColors.borderLight),
+                            _stat(t.active, t.status),
+                            Container(
+                                width: 1,
+                                height: 36,
+                                color: AppColors.borderLight),
+                            _stat('CropEye', t.app),
+                          ]),
+                    ),
+
+                    // ── Streak Card ─────────────────────────────
+                    _StreakCard(
+                      streak:        widget.streak,
+                      longestStreak: widget.longestStreak,
+                    ),
+
+                    // ── Settings label ─────────────────────────
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(20, 4, 20, 8),
+                      child: Text('SETTINGS',
+                          style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w900,
+                              color: AppColors.textLight,
+                              letterSpacing: 1.5)),
+                    ),
+
+                    // ── Language picker ─────────────────────────
+                    _settingRow(
+                      icon: Icons.language_outlined,
+                      label: t.language,
+                      trailing: Row(children: [
+                        Text(_language,
+                            style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.textMedium)),
+                        const SizedBox(width: 4),
+                        const Icon(Icons.chevron_right,
+                            color: AppColors.textLight, size: 18),
+                      ]),
+                      onTap: () =>
+                          setState(() => _showLangPicker = true),
+                    ),
+
+                    if (_showLangPicker) ...[
+                      Container(
+                        margin: const EdgeInsets.symmetric(
+                            horizontal: 16, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: AppColors.background,
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(
+                              color: AppColors.borderLight),
+                        ),
+                        child: Column(
+                          children: _languages.map((lang) {
+                            final sel = lang == _language;
+                            return InkWell(
+                              onTap: () {
+                                final idx = _languages.indexOf(lang);
+                                if (idx >= 0) {
+                                  // FIX 6: Switch app locale immediately
+                                  appLocale.value = Locale(_localeCodes[idx]);
+                                }
+                                setState(() {
+                                  _language = lang;
+                                  _showLangPicker = false;
+                                });
+                              },
+                              borderRadius: BorderRadius.circular(16),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 16, vertical: 11),
+                                child: Row(children: [
+                                  Expanded(
+                                    child: Text(lang,
+                                        style: TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: sel
+                                                ? FontWeight.w900
+                                                : FontWeight.w600,
+                                            color: sel
+                                                ? AppColors.primary
+                                                : AppColors.textDark)),
+                                  ),
+                                  if (sel)
+                                    const Icon(Icons.check_circle,
+                                        color: AppColors.primary,
+                                        size: 18),
+                                ]),
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                      ),
+                    ],
+
+                    // ── Register Face ──────────────────────────
+                    _settingRow(
+                      icon: Icons.face_retouching_natural_outlined,
+                      label: 'Register Face ID',
+                      trailing: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: AppColors.primary.withOpacity(0.10),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: const Text('SET UP',
+                            style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w900,
+                                color: AppColors.primary,
+                                letterSpacing: 0.8)),
+                      ),
+                      onTap: () {
+                        widget.onClose();
+                        widget.onRegisterFace();
+                      },
+                    ),
+
+                    const Spacer(),
+
+                    // ── Logout ──────────────────────────────────
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+                      child: SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton(
+                          onPressed: widget.loggingOut
+                              ? null
+                              : widget.onLogout,
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: Colors.red.shade50,
+                            foregroundColor: Colors.red.shade700,
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(
+                                borderRadius:
+                                    BorderRadius.circular(20)),
+                            padding: const EdgeInsets.symmetric(
+                                vertical: 14),
+                            side: BorderSide(
+                                color: Colors.red.shade200, width: 1),
+                          ),
+                          child: widget.loggingOut
+                              ? const SizedBox(
+                                  width: 20, height: 20,
+                                  child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: Colors.red))
+                              : Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.center,
+                                  children: [
+                                    const Icon(Icons.logout, size: 18),
+                                    const SizedBox(width: 8),
+                                    Text(t.signOut,
+                                        style: const TextStyle(
+                                            fontWeight: FontWeight.w900,
+                                            fontSize: 15)),
+                                  ]),
+                        ),
+                      ),
+                    ),
+
+                    // ── Delete Account ───────────────────────────
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 28),
+                      child: GestureDetector(
+                        onTap: () => _confirmDeleteAccount(context),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(Icons.delete_forever_rounded,
+                                size: 14, color: Colors.red.shade400),
+                            const SizedBox(width: 5),
+                            Text('Delete Account',
+                                style: TextStyle(
+                                    fontSize: 12,
+                                    color: Colors.red.shade400,
+                                    fontWeight: FontWeight.w600,
+                                    decoration: TextDecoration.underline)),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ]),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ── Delete account confirmation dialog ────────────────────────────
+  Future<void> _confirmDeleteAccount(BuildContext context) async {
+    final pwCtrl = TextEditingController();
+    bool deleting = false;
+    String? error;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setDlg) {
+        return AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          title: Row(children: [
+            Icon(Icons.warning_rounded, color: Colors.red.shade600, size: 22),
+            const SizedBox(width: 8),
+            const Text('Delete Account', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
+          ]),
+          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Are you sure you want to permanently delete your account?',
+                style: TextStyle(fontSize: 14, color: Colors.grey.shade700, height: 1.4)),
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.red.shade50,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: Colors.red.shade200),
+              ),
+              child: Text(
+                'This action cannot be undone. All your data, settings, field plots, and activity will be permanently removed.',
+                style: TextStyle(fontSize: 12, color: Colors.red.shade700, height: 1.4),
+              ),
+            ),
+            const SizedBox(height: 16),
+            const Text('Enter your password to confirm:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 8),
+            TextField(
+              controller: pwCtrl,
+              obscureText: true,
+              decoration: InputDecoration(
+                hintText: 'Current password',
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                errorText: error,
+              ),
+              onChanged: (_) => setDlg(() => error = null),
+            ),
+          ]),
+          actions: [
+            TextButton(
+              onPressed: deleting ? null : () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: deleting ? null : () async {
+                if (pwCtrl.text.trim().isEmpty) {
+                  setDlg(() => error = 'Password required');
+                  return;
+                }
+                setDlg(() => deleting = true);
+                try {
+                  await ApiService.deleteAccount(password: pwCtrl.text.trim());
+                  if (ctx.mounted) Navigator.pop(ctx, true);
+                } catch (e) {
+                  setDlg(() { deleting = false; error = e.toString().replaceAll('Exception: ', ''); });
+                }
+              },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.red.shade600,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+              child: deleting
+                  ? const SizedBox(width: 16, height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                  : const Text('Yes, Delete', style: TextStyle(fontWeight: FontWeight.w800)),
+            ),
+          ],
+        );
+      }),
+    );
+
+    if (confirmed == true && mounted) {
+      widget.onClose();
+      widget.onLogout();
+    }
+  }
+
+  Widget _stat(String value, String label) => Column(children: [
+        Text(value,
+            style: const TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w900,
+                color: AppColors.primary)),
+        const SizedBox(height: 2),
+        Text(label,
+            style: const TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w700,
+                color: AppColors.textLight,
+                letterSpacing: 0.5)),
+      ]);
+
+  Widget _settingRow({
+    required IconData icon,
+    required String label,
+    required Widget trailing,
+    required VoidCallback onTap,
+  }) =>
+      InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+              horizontal: 20, vertical: 14),
+          child: Row(children: [
+            Container(
+              width: 36, height: 36,
+              decoration: BoxDecoration(
+                color: AppColors.greenLight,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(icon,
+                  color: AppColors.primary, size: 18),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Text(label,
+                  style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textDark)),
+            ),
+            trailing,
+          ]),
+        ),
+      );
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// FACE ENROLL FROM PROFILE SETTINGS
+// Shows face enroll screen as an overlay on the dashboard.
+// ═══════════════════════════════════════════════════════════════════
+class _FaceEnrollFromSettings extends StatelessWidget {
+  final VoidCallback onDone;
+  const _FaceEnrollFromSettings({required this.onDone});
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.black87,
+      child: Column(children: [
+        // Header with close button
+        SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            child: Row(children: [
+              const Text(
+                'Register Face ID',
+                style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 20,
+                    fontWeight: FontWeight.w900),
+              ),
+              const Spacer(),
+              IconButton(
+                onPressed: onDone,
+                icon: const Icon(Icons.close, color: Colors.white70),
+              ),
+            ]),
+          ),
+        ),
+        const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 20),
+          child: Text(
+            'Register your face to enable one-tap Face ID login in the future.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: Colors.white38, fontSize: 12),
+          ),
+        ),
+        Expanded(
+          child: FaceAuthScreen(
+            mode: FaceAuthMode.enroll,
+            onSuccess: onDone,
+            onSkip: onDone,
+          ),
+        ),
+      ]),
+    );
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════
+//  MINI LAYER PREVIEW WINDOW  —  StatefulWidget with:
+//  • Polygon fills entire window (tight CameraFit)
+//  • Pinch-to-zoom + drag enabled
+//  • Tap anywhere on map → popup with all layer values from APIs
+// ═══════════════════════════════════════════════════════════════════
+class _PopupRow extends StatelessWidget {
+  final String label, value;
+  final Color color;
+  const _PopupRow({required this.label, required this.value, required this.color});
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(label, style: const TextStyle(
+          fontSize: 10, fontWeight: FontWeight.w800, color: Colors.white70)),
+      const SizedBox(width: 6),
+      Expanded(child: Text(value, style: const TextStyle(
+          fontSize: 10, fontWeight: FontWeight.w600, color: Colors.white),
+          textAlign: TextAlign.right)),
+    ]),
+  );
+}
+// ═══════════════════════════════════════════════════════════════════
+// FOOTPRINT PAINTER — draws a simple boot-print shape
+// ═══════════════════════════════════════════════════════════════════
+// ═══════════════════════════════════════════════════════════════════════════
+//  EARTH ZOOM CURVE  — custom easing for Google Earth fly-in
+//  Slow at start (hovering over earth), accelerates through atmosphere,
+//  then eases softly as it approaches the field.
+// ═══════════════════════════════════════════════════════════════════════════
+class _EarthZoomCurve extends Curve {
+  const _EarthZoomCurve();
+
+  @override
+  double transformInternal(double t) {
+    // Phase 1 (0–0.30): very slow pull — looking at the whole earth
+    // Phase 2 (0.30–0.75): rapid acceleration — falling through atmosphere
+    // Phase 3 (0.75–1.0): decelerate softly — landing on the field
+    if (t < 0.30) {
+      // Quadratic ease-in: starts almost still
+      return (t / 0.30) * (t / 0.30) * 0.05;
+    } else if (t < 0.75) {
+      // Exponential burst
+      final s = (t - 0.30) / 0.45;
+      return 0.05 + s * s * s * 0.80;
+    } else {
+      // Ease-out landing
+      final s = (t - 0.75) / 0.25;
+      return 0.85 + (1 - (1 - s) * (1 - s)) * 0.15;
+    }
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  GOOGLE MAPS STYLE NAVIGATION ARROW
+//  Matches the provided reference image: cyan arrow on transparent bg,
+//  pointing upward with a notched tail (the "A" / arrowhead shape).
+// ═══════════════════════════════════════════════════════════════════════════
+class _GoogleMapsArrowPainter extends CustomPainter {
+  const _GoogleMapsArrowPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+
+    // Drop-shadow
+    final shadowPaint = Paint()
+      ..color = Colors.black.withOpacity(0.30)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4);
+
+    // Main arrow fill — cyan matching the reference
+    final fillPaint = Paint()
+      ..color = const Color(0xFF29B6F6)
+      ..style = PaintingStyle.fill;
+
+    // Build the Google Maps arrow path:
+    //  • Tip: top-centre
+    //  • Left side: curves down-left
+    //  • Notch: concave cutout at bottom-centre (like reference image)
+    //  • Right side: mirrors left
+    final path = ui.Path();
+
+    // Tip — top centre
+    path.moveTo(w * 0.50, h * 0.04);
+
+    // Left edge — sweep down and out
+    path.cubicTo(
+      w * 0.50, h * 0.04,
+      w * 0.05, h * 0.72,
+      w * 0.10, h * 0.78,
+    );
+
+    // Left wing bottom
+    path.lineTo(w * 0.18, h * 0.72);
+
+    // Inner notch — left side curves to bottom centre
+    path.cubicTo(
+      w * 0.28, h * 0.65,
+      w * 0.38, h * 0.60,
+      w * 0.50, h * 0.62,
+    );
+
+    // Inner notch — bottom centre to right side
+    path.cubicTo(
+      w * 0.62, h * 0.60,
+      w * 0.72, h * 0.65,
+      w * 0.82, h * 0.72,
+    );
+
+    // Right wing bottom
+    path.lineTo(w * 0.90, h * 0.78);
+
+    // Right edge — sweep up to tip
+    path.cubicTo(
+      w * 0.95, h * 0.72,
+      w * 0.50, h * 0.04,
+      w * 0.50, h * 0.04,
+    );
+
+    path.close();
+
+    // Draw shadow slightly offset
+    canvas.save();
+    canvas.translate(0, 2);
+    canvas.drawPath(path, shadowPaint);
+    canvas.restore();
+
+    // Draw main fill
+    canvas.drawPath(path, fillPaint);
+
+    // White outline for crisp edge
+    final outlinePaint = Paint()
+      ..color = Colors.white.withOpacity(0.90)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.5
+      ..strokeJoin = StrokeJoin.round;
+    canvas.drawPath(path, outlinePaint);
+  }
+
+  @override
+  bool shouldRepaint(_GoogleMapsArrowPainter _) => false;
+}
+
+class _FootprintPainter extends CustomPainter {
+  final bool isLeft;
+  const _FootprintPainter({required this.isLeft});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = Colors.white
+      ..style = PaintingStyle.fill;
+
+    final w = size.width;
+    final h = size.height;
+
+    // Mirror for right foot
+    if (!isLeft) {
+      canvas.translate(w, 0);
+      canvas.scale(-1, 1);
+    }
+
+    // ── Foot silhouette matching reference image ───────────────────────
+    // Drawn in a normalised 0→1 space then scaled to canvas size.
+    // Shape: rounded heel at bottom, narrows at arch, widens at ball,
+    // big toe curves up-left, smaller toes step down to the right.
+
+    final path = ui.Path();
+
+    // Helper to convert normalised coords to canvas coords
+    Offset p(double nx, double ny) => Offset(nx * w, ny * h);
+
+    // Start at heel bottom-left
+    path.moveTo(p(0.35, 0.95).dx, p(0.35, 0.95).dy);
+
+    // Heel — rounded bottom
+    path.cubicTo(
+      p(0.10, 0.95).dx, p(0.10, 0.95).dy,   // control 1
+      p(0.05, 0.82).dx, p(0.05, 0.82).dy,   // control 2
+      p(0.10, 0.72).dx, p(0.10, 0.72).dy,   // end: heel left side mid
+    );
+
+    // Arch — inner edge curves inward
+    path.cubicTo(
+      p(0.14, 0.58).dx, p(0.14, 0.58).dy,
+      p(0.18, 0.48).dx, p(0.18, 0.48).dy,
+      p(0.22, 0.40).dx, p(0.22, 0.40).dy,
+    );
+
+    // Ball of foot — widens
+    path.cubicTo(
+      p(0.20, 0.28).dx, p(0.20, 0.28).dy,
+      p(0.18, 0.18).dx, p(0.18, 0.18).dy,
+      p(0.22, 0.12).dx, p(0.22, 0.12).dy,
+    );
+
+    // Big toe — rounds up
+    path.cubicTo(
+      p(0.24, 0.04).dx, p(0.24, 0.04).dy,
+      p(0.40, 0.01).dx, p(0.40, 0.01).dy,
+      p(0.48, 0.06).dx, p(0.48, 0.06).dy,
+    );
+
+    // 2nd toe
+    path.cubicTo(
+      p(0.54, 0.10).dx, p(0.54, 0.10).dy,
+      p(0.60, 0.05).dx, p(0.60, 0.05).dy,
+      p(0.64, 0.09).dx, p(0.64, 0.09).dy,
+    );
+
+    // 3rd toe
+    path.cubicTo(
+      p(0.70, 0.13).dx, p(0.70, 0.13).dy,
+      p(0.74, 0.09).dx, p(0.74, 0.09).dy,
+      p(0.77, 0.14).dx, p(0.77, 0.14).dy,
+    );
+
+    // 4th toe
+    path.cubicTo(
+      p(0.82, 0.18).dx, p(0.82, 0.18).dy,
+      p(0.84, 0.15).dx, p(0.84, 0.15).dy,
+      p(0.86, 0.20).dx, p(0.86, 0.20).dy,
+    );
+
+    // 5th (little) toe — smallest
+    path.cubicTo(
+      p(0.89, 0.24).dx, p(0.89, 0.24).dy,
+      p(0.90, 0.22).dx, p(0.90, 0.22).dy,
+      p(0.91, 0.27).dx, p(0.91, 0.27).dy,
+    );
+
+    // Outer right edge of ball — curves down
+    path.cubicTo(
+      p(0.92, 0.34).dx, p(0.92, 0.34).dy,
+      p(0.90, 0.42).dx, p(0.90, 0.42).dy,
+      p(0.86, 0.50).dx, p(0.86, 0.50).dy,
+    );
+
+    // Outer edge — heel right
+    path.cubicTo(
+      p(0.88, 0.62).dx, p(0.88, 0.62).dy,
+      p(0.88, 0.75).dx, p(0.88, 0.75).dy,
+      p(0.82, 0.88).dx, p(0.82, 0.88).dy,
+    );
+
+    // Heel bottom-right
+    path.cubicTo(
+      p(0.76, 0.97).dx, p(0.76, 0.97).dy,
+      p(0.58, 0.99).dx, p(0.58, 0.99).dy,
+      p(0.35, 0.95).dx, p(0.35, 0.95).dy,
+    );
+
+    path.close();
+    canvas.drawPath(path, paint);
+  }
+
+  @override
+  bool shouldRepaint(_FootprintPainter old) => old.isLeft != isLeft;
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  FIX 4 — WEATHER FORECAST SHEET
+//  Full today's weather shown when farmer taps the weather symbol badge.
+// ═══════════════════════════════════════════════════════════════════════════
+// ── ET hourly data point ─────────────────────────────────────────────────
+// ── ET hourly data point ─────────────────────────────────────────────────
+class _EtHour {
+  final int hour;
+  final double etMm;
+  const _EtHour(this.hour, this.etMm);
+}
+
+class _WeatherForecastSheet extends StatefulWidget {
+  final WeatherData weather;
+  final String plotName;
+  const _WeatherForecastSheet({
+    required this.weather,
+    required this.plotName,
+  });
+  @override
+  State<_WeatherForecastSheet> createState() => _WeatherForecastSheetState();
+}
+
+class _WeatherForecastSheetState extends State<_WeatherForecastSheet> {
+  double?       _etMmPerDay;
+  List<_EtHour> _hourly = [];
+  bool          _etLoading = true;
+  String?       _etError;
+
+  @override
+  void initState() {
+    super.initState();
+    _fetchEt();
+  }
+
+  Future<void> _fetchEt() async {
+    if (!mounted) return;
+    setState(() { _etLoading = true; _etError = null; });
+    try {
+      final today = DateTime.now().toString().split(' ')[0];
+      final uri = Uri.parse(
+        '${AppEnv.plotLayerBaseUrl}/plots/${widget.plotName}/compute-et/',
+      ).replace(queryParameters: {'start_date': today, 'end_date': today});
+
+      final r = await http.post(uri,
+        headers: const {'Accept': 'application/json'},
+      ).timeout(const Duration(seconds: 30));
+
+      if (r.statusCode == 200) {
+        final j = jsonDecode(r.body) as Map<String, dynamic>;
+        final daily = (j['ET_mean_mm_per_day'] as num?)?.toDouble();
+        final rawHourly = j['hourly_records_et'] as List?;
+        final hours = <_EtHour>[];
+        if (rawHourly != null) {
+          for (final entry in rawHourly) {
+            if (entry is Map) {
+              final timeStr = entry['time'] as String? ?? '';
+              final val = (entry['et0_fao_evapotranspiration'] as num?)?.toDouble() ?? 0.0;
+              final parts = timeStr.split('T');
+              int hour = 0;
+              if (parts.length >= 2) hour = int.tryParse(parts[1].split(':')[0]) ?? 0;
+              hours.add(_EtHour(hour, val));
+            }
+          }
+        }
+        if (mounted) setState(() {
+          _etMmPerDay = daily;
+          _hourly     = hours;
+          _etLoading  = false;
+        });
+      } else {
+        if (mounted) setState(() { _etLoading = false; _etError = 'HTTP ${r.statusCode}'; });
+      }
+    } catch (e) {
+      if (mounted) setState(() { _etLoading = false; _etError = e.toString(); });
+    }
+  }
+
+  void _openEtChart(BuildContext ctx, Color accent) {
+    showModalBottomSheet(
+      context: ctx,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _EtHourlyChart(
+        plotName:   widget.plotName,
+        hourly:     _hourly,
+        etMmPerDay: _etMmPerDay,
+        accent:     accent,
+        onRefresh:  _fetchEt,
+      ),
+    );
+  }
+
+  String _condIcon(WeatherCondition c) {
+    switch (c) {
+      case WeatherCondition.clearDay:          return '☀️';
+      case WeatherCondition.clearNight:        return '🌙';
+      case WeatherCondition.partlyCloudyDay:   return '⛅';
+      case WeatherCondition.partlyCloudyNight: return '🌤';
+      case WeatherCondition.cloudy:            return '☁️';
+      case WeatherCondition.rain:              return '🌧️';
+      case WeatherCondition.thunderstorm:      return '⛈️';
+      case WeatherCondition.snow:              return '❄️';
+      case WeatherCondition.foggy:             return '🌫️';
+    }
+  }
+
+  String _windDir(double deg) {
+    const dirs = ['N','NE','E','SE','S','SW','W','NW'];
+    return dirs[((deg + 22.5) / 45).floor() % 8];
+  }
+
+  Color _accentColor(WeatherCondition c) {
+    switch (c) {
+      case WeatherCondition.clearDay:          return const Color(0xFFF59E0B);
+      case WeatherCondition.clearNight:        return const Color(0xFF6366F1);
+      case WeatherCondition.partlyCloudyDay:   return const Color(0xFF10B981);
+      case WeatherCondition.partlyCloudyNight: return const Color(0xFF8B5CF6);
+      case WeatherCondition.cloudy:            return const Color(0xFF64748B);
+      case WeatherCondition.rain:              return const Color(0xFF0EA5E9);
+      case WeatherCondition.thunderstorm:      return const Color(0xFF7C3AED);
+      case WeatherCondition.snow:              return const Color(0xFF0EA5E9);
+      case WeatherCondition.foggy:             return const Color(0xFF94A3B8);
+    }
+  }
+
+  List<Color> _bgGradient(WeatherCondition c) {
+    switch (c) {
+      case WeatherCondition.clearDay:
+        return [const Color(0xFFFFFBEB), const Color(0xFFFEF3C7)];
+      case WeatherCondition.clearNight:
+        return [const Color(0xFFF5F3FF), const Color(0xFFEDE9FE)];
+      case WeatherCondition.partlyCloudyDay:
+      case WeatherCondition.partlyCloudyNight:
+        return [const Color(0xFFF0FDF4), const Color(0xFFDCFCE7)];
+      case WeatherCondition.rain:
+        return [const Color(0xFFF0F9FF), const Color(0xFFE0F2FE)];
+      case WeatherCondition.thunderstorm:
+        return [const Color(0xFFF5F3FF), const Color(0xFFEDE9FE)];
+      default:
+        return [const Color(0xFFF8FAFC), const Color(0xFFF1F5F9)];
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final w         = widget.weather;
+    final t         = AppStrings.of(context);
+    final condition = w.condition;
+    final accent    = _accentColor(condition);
+    final gradient  = _bgGradient(condition);
+    const textDark  = Color(0xFF1A2E1B);
+    const textLight = Color(0xFF9CA3AF);
+
+    final etLabel = _etLoading
+        ? '…'
+        : _etError != null
+            ? '--'
+            : _etMmPerDay != null
+                ? '${_etMmPerDay!.toStringAsFixed(1)} mm'
+                : '--';
+
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 0, 12, 24),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(colors: gradient,
+            begin: Alignment.topLeft, end: Alignment.bottomRight),
+        borderRadius: BorderRadius.circular(28),
+        border: Border.all(color: accent.withOpacity(0.20), width: 1.5),
+        boxShadow: [BoxShadow(color: accent.withOpacity(0.08),
+            blurRadius: 20, offset: const Offset(0, 4))],
+      ),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Container(margin: const EdgeInsets.only(top: 12),
+            width: 40, height: 4,
+            decoration: BoxDecoration(color: accent.withOpacity(0.25),
+                borderRadius: BorderRadius.circular(2))),
+        const SizedBox(height: 20),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24),
+          child: Row(children: [
+            Icon(Icons.location_on_rounded, color: accent, size: 16),
+            const SizedBox(width: 4),
+            Expanded(child: Text(w.cityName.isNotEmpty ? w.cityName : 'Your Field',
+                style: TextStyle(color: textDark, fontSize: 13,
+                    fontWeight: FontWeight.w800))),
+            Text(DateFormat('EEEE, d MMM').format(DateTime.now()),
+                style: TextStyle(color: textLight, fontSize: 12,
+                    fontWeight: FontWeight.w600)),
+          ]),
+        ),
+        const SizedBox(height: 24),
+        Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          Text(_condIcon(condition), style: const TextStyle(fontSize: 60)),
+          const SizedBox(width: 20),
+          Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('${w.tempC.round()}°C',
+                style: TextStyle(fontSize: 54, fontWeight: FontWeight.w900,
+                    color: textDark, height: 1)),
+            Text(w.description.toUpperCase(),
+                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700,
+                    color: accent, letterSpacing: 1.5)),
+          ]),
+        ]),
+        const SizedBox(height: 24),
+        // Row 1
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Row(children: [
+            _stat('🌡️', t.feelsLike,  '${w.feelsLikeC.round()}°C', accent),
+            _stat('💧', t.humidity,   '${w.humidity}%', accent),
+            _stat('💨', t.wind,       '${w.windSpeedMs.toStringAsFixed(1)} m/s', accent),
+            _stat('🧭', t.direction,  _windDir(w.windDeg), accent),
+          ]),
+        ),
+        const SizedBox(height: 10),
+        // Row 2: Cloud Cover | Rain | ET (tappable)
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Row(children: [
+            _stat('☁️', t.cloudCover, '${w.cloudCoverPct.round()}%', accent),
+            _stat('🌧️', t.rain1h,
+                w.rainMmLastHour != null
+                    ? '${w.rainMmLastHour!.toStringAsFixed(1)} mm'
+                    : '0.0 mm',
+                accent),
+            Expanded(
+              child: GestureDetector(
+                onTap: _hourly.isNotEmpty
+                    ? () => _openEtChart(context, accent)
+                    : (_etLoading ? null : _fetchEt),
+                child: Container(
+                  margin: const EdgeInsets.all(4),
+                  padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withOpacity(0.60),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: _hourly.isNotEmpty
+                          ? accent.withOpacity(0.45)
+                          : accent.withOpacity(0.12),
+                      width: _hourly.isNotEmpty ? 1.5 : 1.0,
+                    ),
+                    boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.04),
+                        blurRadius: 6, offset: const Offset(0, 2))],
+                  ),
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    _etLoading
+                        ? SizedBox(width: 20, height: 20,
+                            child: CircularProgressIndicator(
+                                strokeWidth: 2, color: accent))
+                        : const Text('🌿', style: TextStyle(fontSize: 20)),
+                    const SizedBox(height: 5),
+                    FittedBox(fit: BoxFit.scaleDown,
+                      child: Text(etLabel,
+                          style: TextStyle(fontSize: 13,
+                              fontWeight: FontWeight.w900,
+                              color: _etError != null
+                                  ? Colors.grey.shade400
+                                  : textDark),
+                          maxLines: 1)),
+                    const SizedBox(height: 3),
+                    Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                      const Text('ET Today',
+                          style: TextStyle(fontSize: 9,
+                              color: Color(0xFF9CA3AF),
+                              fontWeight: FontWeight.w600)),
+                      if (_hourly.isNotEmpty) ...[
+                        const SizedBox(width: 2),
+                        Icon(Icons.bar_chart_rounded, size: 9,
+                            color: accent.withOpacity(0.6)),
+                      ],
+                    ]),
+                  ]),
+                ),
+              ),
+            ),
+          ]),
+        ),
+        const SizedBox(height: 20),
+        Container(
+          margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          decoration: BoxDecoration(
+            color: accent.withOpacity(0.10),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: accent.withOpacity(0.25)),
+          ),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('🌾', style: TextStyle(fontSize: 20)),
+            const SizedBox(width: 12),
+            Expanded(child: Text(_farmingTip(w),
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700,
+                    color: textDark, height: 1.5))),
+          ]),
+        ),
+        const SizedBox(height: 20),
+      ]),
+    );
+  }
+
+  Widget _stat(String emoji, String label, String value, Color accent) =>
+      Expanded(
+        child: Container(
+          margin: const EdgeInsets.all(4),
+          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
+          decoration: BoxDecoration(
+            color: Colors.white.withOpacity(0.60),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: accent.withOpacity(0.12)),
+            boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.04),
+                blurRadius: 6, offset: const Offset(0, 2))],
+          ),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text(emoji, style: const TextStyle(fontSize: 20)),
+            const SizedBox(height: 5),
+            FittedBox(fit: BoxFit.scaleDown,
+              child: Text(value, style: const TextStyle(fontSize: 13,
+                  fontWeight: FontWeight.w900, color: Color(0xFF1A2E1B)),
+                  maxLines: 1)),
+            const SizedBox(height: 3),
+            Text(label, style: const TextStyle(fontSize: 9,
+                color: Color(0xFF9CA3AF), fontWeight: FontWeight.w600),
+                maxLines: 1, overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center),
+          ]),
+        ),
+      );
+
+  String _farmingTip(WeatherData w) {
+    if (w.condition == WeatherCondition.rain ||
+        w.condition == WeatherCondition.thunderstorm)
+      return 'Rain expected — skip irrigation today. Check for waterlogging.';
+    if (w.condition == WeatherCondition.foggy)
+      return 'Foggy conditions — watch for fungal disease. Avoid spraying.';
+    if (w.tempC > 35)
+      return 'High heat — irrigate in early morning or evening to reduce losses.';
+    if (w.windSpeedMs > 8)
+      return 'Strong winds — avoid spraying fertilisers or pesticides.';
+    if (w.humidity > 80)
+      return 'High humidity — risk of fungal infections. Monitor crops closely.';
+    return 'Good farming conditions today. Ideal time for field inspection.';
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  ET HOURLY CHART SHEET  — top-level class
+// ═══════════════════════════════════════════════════════════════════════════
+class _EtHourlyChart extends StatelessWidget {
+  final String        plotName;
+  final List<_EtHour> hourly;
+  final double?       etMmPerDay;
+  final Color         accent;
+  final VoidCallback  onRefresh;
+
+  const _EtHourlyChart({
+    super.key,
+    required this.plotName,
+    required this.hourly,
+    required this.etMmPerDay,
+    required this.accent,
+    required this.onRefresh,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final nowHour = DateTime.now().hour;
+    final maxEt   = hourly.isEmpty
+        ? 0.5
+        : hourly.map((h) => h.etMm).reduce((a, b) => a > b ? a : b);
+    final yMax    = (maxEt * 1.3).clamp(0.1, double.infinity);
+
+    return DraggableScrollableSheet(
+      initialChildSize: 0.55,
+      minChildSize:     0.40,
+      maxChildSize:     0.85,
+      builder: (_, scrollCtrl) => Container(
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        ),
+        child: Column(children: [
+          const SizedBox(height: 10),
+          Container(width: 40, height: 4,
+            decoration: BoxDecoration(color: Colors.grey.shade300,
+                borderRadius: BorderRadius.circular(2))),
+          const SizedBox(height: 14),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: Row(children: [
+              Container(width: 40, height: 40,
+                decoration: BoxDecoration(
+                  color: accent.withOpacity(0.12),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Center(child: Text('🌿',
+                    style: TextStyle(fontSize: 20)))),
+              const SizedBox(width: 12),
+              Expanded(child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Text('Evapotranspiration',
+                    style: TextStyle(fontSize: 16,
+                        fontWeight: FontWeight.w900,
+                        color: Color(0xFF1A2E1B))),
+                Text('Hourly ET₀ · today · plot $plotName',
+                    style: const TextStyle(fontSize: 11,
+                        color: Color(0xFF9CA3AF),
+                        fontWeight: FontWeight.w600)),
+              ])),
+              if (etMmPerDay != null)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: accent.withOpacity(0.12),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    Text('${etMmPerDay!.toStringAsFixed(1)}',
+                        style: TextStyle(fontSize: 14,
+                            fontWeight: FontWeight.w900, color: accent)),
+                    const Text('mm/day',
+                        style: TextStyle(fontSize: 8,
+                            color: Color(0xFF9CA3AF),
+                            fontWeight: FontWeight.w600)),
+                  ]),
+                ),
+              const SizedBox(width: 8),
+              GestureDetector(
+                onTap: () => Navigator.of(context).pop(),
+                child: Container(width: 30, height: 30,
+                  decoration: BoxDecoration(color: Colors.grey.shade100,
+                      shape: BoxShape.circle),
+                  child: Icon(Icons.close, size: 15,
+                      color: Colors.grey.shade500)),
+              ),
+            ]),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+            child: Divider(height: 1, color: Colors.grey.shade200),
+          ),
+          Expanded(child: ListView(
+            controller: scrollCtrl,
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+            children: [
+              if (hourly.isEmpty)
+                const Center(
+                  child: Padding(
+                    padding: EdgeInsets.all(32),
+                    child: Text('No hourly data available',
+                        style: TextStyle(color: Color(0xFF9CA3AF),
+                            fontWeight: FontWeight.w600)),
+                  ),
+                )
+              else
+                SizedBox(
+                  height: 220,
+                  child: BarChart(
+                    BarChartData(
+                      maxY: yMax, minY: 0,
+                      barTouchData: BarTouchData(
+                        enabled: true,
+                        touchTooltipData: BarTouchTooltipData(
+                          getTooltipColor: (_) => const Color(0xFF1A2E1B),
+                          tooltipRoundedRadius: 8,
+                          getTooltipItem: (group, _, rod, __) =>
+                              BarTooltipItem(
+                                '${group.x.toString().padLeft(2,'0')}:00\n'
+                                '${rod.toY.toStringAsFixed(2)} mm',
+                                const TextStyle(color: Colors.white,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700),
+                              ),
+                        ),
+                      ),
+                      titlesData: FlTitlesData(
+                        topTitles: AxisTitles(
+                            sideTitles: SideTitles(showTitles: false)),
+                        rightTitles: AxisTitles(
+                            sideTitles: SideTitles(showTitles: false)),
+                        leftTitles: AxisTitles(
+                          sideTitles: SideTitles(
+                            showTitles: true,
+                            reservedSize: 36,
+                            getTitlesWidget: (v, _) => Text(
+                              v.toStringAsFixed(1),
+                              style: const TextStyle(fontSize: 8.5,
+                                  color: Color(0xFF9CA3AF),
+                                  fontWeight: FontWeight.w600),
+                            ),
+                          ),
+                        ),
+                        bottomTitles: AxisTitles(
+                          sideTitles: SideTitles(
+                            showTitles: true,
+                            reservedSize: 24,
+                            interval: 4,
+                            getTitlesWidget: (v, _) {
+                              final h = v.toInt();
+                              if (h % 4 != 0) return const SizedBox.shrink();
+                              return Padding(
+                                padding: const EdgeInsets.only(top: 4),
+                                child: Text('${h}h',
+                                    style: const TextStyle(fontSize: 9,
+                                        color: Color(0xFF9CA3AF),
+                                        fontWeight: FontWeight.w600)),
+                              );
+                            },
+                          ),
+                        ),
+                      ),
+                      gridData: FlGridData(
+                        show: true,
+                        drawVerticalLine: false,
+                        horizontalInterval: yMax / 4,
+                        getDrawingHorizontalLine: (_) => FlLine(
+                            color: Colors.grey.withOpacity(0.10),
+                            strokeWidth: 1),
+                      ),
+                      borderData: FlBorderData(
+                        show: true,
+                        border: Border(
+                          bottom: BorderSide(
+                              color: Colors.grey.withOpacity(0.20)),
+                          left: BorderSide(
+                              color: Colors.grey.withOpacity(0.20)),
+                        ),
+                      ),
+                      barGroups: hourly.map((h) {
+                        final isPast    = h.hour < nowHour;
+                        final isCurrent = h.hour == nowHour;
+                        final barColor  = isCurrent
+                            ? accent
+                            : isPast
+                                ? accent.withOpacity(0.55)
+                                : accent.withOpacity(0.25);
+                        return BarChartGroupData(
+                          x: h.hour,
+                          barRods: [
+                            BarChartRodData(
+                              toY: h.etMm,
+                              color: barColor,
+                              width: 8,
+                              borderRadius: const BorderRadius.vertical(
+                                  top: Radius.circular(3)),
+                              backDrawRodData: BackgroundBarChartRodData(
+                                show: true,
+                                toY: yMax,
+                                color: Colors.grey.withOpacity(0.05),
+                              ),
+                            ),
+                          ],
+                        );
+                      }).toList(),
+                    ),
+                  ),
+                ),
+              const SizedBox(height: 16),
+              Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                _legend('Past',    accent.withOpacity(0.55)),
+                const SizedBox(width: 16),
+                _legend('Now',     accent),
+                const SizedBox(width: 16),
+                _legend('Upcoming', accent.withOpacity(0.25)),
+              ]),
+              const SizedBox(height: 20),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: accent.withOpacity(0.06),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: accent.withOpacity(0.18)),
+                ),
+                child: Row(children: [
+                  const Text('ℹ️', style: TextStyle(fontSize: 16)),
+                  const SizedBox(width: 10),
+                  Expanded(child: Text(
+                    etMmPerDay != null
+                        ? 'Daily ET₀: ${etMmPerDay!.toStringAsFixed(2)} mm. '
+                          'Actual crop need = ET₀ × Kc.'
+                        : 'FAO-56 Penman-Monteith reference evapotranspiration.',
+                    style: const TextStyle(fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                        color: Color(0xFF1A2E1B), height: 1.5),
+                  )),
+                ]),
+              ),
+              const SizedBox(height: 12),
+              SizedBox(
+                width: double.infinity,
+                child: TextButton.icon(
+                  onPressed: () {
+                    Navigator.of(context).pop();
+                    onRefresh();
+                  },
+                  icon: Icon(Icons.refresh_rounded, size: 15, color: accent),
+                  label: Text('Refresh ET data',
+                      style: TextStyle(color: accent, fontSize: 12,
+                          fontWeight: FontWeight.w700)),
+                ),
+              ),
+            ],
+          )),
+        ]),
+      ),
+    );
+  }
+
+  Widget _legend(String label, Color color) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Container(width: 10, height: 10,
+          decoration: BoxDecoration(color: color,
+              borderRadius: BorderRadius.circular(2))),
+      const SizedBox(width: 4),
+      Text(label, style: const TextStyle(fontSize: 9.5,
+          color: Color(0xFF9CA3AF), fontWeight: FontWeight.w600)),
+    ],
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  STREAK CARD — shown inside _ProfilePanel
+// ═══════════════════════════════════════════════════════════════════════════
+
+class _StreakCard extends StatefulWidget {
+  final int streak;
+  final int longestStreak;
+
+  const _StreakCard({required this.streak, required this.longestStreak});
+
+  @override
+  State<_StreakCard> createState() => _StreakCardState();
+}
+
+class _StreakCardState extends State<_StreakCard>
+    with SingleTickerProviderStateMixin {
+  late AnimationController _flicker;
+  late Animation<double> _glow;
+
+  @override
+  void initState() {
+    super.initState();
+    _flicker = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1400),
+    )..repeat(reverse: true);
+    _glow = Tween<double>(begin: 0.6, end: 1.0).animate(
+      CurvedAnimation(parent: _flicker, curve: Curves.easeInOut),
+    );
+  }
+
+  @override
+  void dispose() {
+    _flicker.dispose();
+    super.dispose();
+  }
+
+  // Progress toward next milestone (0.0 – 1.0)
+  double _progress(int streak) {
+    final milestones = [1, 3, 7, 14, 30, 100, 365];
+    for (final m in milestones) {
+      if (streak < m) {
+        final prev = milestones[milestones.indexOf(m) - 1 < 0
+            ? 0
+            : milestones.indexOf(m) - 1];
+        return (streak - prev) / (m - prev).clamp(1, 999).toDouble();
+      }
+    }
+    return 1.0;
+  }
+
+  int _nextMilestone(int streak) {
+    for (final m in [1, 3, 7, 14, 30, 100, 365]) {
+      if (streak < m) return m;
+    }
+    return streak + 1;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final streak  = widget.streak;
+    final longest = widget.longestStreak;
+    final emoji   = StreakService.streakEmoji(streak);
+    final label   = StreakService.streakLabel(streak);
+    final next    = _nextMilestone(streak);
+    final prog    = _progress(streak);
+
+    // Colour theme: cold (grey) when no streak, warm (orange→red) as it grows
+    final Color cardBg;
+    final Color flameColor;
+    final Color textColor;
+    if (streak == 0) {
+      cardBg     = const Color(0xFFF5F5F5);
+      flameColor = Colors.grey.shade400;
+      textColor  = Colors.grey.shade600;
+    } else if (streak < 7) {
+      cardBg     = const Color(0xFFFFF8E1);
+      flameColor = const Color(0xFFFFA000);
+      textColor  = const Color(0xFFE65100);
+    } else if (streak < 30) {
+      cardBg     = const Color(0xFFFFF3E0);
+      flameColor = const Color(0xFFFF6D00);
+      textColor  = const Color(0xFFBF360C);
+    } else {
+      cardBg     = const Color(0xFFFFEBEE);
+      flameColor = const Color(0xFFD50000);
+      textColor  = const Color(0xFFB71C1C);
+    }
+
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      decoration: BoxDecoration(
+        color: cardBg,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: streak > 0 ? flameColor.withOpacity(0.35) : Colors.grey.shade200,
+          width: 1.5,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // ── Top row: flame + count + label ───────────────────────
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+            child: Row(
+              children: [
+                // Animated flame emoji
+                AnimatedBuilder(
+                  animation: _glow,
+                  builder: (_, child) => Transform.scale(
+                    scale: streak > 0 ? (0.92 + 0.08 * _glow.value) : 1.0,
+                    child: child,
+                  ),
+                  child: Text(emoji,
+                      style: TextStyle(
+                          fontSize: streak > 0 ? 36 : 28)),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text(
+                            '$streak',
+                            style: TextStyle(
+                              fontSize: 32,
+                              fontWeight: FontWeight.w900,
+                              color: streak > 0 ? textColor : Colors.grey.shade400,
+                              height: 1.0,
+                            ),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 5, left: 4),
+                            child: Text(
+                              streak == 1 ? 'day' : 'days',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                color: textColor.withOpacity(0.7),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 2),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: streak > 0
+                              ? flameColor.withOpacity(0.15)
+                              : Colors.grey.shade200,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          label,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            color: streak > 0 ? flameColor : Colors.grey.shade500,
+                            letterSpacing: 0.5,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                // Longest streak pill
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      'Best',
+                      style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.grey.shade500),
+                    ),
+                    const SizedBox(height: 2),
+                    Row(
+                      children: [
+                        Text('🏅', style: const TextStyle(fontSize: 14)),
+                        const SizedBox(width: 3),
+                        Text(
+                          '$longest',
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w900,
+                            color: Colors.grey.shade700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+
+          // ── Progress bar toward next milestone ────────────────────
+          if (streak < 365) ...[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'Next milestone: $next days',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.grey.shade500,
+                    ),
+                  ),
+                  Text(
+                    '${streak}/$next',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      color: streak > 0 ? flameColor : Colors.grey.shade400,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(6),
+                child: LinearProgressIndicator(
+                  value: prog.clamp(0.0, 1.0),
+                  minHeight: 7,
+                  backgroundColor: Colors.grey.shade200,
+                  valueColor: AlwaysStoppedAnimation<Color>(
+                    streak > 0 ? flameColor : Colors.grey.shade300,
+                  ),
+                ),
+              ),
+            ),
+          ],
+
+          // ── Milestone chips row ───────────────────────────────────
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
+            child: Row(
+              children: [
+                for (final m in [1, 3, 7, 14, 30, 100, 365])
+                  _MilestoneChip(
+                    days:     m,
+                    achieved: streak >= m,
+                    isCurrent: streak < m &&
+                        (m == _nextMilestone(streak)),
+                    flameColor: flameColor,
+                  ),
+              ],
+            ),
+          ),
+
+          // ── Zero-streak nudge ─────────────────────────────────────
+          if (streak == 0)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+              child: Text(
+                '🌱 Open the app every day to build your streak!',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.grey.shade500,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+// ── Milestone chip ─────────────────────────────────────────────────────────
+
+class _MilestoneChip extends StatelessWidget {
+  final int days;
+  final bool achieved;
+  final bool isCurrent;
+  final Color flameColor;
+
+  const _MilestoneChip({
+    required this.days,
+    required this.achieved,
+    required this.isCurrent,
+    required this.flameColor,
+  });
+
+  String _label(int d) {
+    if (d >= 365) return '1yr';
+    if (d >= 30)  return '${d}d';
+    return '${d}d';
+  }
+
+  String _emoji(int d) {
+    if (d >= 365) return '🏆';
+    if (d >= 100) return '💎';
+    if (d >= 30)  return '🌟';
+    if (d >= 14)  return '🔥';
+    if (d >= 7)   return '⚡';
+    if (d >= 3)   return '🌿';
+    return '🌱';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(right: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: achieved
+            ? flameColor.withOpacity(0.15)
+            : isCurrent
+                ? flameColor.withOpacity(0.06)
+                : Colors.grey.shade100,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: achieved
+              ? flameColor.withOpacity(0.5)
+              : isCurrent
+                  ? flameColor.withOpacity(0.3)
+                  : Colors.grey.shade300,
+          width: isCurrent ? 1.5 : 1.0,
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(_emoji(days), style: TextStyle(
+            fontSize: 12,
+            color: achieved ? null : const Color(0x88000000),
+          )),
+          const SizedBox(width: 4),
+          Text(
+            _label(days),
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w800,
+              color: achieved
+                  ? flameColor
+                  : isCurrent
+                      ? flameColor.withOpacity(0.7)
+                      : Colors.grey.shade400,
+            ),
+          ),
+          if (achieved) ...[
+            const SizedBox(width: 3),
+            Icon(Icons.check_circle_rounded,
+                size: 11, color: flameColor),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  STREAK TOAST — animated celebration shown on new-day open
+// ═══════════════════════════════════════════════════════════════════════════
+
+class _StreakToast extends StatefulWidget {
+  final int streak;
+  final VoidCallback onDismiss;
+
+  const _StreakToast({required this.streak, required this.onDismiss});
+
+  @override
+  State<_StreakToast> createState() => _StreakToastState();
+}
+
+class _StreakToastState extends State<_StreakToast>
+    with SingleTickerProviderStateMixin {
+  late AnimationController _ctrl;
+  late Animation<double> _scale;
+  late Animation<double> _opacity;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+        vsync: this, duration: const Duration(milliseconds: 500));
+    _scale = Tween<double>(begin: 0.7, end: 1.0).animate(
+        CurvedAnimation(parent: _ctrl, curve: Curves.elasticOut));
+    _opacity = Tween<double>(begin: 0.0, end: 1.0).animate(
+        CurvedAnimation(parent: _ctrl, curve: const Interval(0, 0.4)));
+    _ctrl.forward();
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  String get _message {
+    final s = widget.streak;
+    if (s == 1)       return "First day! Let's build that streak 🌱";
+    if (s < 7)        return '$s days in a row! Keep going! 💪';
+    if (s == 7)       return "One full week! You're on fire! 🔥";
+    if (s < 14)       return '$s days strong! Amazing dedication! ⚡';
+    if (s == 14)      return "Two weeks! You're a true farmer! 🌾";
+    if (s < 30)       return '$s day streak! Nothing stops you! 🌟';
+    if (s == 30)      return 'One month streak! Legendary! 🏆';
+    if (s < 100)      return '$s days! Your crops feel the love 💎';
+    if (s == 100)     return '100 DAYS! Diamond farmer! 💎👑';
+    if (s >= 365)     return "365 days! You're a CropEye Legend! 🏆";
+    return '$s day streak! Incredible! 🔥';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final emoji = StreakService.streakEmoji(widget.streak);
+    return AnimatedBuilder(
+      animation: _ctrl,
+      builder: (_, child) => Opacity(
+        opacity: _opacity.value,
+        child: Transform.scale(scale: _scale.value, child: child),
+      ),
+      child: GestureDetector(
+        onTap: widget.onDismiss,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              colors: [Color(0xFFFF6D00), Color(0xFFFFA000)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+            borderRadius: BorderRadius.circular(20),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.orange.withOpacity(0.45),
+                blurRadius: 18,
+                offset: const Offset(0, 6),
+              ),
+            ],
+          ),
+          child: Row(
+            children: [
+              Text(emoji, style: const TextStyle(fontSize: 32)),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(children: [
+                      const Text(
+                        '🔥 STREAK',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w900,
+                          fontSize: 11,
+                          letterSpacing: 1.5,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 7, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withOpacity(0.25),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          '${widget.streak} ${widget.streak == 1 ? "DAY" : "DAYS"}',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w900,
+                            fontSize: 10,
+                          ),
+                        ),
+                      ),
+                    ]),
+                    const SizedBox(height: 3),
+                    Text(
+                      _message,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              const Icon(Icons.close, color: Colors.white70, size: 18),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  _FloatingFieldPopup
+//  Small vertical card that appears exactly at the tap point.
+//  Shows live API values: Soil Moisture, Water Uptake, Growth, Pest, NPK.
+//  Auto-dismisses after 7 s. Tap outside to close early.
+// ═══════════════════════════════════════════════════════════════════════════
+
+class _FloatingFieldPopup extends StatefulWidget {
+  final Offset tapPos;
+  final Map<String, String>? values;
+  final bool isLoading;
+  final VoidCallback onDismiss;
+  final VoidCallback onRetry;
+  final void Function(ActivePanel) onNavigate;
+  // Pixel-wise status from /pixel-status API
+  final PixelStatusResult? pixelStatus;
+  final bool pixelStatusLoading;
+
+  const _FloatingFieldPopup({
+    required this.tapPos,
+    required this.values,
+    required this.isLoading,
+    required this.onDismiss,
+    required this.onRetry,
+    required this.onNavigate,
+    this.pixelStatus,
+    this.pixelStatusLoading = false,
+  });
+
+  @override
+  State<_FloatingFieldPopup> createState() => _FloatingFieldPopupState();
+}
+
+class _FloatingFieldPopupState extends State<_FloatingFieldPopup>
+    with SingleTickerProviderStateMixin {
+  late AnimationController _ctrl;
+  late Animation<double> _scale;
+  late Animation<double> _fade;
+
+  static const double _cardW  = 190;
+  static const double _cardH  = 260;
+  static const double _margin = 12;
+
+  // Metric definitions: (emoji key, label, target panel)
+  // All four values are now sourced from GET /pixel-status (per-tap-point).
+  // N-P-K removed — pixel API returns NDVI/growth, not per-pixel NPK.
+  static const _rows = [
+    ('💧', 'Soil Moisture', ActivePanel.soilMoisture),
+    ('🌊', 'Water Uptake',  ActivePanel.waterUptake),
+    ('🐛', 'Pest Risk',     ActivePanel.pestRisk),
+    ('🌱', 'NDVI / Growth', ActivePanel.soil),
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+        vsync: this, duration: const Duration(milliseconds: 240));
+    _scale = Tween<double>(begin: 0.78, end: 1.0).animate(
+        CurvedAnimation(parent: _ctrl, curve: Curves.easeOutBack));
+    _fade  = Tween<double>(begin: 0.0,  end: 1.0).animate(
+        CurvedAnimation(parent: _ctrl, curve: const Interval(0, 0.4)));
+    _ctrl.forward();
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  Offset _clampedPos(Size screen) {
+    double left = widget.tapPos.dx - _cardW / 2;
+    double top  = widget.tapPos.dy - _cardH - 14;
+    if (top < _margin) top = widget.tapPos.dy + 16;
+    left = left.clamp(_margin, screen.width  - _cardW  - _margin);
+    top  = top .clamp(_margin, screen.height - _cardH  - _margin);
+    return Offset(left, top);
+  }
+
+  // Colour-code value text based on content
+  Color _valueColor(String emoji, String val) {
+    if (val == '--') return Colors.grey.shade400;
+    switch (emoji) {
+      case '💧': // soil moisture: <40 bad, 40-80 ok, >80 high
+        final n = double.tryParse(val.replaceAll('%', '').trim());
+        if (n == null) return const Color(0xFF1A2E1B);
+        if (n >= 60) return const Color(0xFF0288D1);  // good — blue
+        if (n >= 30) return const Color(0xFF2E7D32);  // ok — green
+        return const Color(0xFFE65100);               // low — orange
+      case '🌊': // water: higher adequate = greener
+        final n = double.tryParse(val.split('%').first.trim());
+        if (n == null) return const Color(0xFF1A2E1B);
+        if (n >= 60) return const Color(0xFF0288D1);
+        if (n >= 30) return const Color(0xFF2E7D32);
+        return const Color(0xFFE65100);
+      case '🐛': // pest: HIGH=red MOD=amber LOW=green
+        if (val.contains('HIGH')) return const Color(0xFFD32F2F);
+        if (val.contains('MOD'))  return const Color(0xFFE65100);
+        if (val.contains('LOW'))  return const Color(0xFF2E7D32);
+        return const Color(0xFF1A2E1B);
+      default:
+        return const Color(0xFF1A2E1B);
+    }
+  }
+
+  Widget _row(String emoji, String label, String? rawVal, ActivePanel panel,
+      {bool loading = false}) {
+    final val   = rawVal ?? '--';
+    final color = _valueColor(emoji, val);
+    return GestureDetector(
+      onTap: () => widget.onNavigate(panel),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4.0),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            Container(
+              width: 26, height: 26,
+              decoration: BoxDecoration(
+                color: AppColors.greenLight,
+                borderRadius: BorderRadius.circular(7),
+              ),
+              child: Center(
+                child: Text(emoji, style: const TextStyle(fontSize: 13)),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(label,
+                style: const TextStyle(
+                  color: Color(0xFF555555),
+                  fontSize: 9.5,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 0.1,
+                ),
+              ),
+            ),
+            const SizedBox(width: 4),
+            if (loading)
+              const SizedBox(width: 12, height: 12,
+                child: CircularProgressIndicator(
+                    strokeWidth: 1.8, color: AppColors.primary))
+            else
+              Flexible(
+                child: Text(val,
+                  textAlign: TextAlign.right,
+                  style: TextStyle(
+                    color: color,
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 0.2,
+                  ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            const SizedBox(width: 4),
+            Icon(Icons.chevron_right_rounded,
+                color: Colors.grey.shade300, size: 12),
+          ],
+        ),
+      ),
+    );
+  }
+
+  bool get _allMissing =>
+      widget.pixelStatus == null && !widget.pixelStatusLoading &&
+      (widget.values == null || widget.values!.values.every((v) => v == '--'));
+
+  /// Returns the per-pixel value string for a given row emoji key.
+  /// Pixel-status values take priority over field-wide background values.
+  String? _pixelValueFor(String emoji) {
+    final ps = widget.pixelStatus;
+    if (ps == null) return widget.values?[emoji];
+    switch (emoji) {
+      case '💧': return ps.moistureLabel;
+      case '🌊': return ps.waterLabel;
+      case '🐛': return ps.pestLabel;
+      case '🌱': return ps.growthLabel;
+      default:   return widget.values?[emoji];
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final screen = MediaQuery.of(context).size;
+    final pos    = _clampedPos(screen);
+
+    return Stack(
+      children: [
+        // Full-screen tap-outside dismiss
+        Positioned.fill(
+          child: GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onTap: widget.onDismiss,
+          ),
+        ),
+
+        Positioned(
+          left: pos.dx,
+          top:  pos.dy,
+          width: _cardW,
+          child: AnimatedBuilder(
+            animation: _ctrl,
+            builder: (_, child) => Opacity(
+              opacity: _fade.value,
+              child: Transform.scale(scale: _scale.value, child: child),
+            ),
+            child: GestureDetector(
+              onTap: () {},   // swallow so Positioned.fill doesn't fire
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: AppColors.primary.withOpacity(0.25),
+                    width: 1.2,
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withOpacity(0.18),
+                      blurRadius: 20,
+                      offset: const Offset(0, 6),
+                    ),
+                    BoxShadow(
+                      color: AppColors.primary.withOpacity(0.08),
+                      blurRadius: 12,
+                      spreadRadius: 1,
+                    ),
+                  ],
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // Header
+                    Row(children: [
+                      Container(
+                        width: 20, height: 20,
+                        decoration: BoxDecoration(
+                          color: AppColors.primary.withOpacity(0.10),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: const Center(child: Text('📊', style: TextStyle(fontSize: 11))),
+                      ),
+                      const SizedBox(width: 6),
+                      const Text('Field Stats',
+                        style: TextStyle(
+                          color: Color(0xFF1A2E1B),
+                          fontSize: 11,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 0.3,
+                        ),
+                      ),
+                      const Spacer(),
+                      GestureDetector(
+                        onTap: widget.onDismiss,
+                        child: Icon(Icons.close_rounded, color: Colors.grey.shade400, size: 14),
+                      ),
+                    ]),
+                    const SizedBox(height: 6),
+                    Divider(height: 1, color: Colors.grey.shade100),
+                    const SizedBox(height: 6),
+
+                    // ── Per-pixel rows — values from GET /pixel-status ──────
+                    // Each tap fetches the exact pixel coordinate; values
+                    // differ for every point tapped on the field.
+                    for (final r in _rows)
+                      _row(r.$1, r.$2,
+                        widget.pixelStatusLoading ? null : _pixelValueFor(r.$1),
+                        r.$3,
+                        loading: widget.pixelStatusLoading,
+                      ),
+                    if (_allMissing)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text('Tap anywhere on your field',
+                          style: TextStyle(fontSize: 8.5,
+                              color: Colors.grey.shade500,
+                              fontWeight: FontWeight.w500)),
+                      ),
+
+                    // ── Satellite image metadata footer ────────────────────
+                    if (widget.pixelStatus != null) ...[
+                      const SizedBox(height: 8),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF0F9FF),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: const Color(0xFF0288D1).withOpacity(0.20)),
+                        ),
+                        child: Row(children: [
+                          const Text('📍', style: TextStyle(fontSize: 9)),
+                          const SizedBox(width: 4),
+                          Expanded(child: Text(
+                            widget.pixelStatus!.status != null
+                                ? '${widget.pixelStatus!.status!.toUpperCase()}'
+                                : 'Pixel data',
+                            style: const TextStyle(fontSize: 8.5,
+                                fontWeight: FontWeight.w900,
+                                color: Color(0xFF0288D1),
+                                letterSpacing: 0.4),
+                          )),
+                          if (widget.pixelStatus!.pixelDate != null)
+                            Text(widget.pixelStatus!.pixelDate!,
+                              style: TextStyle(fontSize: 7.5,
+                                  color: Colors.grey.shade500,
+                                  fontWeight: FontWeight.w600)),
+                        ]),
+                      ),
+                    ] else if (widget.pixelStatusLoading) ...[
+                      const SizedBox(height: 8),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFF0F9FF),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: const Color(0xFF0288D1).withOpacity(0.20)),
+                        ),
+                        child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                          const SizedBox(width: 10, height: 10,
+                            child: CircularProgressIndicator(strokeWidth: 1.5, color: Color(0xFF0288D1))),
+                          const SizedBox(width: 8),
+                          Text('Reading pixel…',
+                            style: TextStyle(fontSize: 8.5,
+                                color: const Color(0xFF0288D1),
+                                fontWeight: FontWeight.w700)),
+                        ]),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _pixelRow(String emoji, String label, String val) => Padding(
+    padding: const EdgeInsets.only(bottom: 2.5),
+    child: Row(children: [
+      Text(emoji, style: const TextStyle(fontSize: 10)),
+      const SizedBox(width: 4),
+      Text(label, style: TextStyle(fontSize: 8.5, fontWeight: FontWeight.w600, color: Colors.grey.shade600)),
+      const Spacer(),
+      Flexible(child: Text(val,
+        textAlign: TextAlign.right,
+        style: const TextStyle(fontSize: 8.5, fontWeight: FontWeight.w800, color: Color(0xFF1A2E1B)),
+        maxLines: 1, overflow: TextOverflow.ellipsis)),
+    ]),
+  );
+}
+
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  MAP LAYERS BUTTON
+//  Single button above the nav arrow. Tap to expand 3 map options:
+//    • Satellite  — Google high-res satellite (best for farming, field detail)
+//    • Terrain    — Google Terrain (elevation, contours, great for slope view)
+//    • Street     — OpenStreetMap standard (road labels, offline-friendly)
+//
+//  Best free tile options used:
+//    Satellite : Google Maps lyrs=s  — clearest imagery, no key needed
+//    Terrain   : Google Maps lyrs=p  — physical terrain with labels
+//    Street    : OpenStreetMap.org   — open-source, always free, great detail
+// ═══════════════════════════════════════════════════════════════════════════
+class _MapLayersButton extends StatefulWidget {
+  final String current;
+  final ValueChanged<String> onChanged;
+
+  const _MapLayersButton({required this.current, required this.onChanged});
+
+  @override
+  State<_MapLayersButton> createState() => _MapLayersButtonState();
+}
+
+class _MapLayersButtonState extends State<_MapLayersButton>
+    with SingleTickerProviderStateMixin {
+  bool _expanded = false;
+  late final AnimationController _ctrl;
+  late final Animation<double> _fade;
+  late final Animation<Offset> _slide;
+
+  static const _options = [
+    ('satellite', '🛰️', 'Satellite', 'Google high-res imagery'),
+    ('esri',      '🌍', 'ESRI',      'World imagery, sharp tiles'),
+    ('terrain',   '🏔️', 'Terrain',   'Elevation & contour lines'),
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(vsync: this,
+        duration: const Duration(milliseconds: 220));
+    _fade  = CurvedAnimation(parent: _ctrl, curve: Curves.easeOut);
+    _slide = Tween<Offset>(begin: const Offset(-0.3, 0), end: Offset.zero)
+        .animate(CurvedAnimation(parent: _ctrl, curve: Curves.easeOut));
+  }
+
+  @override
+  void dispose() { _ctrl.dispose(); super.dispose(); }
+
+  void _toggle() {
+    setState(() => _expanded = !_expanded);
+    _expanded ? _ctrl.forward() : _ctrl.reverse();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        // ── Expanded options (slide in from left) ──────────────────
+        if (_expanded)
+          FadeTransition(
+            opacity: _fade,
+            child: SlideTransition(
+              position: _slide,
+              child: Container(
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.all(6),
+                decoration: BoxDecoration(
+                  color: Colors.black.withOpacity(0.72),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: Colors.white.withOpacity(0.12)),
+                  boxShadow: [BoxShadow(
+                    color: Colors.black.withOpacity(0.30),
+                    blurRadius: 16, offset: const Offset(0, 4),
+                  )],
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // Header label
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      child: Text('MAP TYPE',
+                          style: TextStyle(
+                            fontSize: 8,
+                            fontWeight: FontWeight.w900,
+                            color: Colors.white.withOpacity(0.45),
+                            letterSpacing: 1.5,
+                          )),
+                    ),
+                    const SizedBox(height: 4),
+                    ..._options.map((opt) {
+                      final (type, emoji, label, desc) = opt;
+                      final active = widget.current == type;
+                      return GestureDetector(
+                        onTap: () {
+                          widget.onChanged(type);
+                          _toggle(); // close after selection
+                        },
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 180),
+                          margin: const EdgeInsets.only(bottom: 3),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 7),
+                          decoration: BoxDecoration(
+                            color: active
+                                ? AppColors.primary.withOpacity(0.88)
+                                : Colors.white.withOpacity(0.06),
+                            borderRadius: BorderRadius.circular(11),
+                            border: Border.all(
+                              color: active
+                                  ? AppColors.primary
+                                  : Colors.white.withOpacity(0.08),
+                              width: active ? 1.5 : 1,
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(emoji,
+                                  style: const TextStyle(fontSize: 18)),
+                              const SizedBox(width: 8),
+                              Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(label,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w800,
+                                        color: active
+                                            ? Colors.white
+                                            : Colors.white70,
+                                      )),
+                                  Text(desc,
+                                      style: TextStyle(
+                                        fontSize: 9,
+                                        color: active
+                                            ? Colors.white70
+                                            : Colors.white38,
+                                      )),
+                                ],
+                              ),
+                              if (active) ...[
+                                const SizedBox(width: 8),
+                                const Icon(Icons.check_circle_rounded,
+                                    color: Colors.white, size: 14),
+                              ],
+                            ],
+                          ),
+                        ),
+                      );
+                    }),
+                  ],
+                ),
+              ),
+            ),
+          ),
+
+        // ── Single trigger button ───────────────────────────────────
+        GestureDetector(
+          onTap: _toggle,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(14),
+            child: BackdropFilter(
+              filter: ui.ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 200),
+                width: 52, height: 52,
+                decoration: BoxDecoration(
+                  color: _expanded
+                      ? AppColors.primary.withOpacity(0.85)
+                      : Colors.black.withOpacity(0.45),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: _expanded
+                        ? AppColors.primary
+                        : Colors.white.withOpacity(0.15),
+                    width: 1.5,
+                  ),
+                  boxShadow: _expanded ? [
+                    BoxShadow(color: AppColors.primary.withOpacity(0.40),
+                        blurRadius: 12, offset: const Offset(0, 4)),
+                  ] : [],
+                ),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      _expanded ? Icons.close_rounded : Icons.layers_rounded,
+                      color: Colors.white,
+                      size: 22,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      _expanded ? 'CLOSE' : 'LAYERS',
+                      style: const TextStyle(
+                        fontSize: 7,
+                        fontWeight: FontWeight.w900,
+                        color: Colors.white,
+                        letterSpacing: 0.8,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+
+
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  _SyncedMiniMap
+//  Compact FlutterMap pinned top-left that shows when a farm-status layer
+//  is active. Stays perfectly in sync with the main map because its
+//  MapController is driven by the main map's mapEventStream (every event,
+//  not just gesture-end — so zoom/pan are reflected instantly).
+//  Uses only PolygonLayer (no TileLayer) for the layer overlay so it never
+//  needs to reload tiles when the main map is zoomed in or out.
+// ═══════════════════════════════════════════════════════════════════════════
+// ── Dismissable bubble wrapper ─────────────────────────────────────────────
+// Owns dismissed state. When user taps ×, sets dismissed=true AND calls
+// onDismissed() on the parent — clearing _bubbleConfig permanently.
+class _DismissableBubble extends StatefulWidget {
+  final FarmBubbleConfig config;
+  final VoidCallback onDismissed;
+  const _DismissableBubble({super.key, required this.config, required this.onDismissed});
+  @override
+  State<_DismissableBubble> createState() => _DismissableBubbleState();
+}
+
+class _DismissableBubbleState extends State<_DismissableBubble> {
+  bool _dismissed = false;
+
+  void _close() {
+    if (_dismissed) return;
+    setState(() => _dismissed = true);
+    widget.onDismissed();            // clears _bubbleConfig in dashboard
+    widget.config.onDismiss?.call(); // any extra callback in config
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_dismissed) return const SizedBox.shrink();
+    return FarmBubblePopup(
+      key: ValueKey(widget.config.id),
+      config: widget.config.copyWith(onDismiss: _close),
+    );
+  }
+}
+
+class _SyncedMiniMap extends StatelessWidget {
+  final List<List<double>> polygon;
+  final String             layerLabel;
+  final MapController      miniCtrl;
+  final Color              layerColor;
+  final Color              borderColor;
+
+  static const double _w = 195;
+  static const double _h = 155;
+
+  const _SyncedMiniMap({
+    super.key,
+    required this.polygon,
+    required this.layerLabel,
+    required this.miniCtrl,
+    required this.layerColor,
+    required this.borderColor,
+  });
+
+  String get _emoji {
+    switch (layerLabel.toUpperCase()) {
+      case 'GROWTH': return '🌱';
+      case 'WATER':  return '💧';
+      case 'SOIL':   return '🏔️';
+      case 'PESTS':  return '🐛';
+      default:       return '📊';
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pts  = polygon.map((p) => LatLng(p[0], p[1])).toList();
+    final lats = polygon.map((p) => p[0]).toList();
+    final lngs = polygon.map((p) => p[1]).toList();
+    final center = LatLng(
+      (lats.reduce((a, b) => a + b)) / lats.length,
+      (lngs.reduce((a, b) => a + b)) / lngs.length,
+    );
+
+    return RepaintBoundary(
+      child: Container(
+        width: _w, height: _h,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: borderColor.withOpacity(0.7), width: 2),
+          boxShadow: [BoxShadow(
+              color: Colors.black.withOpacity(0.35), blurRadius: 12,
+              offset: const Offset(0, 4))],
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(14),
+          child: Stack(children: [
+
+            // ── Map ────────────────────────────────────────────────────
+            FlutterMap(
+              mapController: miniCtrl,
+              options: MapOptions(
+                initialCenter:    center,
+                initialZoom:      15.0,
+                // Fit polygon on first load
+                initialCameraFit: CameraFit.bounds(
+                  bounds: LatLngBounds.fromPoints(pts),
+                  padding: const EdgeInsets.all(16),
+                ),
+                // Disable all user interaction — mini-map is view-only
+                interactionOptions: const InteractionOptions(
+                    flags: InteractiveFlag.none),
+                backgroundColor: const Color(0xFF1A2E1A),
+              ),
+              children: [
+                // Satellite base
+                TileLayer(
+                  urlTemplate:
+                      'http://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}',
+                  userAgentPackageName: 'com.example.cropo',
+                  maxZoom: 22,
+                  panBuffer: 0,   // no pre-fetch — keeps tile count minimal
+                ),
+                // Field polygon subtle fill
+                PolygonLayer(polygons: [
+                  Polygon(
+                    points: pts,
+                    color:  const Color(0x22FFFFFF),
+                    borderColor: Colors.white.withOpacity(0.3),
+                    borderStrokeWidth: 0.8,
+                    isFilled: true,
+                  ),
+                ]),
+                // Analysis layer overlay — same as main map
+                PolygonLayer(polygons: [
+                  Polygon(
+                    points:           pts,
+                    color:            layerColor,
+                    borderColor:      borderColor,
+                    borderStrokeWidth: 2.5,
+                    isFilled:         true,
+                  ),
+                ]),
+              ],
+            ),
+
+            // ── Layer badge ─────────────────────────────────────────────
+            Positioned(
+              top: 6, left: 8,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: borderColor.withOpacity(0.85),
+                  borderRadius: BorderRadius.circular(8),
+                  boxShadow: [BoxShadow(
+                      color: Colors.black.withOpacity(0.25), blurRadius: 4)],
+                ),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Text(_emoji, style: const TextStyle(fontSize: 11)),
+                  const SizedBox(width: 4),
+                  Text(layerLabel.toUpperCase(),
+                      style: const TextStyle(fontSize: 9,
+                          fontWeight: FontWeight.w900,
+                          color: Colors.white, letterSpacing: 0.8)),
+                ]),
+              ),
+            ),
+
+            // ── "LIVE" pulse dot ─────────────────────────────────────────
+            Positioned(
+              top: 6, right: 8,
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Container(
+                  width: 6, height: 6,
+                  decoration: const BoxDecoration(
+                      color: Color(0xFF69F0AE), shape: BoxShape.circle),
+                ),
+                const SizedBox(width: 4),
+                const Text('SYNC', style: TextStyle(fontSize: 8,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF69F0AE), letterSpacing: 0.5)),
+              ]),
+            ),
+
+            // ── "mini map" label at bottom ─────────────────────────────
+            Positioned(
+              bottom: 5, right: 8,
+              child: Text('field view', style: TextStyle(fontSize: 8,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.white.withOpacity(0.6))),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+//  _AlertPin  —  pulsing map pin shown at plant-level alert location
+// ═══════════════════════════════════════════════════════════════════════════
+class _AlertPin extends StatefulWidget {
+  final String       type;
+  final VoidCallback onDismiss;
+  const _AlertPin({required this.type, required this.onDismiss});
+  @override State<_AlertPin> createState() => _AlertPinState();
+}
+
+class _AlertPinState extends State<_AlertPin>
+    with SingleTickerProviderStateMixin {
+  late AnimationController _ctrl;
+  late Animation<double>   _pulse;
+
+  Color get _color {
+    switch (widget.type) {
+      case 'pest':    return const Color(0xFFE53935);
+      case 'water':   return const Color(0xFF0288D1);
+      case 'soil':    return const Color(0xFF8D6E63);
+      case 'growth':  return const Color(0xFF43A047);
+      case 'weather': return const Color(0xFF7B68EE);
+      case 'harvest': return const Color(0xFFFBC02D);
+      default:        return const Color(0xFFE53935);
+    }
+  }
+
+  String get _emoji {
+    switch (widget.type) {
+      case 'pest':    return '🐛';
+      case 'water':   return '💧';
+      case 'soil':    return '🟤';
+      case 'growth':  return '🌱';
+      case 'weather': return '⛅';
+      case 'harvest': return '🌾';
+      default:        return '⚠️';
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+        vsync: this, duration: const Duration(milliseconds: 1000))
+      ..repeat(reverse: true);
+    _pulse = Tween<double>(begin: 0.6, end: 1.0).animate(
+        CurvedAnimation(parent: _ctrl, curve: Curves.easeInOut));
+  }
+
+  @override
+  void dispose() { _ctrl.dispose(); super.dispose(); }
+
+  @override
+  Widget build(BuildContext context) {
+    final color = _color;
+    return GestureDetector(
+      onTap: widget.onDismiss,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // Pulsing ring + pin head
+          AnimatedBuilder(
+            animation: _pulse,
+            builder: (_, child) => Stack(
+              alignment: Alignment.center,
+              children: [
+                // Outer pulsing ring
+                Container(
+                  width: 56 * _pulse.value,
+                  height: 56 * _pulse.value,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: color.withOpacity(0.18 * _pulse.value),
+                    border: Border.all(
+                        color: color.withOpacity(0.5 * _pulse.value),
+                        width: 2),
+                  ),
+                ),
+                // Middle ring
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: color.withOpacity(0.25),
+                    border: Border.all(color: color.withOpacity(0.7), width: 2),
+                  ),
+                ),
+                // Pin head
+                Container(
+                  width: 24,
+                  height: 24,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: color,
+                    boxShadow: [
+                      BoxShadow(
+                        color: color.withOpacity(0.7),
+                        blurRadius: 12,
+                        spreadRadius: 2,
+                      ),
+                    ],
+                  ),
+                  child: Center(
+                    child: Text(_emoji,
+                        style: const TextStyle(fontSize: 11)),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          // Pin stem
+          Container(
+            width: 3,
+            height: 18,
+            decoration: BoxDecoration(
+              color: color,
+              borderRadius: BorderRadius.circular(2),
+              boxShadow: [
+                BoxShadow(color: color.withOpacity(0.5), blurRadius: 4),
+              ],
+            ),
+          ),
+          // Stem tip
+          Container(
+            width: 6,
+            height: 6,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: color,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  _ExpandableFab — single FAB that expands upward to show:
+//    1. LAYERS  2. WIND toggle  3. Location/Field toggle
+// ═══════════════════════════════════════════════════════════════════════════
+class _ExpandableFab extends StatefulWidget {
+  final bool          windEnabled;
+  final bool          showingUserLoc;
+  final String?       distance;
+  final double        deviceHeading;
+  final String        mapType;
+  final VoidCallback  onWindToggle;
+  final VoidCallback  onLocationToggle;
+  final ValueChanged<String> onMapTypeChanged;
+
+  const _ExpandableFab({
+    required this.windEnabled,
+    required this.showingUserLoc,
+    required this.distance,
+    required this.deviceHeading,
+    required this.mapType,
+    required this.onWindToggle,
+    required this.onLocationToggle,
+    required this.onMapTypeChanged,
+  });
+
+  @override
+  State<_ExpandableFab> createState() => _ExpandableFabState();
+}
+
+class _ExpandableFabState extends State<_ExpandableFab>
+    with SingleTickerProviderStateMixin {
+  bool _open = false;
+  late final AnimationController _ctrl;
+  late final Animation<double> _scale;
+  late final Animation<double> _fade;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+        vsync: this, duration: const Duration(milliseconds: 280));
+    _scale = CurvedAnimation(parent: _ctrl, curve: Curves.easeOutBack);
+    _fade  = CurvedAnimation(parent: _ctrl, curve: Curves.easeOut);
+  }
+
+  @override
+  void dispose() { _ctrl.dispose(); super.dispose(); }
+
+  void _toggle() {
+    setState(() => _open = !_open);
+    _open ? _ctrl.forward() : _ctrl.reverse();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // ── Expanded items (appear above main FAB) ─────────────────
+        FadeTransition(
+          opacity: _fade,
+          child: ScaleTransition(
+            scale: _scale,
+            alignment: Alignment.bottomLeft,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // ── Location / Field toggle ─────────────────────────
+                _FabItem(
+                  onTap: () { widget.onLocationToggle(); _toggle(); },
+                  bgColor: widget.showingUserLoc
+                      ? const Color(0xFF1565C0)
+                      : AppColors.primary,
+                  glowColor: widget.showingUserLoc
+                      ? Colors.blue
+                      : AppColors.primary,
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 200),
+                    child: widget.showingUserLoc
+                        ? AnimatedRotation(
+                            key: const ValueKey('arrow'),
+                            turns: widget.deviceHeading / 360,
+                            duration: const Duration(milliseconds: 200),
+                            child: const Icon(Icons.navigation_rounded,
+                                color: Colors.white, size: 22))
+                        : const Icon(Icons.agriculture_rounded,
+                            key: ValueKey('field'),
+                            color: Colors.white, size: 22),
+                  ),
+                  label: widget.showingUserLoc
+                      ? (widget.distance ?? 'Locating...')
+                      : 'MY FIELD',
+                  labelColor: widget.showingUserLoc
+                      ? const Color(0xFF1565C0)
+                      : AppColors.primary,
+                ),
+
+                const SizedBox(height: 8),
+
+                // ── Wind toggle ─────────────────────────────────────
+                _FabItem(
+                  onTap: widget.onWindToggle,
+                  bgColor: widget.windEnabled
+                      ? const Color(0xFF0288D1).withOpacity(0.9)
+                      : Colors.black.withOpacity(0.65),
+                  glowColor: widget.windEnabled
+                      ? const Color(0xFF0288D1)
+                      : Colors.transparent,
+                  border: Border.all(
+                      color: widget.windEnabled
+                          ? const Color(0xFF81D4FA)
+                          : Colors.white24,
+                      width: 1.5),
+                  child: AnimatedRotation(
+                    turns: (widget.windEnabled
+                        ? (context
+                            .findAncestorStateOfType<_DashboardScreenState>()
+                            ?._weather?.windDeg ?? 270)
+                        : 270) / 360,
+                    duration: const Duration(milliseconds: 500),
+                    child: Icon(Icons.navigation_rounded,
+                        color: widget.windEnabled
+                            ? Colors.white
+                            : Colors.white38,
+                        size: 22),
+                  ),
+                  label: widget.windEnabled
+                      ? '${context.findAncestorStateOfType<_DashboardScreenState>()?._weather?.windSpeedMs.toStringAsFixed(1) ?? '--'} m/s'
+                      : 'WIND OFF',
+                  labelColor: widget.windEnabled
+                      ? Colors.white
+                      : Colors.white54,
+                  labelBg: Colors.black.withOpacity(0.6),
+                ),
+
+                const SizedBox(height: 8),
+
+                // ── LAYERS ──────────────────────────────────────────
+                _MapLayersButton(
+                  current: widget.mapType,
+                  onChanged: widget.onMapTypeChanged,
+                ),
+
+                const SizedBox(height: 10),
+              ],
+            ),
+          ),
+        ),
+
+        // ── Main FAB ───────────────────────────────────────────────
+        GestureDetector(
+          onTap: _toggle,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 250),
+            width: 52, height: 52,
+            decoration: BoxDecoration(
+              color: _open
+                  ? const Color(0xFF1B2E1B)
+                  : Colors.black.withOpacity(0.75),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                  color: _open ? AppColors.primary : Colors.white24,
+                  width: 1.5),
+              boxShadow: [BoxShadow(
+                  color: _open
+                      ? AppColors.primary.withOpacity(0.35)
+                      : Colors.black.withOpacity(0.3),
+                  blurRadius: 12, offset: const Offset(0, 4))],
+            ),
+            child: AnimatedRotation(
+              turns: 0,
+              duration: const Duration(milliseconds: 280),
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 220),
+                transitionBuilder: (child, anim) =>
+                    ScaleTransition(scale: anim, child: child),
+                child: _open
+                    ? const Icon(Icons.close_rounded,
+                        key: ValueKey('close'),
+                        color: Colors.white, size: 24)
+                    : const Icon(Icons.menu_rounded,
+                        key: ValueKey('menu'),
+                        color: Colors.white, size: 24),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// ── Reusable FAB item ────────────────────────────────────────────────────
+class _FabItem extends StatelessWidget {
+  final VoidCallback onTap;
+  final Color bgColor;
+  final Color glowColor;
+  final BoxBorder? border;
+  final Widget child;
+  final String label;
+  final Color labelColor;
+  final Color? labelBg;
+
+  const _FabItem({
+    required this.onTap,
+    required this.bgColor,
+    required this.glowColor,
+    required this.child,
+    required this.label,
+    required this.labelColor,
+    this.border,
+    this.labelBg,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          width: 52, height: 52,
+          decoration: BoxDecoration(
+            color: bgColor,
+            borderRadius: BorderRadius.circular(16),
+            border: border,
+            boxShadow: glowColor != Colors.transparent ? [BoxShadow(
+                color: glowColor.withOpacity(0.4),
+                blurRadius: 12)] : [],
+          ),
+          child: Center(child: child),
+        ),
+        const SizedBox(width: 8),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          decoration: BoxDecoration(
+            color: labelBg ?? Colors.white.withOpacity(0.92),
+            borderRadius: BorderRadius.circular(10),
+            boxShadow: [BoxShadow(
+                color: Colors.black.withOpacity(0.12), blurRadius: 4)],
+          ),
+          child: Text(label,
+              style: TextStyle(
+                  fontSize: 9, fontWeight: FontWeight.w900,
+                  color: labelColor, letterSpacing: 0.5)),
+        ),
+      ]),
+    );
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  _ClippedTileLayer — heatmap clipped to field polygon
+//  ClipPath wraps TileLayer directly with NO Opacity wrapper.
+//  Opacity triggers saveLayer() which composites asynchronously and causes
+//  the full red tile to flash during map panning.
+// ═══════════════════════════════════════════════════════════════════════════
+class _ClippedTileLayer extends StatefulWidget {
+  final String       urlTemplate;
+  final List<LatLng> polygon;
+  const _ClippedTileLayer({super.key,
+      required this.urlTemplate, required this.polygon});
+  @override
+  State<_ClippedTileLayer> createState() => _ClippedTileLayerState();
+}
+
+class _ClippedTileLayerState extends State<_ClippedTileLayer> {
+  @override
+  Widget build(BuildContext context) {
+    final camera = MapCamera.of(context);
+    final pixelOrigin =
+        camera.project(camera.center, camera.zoom) - camera.size / 2.0;
+
+    final pts = widget.polygon.map((ll) {
+      final crs = camera.project(ll, camera.zoom);
+      return Offset(
+        (crs.x - pixelOrigin.x).toDouble(),
+        (crs.y - pixelOrigin.y).toDouble(),
+      );
+    }).toList();
+
+    return ClipPath(
+      clipper: _PolygonClipper(pts) as CustomClipper<ui.Path>,
+      child: TileLayer(
+        urlTemplate:          widget.urlTemplate,
+        maxZoom:              18,
+        minNativeZoom:        12,
+        maxNativeZoom:        18,
+        userAgentPackageName: 'com.example.cropeye',
+        panBuffer:            0,
+        tileProvider: _ThrottledTileProvider(),
+      ),
+    );
+  }
+}
+
+class _PolygonClipper extends CustomClipper<ui.Path> {
+  final List<Offset> points;
+  const _PolygonClipper(this.points);
+  @override
+  ui.Path getClip(Size size) {
+    if (points.isEmpty) return ui.Path();
+    final path = ui.Path()
+      ..fillType = ui.PathFillType.nonZero
+      ..moveTo(points.first.dx, points.first.dy);
+    for (final p in points.skip(1)) path.lineTo(p.dx, p.dy);
+    return path..close();
+  }
+  @override
+  bool shouldReclip(_PolygonClipper old) => true;
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  _ThrottledTileProvider
+//  Limits concurrent GEE tile requests to avoid HTTP 429 rate-limit errors.
+//  GEE allows ~5 req/s per map ID; this queues requests and drains at a
+//  safe pace with a short inter-request delay.
+// ═══════════════════════════════════════════════════════════════════════════
+class _ThrottledTileProvider extends TileProvider {
+  static const int  _maxConcurrent = 3;
+  static const int  _delayMs       = 150;
+
+  final _client = http.Client();
+  int _active = 0;
+  final _queue = <_TileRequest>[];
+
+  @override
+  ImageProvider getImage(TileCoordinates coords, TileLayer options) {
+    final url = getTileUrl(coords, options);
+    return _ThrottledImage(url, this);
+  }
+
+  Future<void> _enqueue(_TileRequest req) async {
+    _queue.add(req);
+    _drain();
+  }
+
+  void _drain() {
+    while (_active < _maxConcurrent && _queue.isNotEmpty) {
+      final req = _queue.removeAt(0);
+      _active++;
+      _fetch(req).whenComplete(() {
+        _active--;
+        _drain();
+      });
+    }
+  }
+
+  Future<void> _fetch(_TileRequest req) async {
+    await Future.delayed(Duration(milliseconds: _delayMs));
+    try {
+      final response = await _client.get(
+        Uri.parse(req.url),
+        headers: {'Accept': 'image/png,image/webp,image/*'},
+      );
+      if (response.statusCode == 429) {
+        await Future.delayed(const Duration(milliseconds: 800));
+        _queue.add(req);
+        return;
+      }
+      req.completer.complete(response.bodyBytes);
+    } catch (e) {
+      req.completer.completeError(e);
+    }
+  }
+
+  @override
+  void dispose() {
+    _client.close();
+    super.dispose();
+  }
+}
+
+class _TileRequest {
+  final String url;
+  final Completer<Uint8List> completer = Completer();
+  _TileRequest(this.url);
+}
+
+class _ThrottledImage extends ImageProvider<_ThrottledImage> {
+  final String url;
+  final _ThrottledTileProvider provider;
+  const _ThrottledImage(this.url, this.provider);
+
+  @override
+  Future<_ThrottledImage> obtainKey(ImageConfiguration conf) =>
+      Future.value(this);
+
+  @override
+  ImageStreamCompleter loadImage(
+      _ThrottledImage key, ImageDecoderCallback decode) {
+    final req = _TileRequest(url);
+    provider._enqueue(req);
+    return MultiFrameImageStreamCompleter(
+      codec: req.completer.future
+          .then((bytes) => ui.ImmutableBuffer.fromUint8List(bytes))
+          .then(decode),
+      scale: 1.0,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is _ThrottledImage && url == other.url;
+
+  @override
+  int get hashCode => url.hashCode;
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  Plant Buffer Circles — translucent circles showing predicted crop positions
+//  Based on row spacing × plant spacing grid inside the field polygon.
+//  No buttons, no state changes, no tap changes — purely visual.
+// ═══════════════════════════════════════════════════════════════════════════
+class _PlantBufferLayer extends StatefulWidget {
+  final List<LatLng> polygon;
+  final double rowSpacingM;
+  final double plantSpacingM;
+  const _PlantBufferLayer({
+    required this.polygon,
+    required this.rowSpacingM,
+    required this.plantSpacingM,
+  });
+  @override
+  State<_PlantBufferLayer> createState() => _PlantBufferLayerState();
+}
+
+class _PlantBufferLayerState extends State<_PlantBufferLayer> {
+  List<CircleMarker> _circles = [];
+  String _lastKey = '';
+
+  @override
+  void didUpdateWidget(_PlantBufferLayer old) {
+    super.didUpdateWidget(old);
+    _rebuild();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _rebuild();
+  }
+
+  void _rebuild() {
+    final key = '${widget.polygon.length}_${widget.rowSpacingM}_${widget.plantSpacingM}';
+    if (key == _lastKey) return;
+    _lastKey = key;
+
+    final poly  = widget.polygon;
+    if (poly.length < 3) return;
+
+    // Clamp to 2 m minimum so dense spacing never generates thousands of circles
+    final rowM   = widget.rowSpacingM.clamp(2.0, 20.0);
+    final plantM = widget.plantSpacingM.clamp(2.0, 20.0);
+
+    // Bounding box
+    double minLat = poly[0].latitude,  maxLat = poly[0].latitude;
+    double minLon = poly[0].longitude, maxLon = poly[0].longitude;
+    for (final p in poly) {
+      if (p.latitude  < minLat) minLat = p.latitude;
+      if (p.latitude  > maxLat) maxLat = p.latitude;
+      if (p.longitude < minLon) minLon = p.longitude;
+      if (p.longitude > maxLon) maxLon = p.longitude;
+    }
+
+    final midLat = (minLat + maxLat) / 2;
+    final dLat   = rowM   / 111000.0;
+    final dLon   = plantM / (111000.0 * cos(midLat * pi / 180));
+
+    const rM = 0.8; // fixed 0.8 m radius — visible without being heavy
+
+    final List<CircleMarker> circles = [];
+    var lat = minLat + dLat / 2;
+    while (lat <= maxLat && circles.length < 200) {  // hard cap: max 200 circles
+      var lon = minLon + dLon / 2;
+      while (lon <= maxLon && circles.length < 200) {
+        final pt = LatLng(lat, lon);
+        if (_inPolygon(pt, poly)) {
+          circles.add(CircleMarker(
+            point:             pt,
+            radius:            rM,
+            useRadiusInMeter:  true,
+            color:             const Color(0x2666BB6A),
+            borderColor:       const Color(0x5543A047),
+            borderStrokeWidth: 0.6,
+          ));
+        }
+        lon += dLon;
+      }
+      lat += dLat;
+    }
+
+    if (mounted) setState(() => _circles = circles);
+  }
+
+  bool _inPolygon(LatLng pt, List<LatLng> poly) {
+    bool inside = false;
+    int j = poly.length - 1;
+    for (int i = 0; i < poly.length; j = i++) {
+      final xi = poly[i].longitude, yi = poly[i].latitude;
+      final xj = poly[j].longitude, yj = poly[j].latitude;
+      if ((yi > pt.latitude) != (yj > pt.latitude) &&
+          pt.longitude < (xj - xi) * (pt.latitude - yi) / (yj - yi) + xi) {
+        inside = !inside;
+      }
+    }
+    return inside;
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      CircleLayer(circles: _circles);
+}
