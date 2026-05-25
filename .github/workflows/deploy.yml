@@ -36,6 +36,7 @@ jobs:
       # ── 4. Restore keystore from secret ──────────────────────────────────────
       - name: Decode & write keystore
         run: |
+          mkdir -p $GITHUB_WORKSPACE/cropeyeOut/android
           echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 --decode > $GITHUB_WORKSPACE/cropeyeOut/android/keystore.jks
 
       # ── 5. Install dependencies ───────────────────────────────────────────────
