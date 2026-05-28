@@ -42,7 +42,7 @@ jobs:
       # ── 5. Inject secrets into .env ──────────────────────────────────────────
       - name: Inject API keys into .env
         run: |
-          echo "GEMINI_API_KEY=${{ secrets.GEMINI_API_KEY }}" >> $GITHUB_WORKSPACE/assets/.env
+          sed -i "s/GEMINI_API_KEY=.*/GEMINI_API_KEY=${{ secrets.GEMINI_API_KEY }}/" $GITHUB_WORKSPACE/assets/.env
 
       # ── 6. Install dependencies ───────────────────────────────────────────────
       - name: Flutter pub get
