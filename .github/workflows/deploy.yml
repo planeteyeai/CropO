@@ -36,27 +36,25 @@ jobs:
       # ── 4. Restore keystore from secret ──────────────────────────────────────
       - name: Decode & write keystore
         run: |
-          mkdir -p $GITHUB_WORKSPACE/cropeyeOut/android
-          echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 --decode > $GITHUB_WORKSPACE/cropeyeOut/android/keystore.jks
+          mkdir -p $GITHUB_WORKSPACE/android
+          echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 --decode > $GITHUB_WORKSPACE/android/keystore.jks
 
       # ── 5. Inject secrets into .env ──────────────────────────────────────────
       - name: Inject API keys into .env
         run: |
-          echo "GEMINI_API_KEY=${{ secrets.GEMINI_API_KEY }}" >> $GITHUB_WORKSPACE/cropeyeOut/assets/.env
+          echo "GEMINI_API_KEY=${{ secrets.GEMINI_API_KEY }}" >> $GITHUB_WORKSPACE/assets/.env
 
       # ── 6. Install dependencies ───────────────────────────────────────────────
       - name: Flutter pub get
-        working-directory: cropeyeOut
         run: flutter pub get
 
       # ── 7. Build release AAB ─────────────────────────────────────────────────
       - name: Build App Bundle (AAB)
-        working-directory: cropeyeOut
         env:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
-          KEYSTORE_PATH: ${{ github.workspace }}/cropeyeOut/android/keystore.jks
+          KEYSTORE_PATH: ${{ github.workspace }}/android/keystore.jks
         run: flutter build appbundle --release --build-number=${{ github.run_number }}
 
       # ── 8. Upload AAB as artifact (useful for manual review) ─────────────────
