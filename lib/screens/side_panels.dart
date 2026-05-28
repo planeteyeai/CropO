@@ -2874,7 +2874,7 @@ class _ScanPanelState extends State<ScanPanel>
     switch (_mode) {
       case _ScanMode.plantHealth: return const Color(0xFF00C853);
       case _ScanMode.fruitCount:  return const Color(0xFFFF6F00);
-      case _ScanMode.grapeCount:  return const Color(0xFF7B1FA2);
+      case _ScanMode.grapeCount:  return const Color(0xFFFF6F00);
     }
   }
 
@@ -2882,7 +2882,7 @@ class _ScanPanelState extends State<ScanPanel>
     switch (_mode) {
       case _ScanMode.plantHealth: return 'PLANT HEALTH';
       case _ScanMode.fruitCount:  return 'FRUIT COUNTER';
-      case _ScanMode.grapeCount:  return 'GRAPE COUNTER';
+      case _ScanMode.grapeCount:  return 'FRUIT COUNTER';
     }
   }
 
@@ -2890,7 +2890,7 @@ class _ScanPanelState extends State<ScanPanel>
     switch (_mode) {
       case _ScanMode.plantHealth: return '🌿';
       case _ScanMode.fruitCount:  return '🍎';
-      case _ScanMode.grapeCount:  return '🍇';
+      case _ScanMode.grapeCount:  return '🍎';
     }
   }
 
@@ -4349,7 +4349,6 @@ class _ScanPanelState extends State<ScanPanel>
 
   String _fruitEmoji(String cls) {
     final lower = cls.toLowerCase();
-    if (lower.contains('grape')) return '🍇';
     if (lower.contains('apple')) return '🍎';
     if (lower.contains('orange')) return '🍊';
     if (lower.contains('pomegranate')) return '🫐';
@@ -4366,21 +4365,21 @@ class _ScanPanelState extends State<ScanPanel>
     switch (m) {
       case _ScanMode.plantHealth: return const Color(0xFF00C853);
       case _ScanMode.fruitCount:  return const Color(0xFFFF6F00);
-      case _ScanMode.grapeCount:  return const Color(0xFF7B1FA2);
+      case _ScanMode.grapeCount:  return const Color(0xFFFF6F00);
     }
   }
   String _modeEmojiFor(_ScanMode m) {
     switch (m) {
       case _ScanMode.plantHealth: return '🌿';
       case _ScanMode.fruitCount:  return '🍎';
-      case _ScanMode.grapeCount:  return '🍇';
+      case _ScanMode.grapeCount:  return '🍎';
     }
   }
   String _modeLabelFor(_ScanMode m) {
     switch (m) {
       case _ScanMode.plantHealth: return 'PLANT';
       case _ScanMode.fruitCount:  return 'FRUITS';
-      case _ScanMode.grapeCount:  return 'GRAPES';
+      case _ScanMode.grapeCount:  return 'FRUITS';
     }
   }
 }
@@ -5119,7 +5118,7 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
         ),
       ),
       const SizedBox(height: 28),
-      const Text('Count Grape Clusters',
+      const Text('',
           style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900,
               fontSize: 24, letterSpacing: -0.3)),
       const SizedBox(height: 10),
@@ -5139,7 +5138,7 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
         child: Row(mainAxisSize: MainAxisSize.min, children: const [
           Icon(Icons.cloud_done, color: Colors.green, size: 14),
           SizedBox(width: 6),
-          Text('API connected · YOLOv8 ready',
+          Text('',
               style: TextStyle(color: Colors.green, fontSize: 11, fontWeight: FontWeight.w700)),
         ]),
       ),
@@ -5158,7 +5157,7 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
                 blurRadius: 12, offset: const Offset(0, 4))],
           ),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
-            const Text('🍇', style: TextStyle(fontSize: 22)),
+            const Text('🍎', style: TextStyle(fontSize: 22)),
             const SizedBox(width: 10),
             Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('$_count', style: const TextStyle(

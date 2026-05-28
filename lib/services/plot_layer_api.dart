@@ -190,8 +190,54 @@ class SoilMoistureApi {
   static String get baseUrl => AppEnv.plotLayerBaseUrl;
 
   /// Fetches soil moisture stack for [plotName].
-  /// Endpoint: GET {baseUrl}/soil-moisture/{plotName}
+  /// Endpoint (preferred): GET {baseUrl}/irrigation-and-soil-moisture?plot_name={plotName}
+  /// Fallback:             GET {baseUrl}/soil-moisture/{plotName}
   static Future<SoilMoistureResult> fetch(String plotName) async {
+    final preferred = Uri.parse('$baseUrl/irrigation-and-soil-moisture')
+        .replace(queryParameters: {'plot_name': plotName});
+
+    http.Response r;
+    try {
+      r = await http
+          .get(preferred, headers: const {'Accept': 'application/json'})
+          .timeout(const Duration(seconds: 30));
+    } catch (e) {
+      return _fetchLegacy(plotName);
+    }
+
+    if (r.statusCode == 404 || r.statusCode == 405) {
+      return _fetchLegacy(plotName);
+    }
+
+    if (r.statusCode != 200) {
+      throw SoilMoistureApiException(
+          'HTTP ${r.statusCode}: ${r.body.length > 200 ? r.body.substring(0, 200) : r.body}');
+    }
+    final decoded = jsonDecode(r.body);
+    if (decoded is! Map<String, dynamic>) {
+      throw const SoilMoistureApiException('Invalid JSON — expected object');
+    }
+
+    final preferredResult = SoilMoistureResult.fromJson(decoded);
+    if (preferredResult.latitude == 0.0 && preferredResult.longitude == 0.0) {
+      try {
+        final legacy = await _fetchLegacy(plotName);
+        return SoilMoistureResult(
+          plotName: preferredResult.plotName.isNotEmpty
+              ? preferredResult.plotName
+              : legacy.plotName,
+          latitude: legacy.latitude,
+          longitude: legacy.longitude,
+          stack: preferredResult.stack.isNotEmpty
+              ? preferredResult.stack
+              : legacy.stack,
+        );
+      } catch (_) {}
+    }
+    return preferredResult;
+  }
+
+  static Future<SoilMoistureResult> _fetchLegacy(String plotName) async {
     final uri = Uri.parse('$baseUrl/soil-moisture/$plotName');
     late http.Response r;
     try {
@@ -235,10 +281,16 @@ class SoilMoistureDay {
   });
 
   factory SoilMoistureDay.fromJson(Map<String, dynamic> j) => SoilMoistureDay(
-    day:           (j['day'] as String?) ?? '',
-    soilMoisture:  (j['soil_moisture'] as num?)?.toDouble() ?? 0.0,
-    rainfallMm:    (j['rainfall_mm_yesterday'] as num?)?.toDouble() ?? 0.0,
-    etMeanMm:      (j['et_mean_mm_yesterday'] as num?)?.toDouble() ?? 0.0,
+    day: (j['day'] as String?) ?? (j['date'] as String?) ?? '',
+    soilMoisture: (j['soil_moisture_uncapped'] as num?)?.toDouble()
+        ?? (j['soil_moisture'] as num?)?.toDouble()
+        ?? (j['soil_moisture_capped'] as num?)?.toDouble()
+        ?? 0.0,
+    rainfallMm: (j['rainfall_mm_yesterday'] as num?)?.toDouble() ?? 0.0,
+    etMeanMm: (j['et_mean_mm_yesterday'] as num?)?.toDouble()
+        ?? (j['eto'] as num?)?.toDouble()
+        ?? (j['et_adj'] as num?)?.toDouble()
+        ?? 0.0,
   );
 
   /// Short label for X-axis: "30/3"
@@ -264,13 +316,22 @@ class SoilMoistureResult {
   });
 
   factory SoilMoistureResult.fromJson(Map<String, dynamic> j) {
-    final rawStack = j['soil_moisture_stack'];
-    final stack = (rawStack is List)
-        ? rawStack
-            .whereType<Map<String, dynamic>>()
-            .map(SoilMoistureDay.fromJson)
-            .toList()
-        : <SoilMoistureDay>[];
+    List<SoilMoistureDay> stack = const <SoilMoistureDay>[];
+    final ts = j['time_series'];
+    if (ts is List) {
+      stack = ts
+          .whereType<Map<String, dynamic>>()
+          .map(SoilMoistureDay.fromJson)
+          .toList();
+    } else {
+      final rawStack = j['soil_moisture_stack'];
+      stack = (rawStack is List)
+          ? rawStack
+              .whereType<Map<String, dynamic>>()
+              .map(SoilMoistureDay.fromJson)
+              .toList()
+          : <SoilMoistureDay>[];
+    }
     return SoilMoistureResult(
       plotName:  (j['plot_name'] as String?) ?? '',
       latitude:  (j['latitude']  as num?)?.toDouble() ?? 0.0,
@@ -368,7 +429,7 @@ class PlotLayerApiException implements Exception {
 // ═══════════════════════════════════════════════════════════════════════════
 //  PIXEL STATUS API  — GET /pixel-status
 //  Returns pixel-wise analysis for a specific lat/lng point.
-//  API docs: https://cropeyeappapis.up.railway.app/docs
+//  API docs: https://cropoappapis.up.railway.app/docs
 //  Parameters: lat (required), lon (required), end_date (optional), as_of (optional)
 // ═══════════════════════════════════════════════════════════════════════════
 

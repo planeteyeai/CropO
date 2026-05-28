@@ -31,7 +31,7 @@ class AppEnv {
   static const _defaultApi =
       'https://cropeye-mobilebackend.onrender.com';
   static const _defaultPlotLayer =
-      'https://cropeyeappapis.up.railway.app';
+      'https://cropoappapis.up.railway.app';
   static const _defaultScanner =
       'https://planeteyefarm12-fruit-grape-counter.hf.space';
 

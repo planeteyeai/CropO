@@ -972,6 +972,7 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
     final avg = moistureData.isEmpty
         ? 0.0
         : moistureData.reduce((a, b) => a + b) / moistureData.length;
+    final latest = moistureData.isEmpty ? 0.0 : moistureData.last;
 
     String statusLabel;
     Color statusColor;
@@ -1045,6 +1046,22 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
                           style: TextStyle(fontSize: 8,
                               fontWeight: FontWeight.w900,
                               color: Color(0xFF2E7D32), letterSpacing: 0.8)),
+                    ),
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 6, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: statusColor.withOpacity(0.10),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: statusColor.withOpacity(0.30)),
+                      ),
+                      child: Text('Now ${latest.toStringAsFixed(2)}%',
+                          style: TextStyle(
+                              fontSize: 8,
+                              fontWeight: FontWeight.w900,
+                              color: statusColor,
+                              letterSpacing: 0.2)),
                     ),
                   ],
                 ]),

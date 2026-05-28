@@ -146,7 +146,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
 
         // ── Static background image ────────────────────────────────────
         Positioned.fill(
-          child: Image.asset('assets/images/login_bg.jpg',
+          child: Image.asset('assets/images/homapges ai .png',
               fit: BoxFit.cover)),
 
         // ── Role GIF overlay (fades in on role tap) ────────────────────

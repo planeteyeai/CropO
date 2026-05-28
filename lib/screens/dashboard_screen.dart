@@ -846,8 +846,12 @@ class _DashboardScreenState extends State<DashboardScreen>
     final results = await Future.wait([
       // 0 — Soil Moisture
       SoilMoistureApi.fetch(plot).then<String>((r) {
+        if (r.stack.isNotEmpty) {
+          final latest = r.stack.last.soilMoisture;
+          return '${latest.toStringAsFixed(2)}%';
+        }
         final avg = r.avgMoisture;
-        return '${avg.toStringAsFixed(1)}%';
+        return '${avg.toStringAsFixed(2)}%';
       }).catchError((e) { dev.log('BG soil: $e'); return '--'; }),
 
       // 1 — Water Uptake: show adequate% / low%
@@ -2223,9 +2227,9 @@ class _DashboardScreenState extends State<DashboardScreen>
                             size: 18, color: Color(0xFF4FC3F7)),
                         const SizedBox(width: 6),
                         Text(
-                          _weather?.rainMmLastHour != null && _weather!.rainMmLastHour! > 0
-                              ? '${(_weather!.rainMmLastHour! * 10).round()}mm rain'
-                              : '–– L',
+                          (_bgFetching && !_bgReady)
+                              ? '...%'
+                              : (_bgValues['💧'] ?? '––%'),
                           style: const TextStyle(
                               fontWeight: FontWeight.w900,
                               fontSize: 14,

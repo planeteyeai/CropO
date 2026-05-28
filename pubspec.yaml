@@ -39,9 +39,9 @@ dev_dependencies:
 flutter_launcher_icons:
   android: true
   ios: true
-  image_path: "assets/icon.png"
+  image_path: "assets/CropO l.jpg"
   adaptive_icon_background: "#ffffff"
-  adaptive_icon_foreground: "assets/icon.png"
+  adaptive_icon_foreground: "assets/CropO l.jpg"
 
 flutter:
   uses-material-design: true
@@ -50,8 +50,8 @@ flutter:
     - assets/animations/warehouse.gif
     - assets/animations/wholesaler.gif
     - assets/animations/logistics.gif
-    - assets/icon.png
-    - assets/images/login_bg.jpg
+    - assets/CropO l.jpg
+    - assets/images/homapges ai .png
     - assets/images/maize_field.png
     - assets/images/plant_root.png
     - assets/images/plant_root_new.png
