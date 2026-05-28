@@ -39,7 +39,13 @@ jobs:
           mkdir -p $GITHUB_WORKSPACE/cropeyeOut/android
           echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 --decode > $GITHUB_WORKSPACE/cropeyeOut/android/keystore.jks
 
-      # ── 5. Install dependencies ───────────────────────────────────────────────
+      # ── 5. Inject secrets into .env ──────────────────────────────────────────
+      - name: Inject API keys into .env
+        working-directory: cropeyeOut
+        run: |
+          echo "GEMINI_API_KEY=${{ secrets.GEMINI_API_KEY }}" >> assets/.env
+
+      # ── 6. Install dependencies ───────────────────────────────────────────────
       - name: Flutter pub get
         working-directory: cropeyeOut
         run: flutter pub get
