@@ -136,17 +136,15 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     } catch (_) {}
     if (mounted) setState(() => _googleLoading = false);
   }
-
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.of(context).size;
     return Scaffold(
       backgroundColor: Colors.black,
       body: Stack(children: [
-
         // ── Static background image ────────────────────────────────────
         Positioned.fill(
-          child: Image.asset('assets/images/homapges ai .png',
+          child: Image.asset('assets/images/CropO GIF.gif',
               fit: BoxFit.cover)),
 
         // ── Role GIF overlay (fades in on role tap) ────────────────────

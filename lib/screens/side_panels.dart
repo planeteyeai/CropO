@@ -321,13 +321,11 @@ class SoilPanel extends StatefulWidget {
   @override
   State<SoilPanel> createState() => _SoilPanelState();
 }
-
 class _SoilPanelState extends State<SoilPanel> {
   // ── Live data from Soil Parameter API ──────────────────────────
   SoilNpkResult?      _npkData;
   SoilAnalysisResult? _analysisData;
   SoilMoistureResult? _moistureData;
-
   bool _loading     = true;
   bool _hasLiveData = false;
   String? _error;
@@ -1116,22 +1114,31 @@ class _VegetationIndexScreenState extends State<VegetationIndexScreen>
         // Water API has pixel_summary; Growth API may not have mean
         final ps = resp.pixelSummary;
         if (ps != null) {
-          // Water API: compute score from pixel percentages
           if (!_isNDVI) {
-            final lessPct = (ps['less_pixel_percentage'] as num?)?.toDouble() ?? 0;
-            final adqPct  = (ps['adequat_pixel_percentage'] as num?)?.toDouble() ?? 0;
-            final excPct  = (ps['excellent_pixel_percentage'] as num?)?.toDouble() ?? 0;
-            final exsPct  = (ps['excess_pixel_percentage'] as num?)?.toDouble() ?? 0;
-            final total   = lessPct + adqPct + excPct + exsPct;
-            if (total > 0) {
-              _indexValue = ((lessPct * 0.25 + adqPct * 0.75 +
-                  excPct * 1.0 + exsPct * 0.5) / total).clamp(0.0, 1.0);
+            final ok = resp.waterOkPct;
+            if (ok != null) {
+              _indexValue = (ok / 100.0).clamp(0.0, 1.0);
+            } else {
+              final lessPct = (ps['less_pixel_percentage'] as num?)?.toDouble() ?? 0;
+              final adqPct  = (ps['adequat_pixel_percentage'] as num?)?.toDouble() ?? 0;
+              final excPct  = (ps['excellent_pixel_percentage'] as num?)?.toDouble() ?? 0;
+              final vhPct   = (ps['very_healthy_pixel_percentage'] as num?)?.toDouble() ?? 0;
+              final total   = lessPct + adqPct + excPct + vhPct;
+              if (total > 0) {
+                _indexValue = ((adqPct * 0.75 + excPct * 1.0 + vhPct * 1.0) / total)
+                    .clamp(0.0, 1.0);
+              }
             }
           } else {
-            // Growth API: try mean/average
-            final raw = (ps['mean'] as num?)?.toDouble()
-                ?? (ps['average'] as num?)?.toDouble();
-            if (raw != null) _indexValue = raw.clamp(-1.0, 1.0);
+            // Growth API: healthy % or mean/average
+            final healthy = (ps['healthy_pixel_percentage'] as num?)?.toDouble();
+            if (healthy != null) {
+              _indexValue = (healthy / 100.0).clamp(0.0, 1.0);
+            } else {
+              final raw = (ps['mean'] as num?)?.toDouble()
+                  ?? (ps['average'] as num?)?.toDouble();
+              if (raw != null) _indexValue = raw.clamp(-1.0, 1.0);
+            }
           }
         }
 
@@ -5118,7 +5125,7 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
         ),
       ),
       const SizedBox(height: 28),
-      const Text('',
+      const Text('Count Fruits',
           style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900,
               fontSize: 24, letterSpacing: -0.3)),
       const SizedBox(height: 10),
@@ -5138,7 +5145,7 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
         child: Row(mainAxisSize: MainAxisSize.min, children: const [
           Icon(Icons.cloud_done, color: Colors.green, size: 14),
           SizedBox(width: 6),
-          Text('',
+          Text('API connected · YOLOv8 ready',
               style: TextStyle(color: Colors.green, fontSize: 11, fontWeight: FontWeight.w700)),
         ]),
       ),

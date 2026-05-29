@@ -333,7 +333,6 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
       waterAction = 'No irrigation needed today. Recheck in 2–3 days. '
           'Maintain drainage channels to prevent waterlogging.';
     }
-
     // Pest
     String pestStatus, pestDetail, pestAction;
     Color pestStatusColor;
@@ -353,7 +352,6 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
       pestDetail = 'Pest detection shows low activity — risk score ${(pestVal * 100).round()}%. Current conditions are unfavourable for major infestations.';
       pestAction = 'Continue routine monitoring. Maintain beneficial insect habitats at field margins.';
     }
-
     // Weather / Micro-Climate
     String climateStatus, climateDetail, climateAction;
     Color climateStatusColor;
@@ -409,6 +407,8 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
         'title': 'Pest Status',
         'detail': pestDetail,
         'action': pestAction,
+        'riskPct': (pestVal * 100).round(),
+        'heatC': tempC.round(),
         'rawValue': pestVal,
         'loading': _pestLoading,
         'apiType': 'pest',
@@ -994,7 +994,7 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
     final rawMin = dataMin - pad;
     final rawMax = dataMax + pad;
     final minY = ((rawMin / 5).floor() * 5.0).clamp(0.0, 90.0);
-    final maxY = ((rawMax / 5).ceil() * 5.0).clamp(10.0, double.infinity);
+    final maxY = ((rawMax / 5).ceil() * 5.0).clamp(10.0, 100.0);
     // Interval: aim for 4-6 labels — pick 5 for tight ranges, 10 for wider
     final yInterval = (maxY - minY) <= 20 ? 5.0 : 10.0;
 
@@ -1054,14 +1054,13 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
                       decoration: BoxDecoration(
                         color: statusColor.withOpacity(0.10),
                         borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: statusColor.withOpacity(0.30)),
+                        border: Border.all(
+                            color: statusColor.withOpacity(0.30)),
                       ),
                       child: Text('Now ${latest.toStringAsFixed(2)}%',
-                          style: TextStyle(
-                              fontSize: 8,
+                          style: TextStyle(fontSize: 8,
                               fontWeight: FontWeight.w900,
-                              color: statusColor,
-                              letterSpacing: 0.2)),
+                              color: statusColor, letterSpacing: 0.2)),
                     ),
                   ],
                 ]),
@@ -1715,6 +1714,76 @@ class _FieldDetailScreen extends StatefulWidget {
 
 class _FieldDetailScreenState extends State<_FieldDetailScreen>
     with SingleTickerProviderStateMixin {
+  Widget _pestDetailRichText(Map<String, dynamic> ins, Color accent) {
+    final detail = (ins['detail'] as String?) ?? '';
+    final riskPct = ins['riskPct'] as int?;
+    final heatC = ins['heatC'] as int?;
+
+    final base = const TextStyle(
+      fontSize: 13,
+      fontWeight: FontWeight.w500,
+      color: AppColors.textDark,
+      height: 1.6,
+    );
+    final hi = base.copyWith(
+      fontWeight: FontWeight.w900,
+      color: accent,
+    );
+    final pestHi = base.copyWith(
+      fontWeight: FontWeight.w900,
+      color: const Color(0xFFD32F2F),
+    );
+
+    // Build spans by replacing key fragments with highlighted spans.
+    // We keep this robust: if a fragment isn't present, we fall back to plain text.
+    final spans = <TextSpan>[];
+
+    String remaining = detail;
+
+    TextSpan _takeUntil(String needle, TextStyle styleForNeedle) {
+      final idx = remaining.indexOf(needle);
+      if (idx < 0) return TextSpan(text: '', style: base);
+      final before = remaining.substring(0, idx);
+      remaining = remaining.substring(idx + needle.length);
+      return TextSpan(children: [
+        if (before.isNotEmpty) TextSpan(text: before, style: base),
+        TextSpan(text: needle, style: styleForNeedle),
+      ]);
+    }
+
+    // Highlight risk % if present
+    if (riskPct != null) {
+      final needle = '$riskPct%';
+      final t = _takeUntil(needle, hi);
+      final kids = t.children?.whereType<TextSpan>().toList() ?? const <TextSpan>[];
+      if (kids.isNotEmpty) spans.addAll(kids);
+    }
+
+    // Highlight heat index temperature if present
+    if (heatC != null) {
+      final needle = '${heatC}°C';
+      final t = _takeUntil(needle, hi);
+      final kids = t.children?.whereType<TextSpan>().toList() ?? const <TextSpan>[];
+      if (kids.isNotEmpty) spans.addAll(kids);
+    }
+
+    // Highlight pests keywords if present
+    for (final pest in ['Aphids', 'Whitefly']) {
+      final t = _takeUntil(pest, pestHi);
+      final kids = t.children?.whereType<TextSpan>().toList() ?? const <TextSpan>[];
+      if (kids.isNotEmpty) spans.addAll(kids);
+    }
+
+    // Whatever is left
+    if (remaining.isNotEmpty) spans.add(TextSpan(text: remaining, style: base));
+
+    // If we failed to create spans (string shape differs), fall back to plain text.
+    if (spans.isEmpty) {
+      return Text(detail, style: base);
+    }
+    return RichText(text: TextSpan(children: spans));
+  }
+
   late AnimationController _animCtrl;
   late Animation<double> _fadeAnim;
 
@@ -1959,9 +2028,15 @@ class _FieldDetailScreenState extends State<_FieldDetailScreen>
               // Field Analysis card
               _sectionCard(
                 header: _cardHeader(Icons.info_outline, 'FIELD ANALYSIS', gradColors),
-                child: Text(ins['detail'] as String,
-                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500,
-                        color: AppColors.textDark, height: 1.6)),
+                child: apiType == 'pest'
+                    ? _pestDetailRichText(ins, color)
+                    : Text(ins['detail'] as String,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                          color: AppColors.textDark,
+                          height: 1.6,
+                        )),
               ),
               const SizedBox(height: 14),
 

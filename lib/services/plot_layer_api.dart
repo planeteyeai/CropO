@@ -1,11 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as dev;
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
-
 import 'package:http/http.dart' as http;
-
 import '../config/app_env.dart';
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -193,6 +192,8 @@ class SoilMoistureApi {
   /// Endpoint (preferred): GET {baseUrl}/irrigation-and-soil-moisture?plot_name={plotName}
   /// Fallback:             GET {baseUrl}/soil-moisture/{plotName}
   static Future<SoilMoistureResult> fetch(String plotName) async {
+    // Prefer new Railway endpoint used by curl:
+    //   /irrigation-and-soil-moisture?plot_name=11
     final preferred = Uri.parse('$baseUrl/irrigation-and-soil-moisture')
         .replace(queryParameters: {'plot_name': plotName});
 
@@ -202,23 +203,30 @@ class SoilMoistureApi {
           .get(preferred, headers: const {'Accept': 'application/json'})
           .timeout(const Duration(seconds: 30));
     } catch (e) {
+      // If preferred endpoint fails at network level, try legacy endpoint once.
       return _fetchLegacy(plotName);
     }
 
+    // If server doesn't expose preferred endpoint, fall back.
     if (r.statusCode == 404 || r.statusCode == 405) {
       return _fetchLegacy(plotName);
     }
 
     if (r.statusCode != 200) {
       throw SoilMoistureApiException(
-          'HTTP ${r.statusCode}: ${r.body.length > 200 ? r.body.substring(0, 200) : r.body}');
+        'HTTP ${r.statusCode}: ${r.body.length > 200 ? r.body.substring(0, 200) : r.body}',
+      );
     }
+
     final decoded = jsonDecode(r.body);
     if (decoded is! Map<String, dynamic>) {
       throw const SoilMoistureApiException('Invalid JSON — expected object');
     }
-
     final preferredResult = SoilMoistureResult.fromJson(decoded);
+
+    // The preferred endpoint doesn't include lat/lng. Some parts of the app
+    // (alerts/map popups) expect coordinates, so we opportunistically enrich
+    // them from the legacy endpoint when missing.
     if (preferredResult.latitude == 0.0 && preferredResult.longitude == 0.0) {
       try {
         final legacy = await _fetchLegacy(plotName);
@@ -232,8 +240,11 @@ class SoilMoistureApi {
               ? preferredResult.stack
               : legacy.stack,
         );
-      } catch (_) {}
+      } catch (_) {
+        // If legacy fails, still return preferredResult (has uncapped moisture).
+      }
     }
+
     return preferredResult;
   }
 
@@ -249,7 +260,8 @@ class SoilMoistureApi {
     }
     if (r.statusCode != 200) {
       throw SoilMoistureApiException(
-          'HTTP ${r.statusCode}: ${r.body.length > 200 ? r.body.substring(0, 200) : r.body}');
+        'HTTP ${r.statusCode}: ${r.body.length > 200 ? r.body.substring(0, 200) : r.body}',
+      );
     }
     final decoded = jsonDecode(r.body);
     if (decoded is! Map<String, dynamic>) {
@@ -280,8 +292,11 @@ class SoilMoistureDay {
     required this.etMeanMm,
   });
 
+  /// Supports both legacy `/soil-moisture/{plot}` payloads and the newer
+  /// `/irrigation-and-soil-moisture?plot_name=...` time_series entries.
   factory SoilMoistureDay.fromJson(Map<String, dynamic> j) => SoilMoistureDay(
     day: (j['day'] as String?) ?? (j['date'] as String?) ?? '',
+    // Prefer "uncapped" if present (this is what the user asked to display).
     soilMoisture: (j['soil_moisture_uncapped'] as num?)?.toDouble()
         ?? (j['soil_moisture'] as num?)?.toDouble()
         ?? (j['soil_moisture_capped'] as num?)?.toDouble()
@@ -317,6 +332,9 @@ class SoilMoistureResult {
 
   factory SoilMoistureResult.fromJson(Map<String, dynamic> j) {
     List<SoilMoistureDay> stack = const <SoilMoistureDay>[];
+
+    // New endpoint shape:
+    //   { plot_name, start_date, end_date, final_soil_moisture_uncapped, time_series: [...] }
     final ts = j['time_series'];
     if (ts is List) {
       stack = ts
@@ -324,6 +342,8 @@ class SoilMoistureResult {
           .map(SoilMoistureDay.fromJson)
           .toList();
     } else {
+      // Legacy endpoint shape:
+      //   { plot_name, latitude, longitude, soil_moisture_stack: [...] }
       final rawStack = j['soil_moisture_stack'];
       stack = (rawStack is List)
           ? rawStack
@@ -332,6 +352,7 @@ class SoilMoistureResult {
               .toList()
           : <SoilMoistureDay>[];
     }
+
     return SoilMoistureResult(
       plotName:  (j['plot_name'] as String?) ?? '',
       latitude:  (j['latitude']  as num?)?.toDouble() ?? 0.0,
@@ -349,19 +370,63 @@ class SoilMoistureResult {
 class PlotLayerApi {
   static String get baseUrl => AppEnv.plotLayerBaseUrl;
 
+  /// Cached responses — avoids duplicate API calls (bg prefetch + GROWTH tap).
+  static final Map<String, PlotLayerResponse> _cache = {};
+  static final Map<String, Future<PlotLayerResponse>> _inflight = {};
+
   static Future<PlotLayerResponse> fetchGrowth(String plotName) =>
-      _fetch('/analyze_Growth', {'plot_name': plotName});
+      _cachedFetch('growth', plotName, () =>
+          _fetch('/analyze_Growth', {'plot_name': plotName},
+              timeout: const Duration(seconds: 60)));
 
   static Future<PlotLayerResponse> fetchWater(String plotName) =>
-      _fetch('/wateruptake', {'plot_name': plotName});
+      _cachedFetch('water', plotName, () =>
+          _fetch('/wateruptake', {'plot_name': plotName},
+              timeout: const Duration(seconds: 60)));
 
   static Future<PlotLayerResponse> fetchSoil(
           String plotName, String endDate) =>
-      _fetch('/SoilMoisture', {'plot_name': plotName, 'end_date': endDate});
+      _cachedFetch('soil:$endDate', plotName, () =>
+          _fetch('/SoilMoisture', {'plot_name': plotName, 'end_date': endDate},
+              timeout: const Duration(seconds: 90),
+              retries: 1));
 
   static Future<PlotLayerResponse> fetchPest(
           String plotName, String endDate) =>
-      _fetch('/pest-detection', {'plot_name': plotName, 'end_date': endDate});
+      _cachedFetch('pest:$endDate', plotName, () =>
+          _fetch('/pest-detection', {'plot_name': plotName, 'end_date': endDate},
+              timeout: const Duration(seconds: 150),
+              retries: 1));
+
+  static Future<PlotLayerResponse> _cachedFetch(
+    String kind,
+    String plotName,
+    Future<PlotLayerResponse> Function() load,
+  ) {
+    final key = '$kind:${plotName.trim()}';
+    final hit = _cache[key];
+    if (hit != null) return Future.value(hit);
+    return _inflight.putIfAbsent(key, () async {
+      try {
+        final res = await load();
+        _cache[key] = res;
+        return res;
+      } finally {
+        _inflight.remove(key);
+      }
+    });
+  }
+
+  static void clearCache([String? plotName]) {
+    if (plotName == null) {
+      _cache.clear();
+      _inflight.clear();
+      return;
+    }
+    final p = plotName.trim();
+    _cache.removeWhere((k, _) => k.endsWith(':$p'));
+    _inflight.removeWhere((k, _) => k.endsWith(':$p'));
+  }
 
   static const _acceptJson = {'Accept': 'application/json'};
   static const _jsonHeaders = {
@@ -371,26 +436,65 @@ class PlotLayerApi {
 
   /// FastAPI declares plot_name as a Query param → must be in the URL.
   /// The server rejects GET (405) but accepts POST with query params in URL.
+  /// Pest/Soil endpoints can take 60–120s while Earth Engine processes tiles.
   static Future<PlotLayerResponse> _fetch(
     String path,
-    Map<String, String> fields,
-  ) async {
-    // Keep params in URL as query string — FastAPI reads them from "query"
+    Map<String, String> fields, {
+    Duration timeout = const Duration(seconds: 60),
+    int retries = 0,
+  }) async {
     final uri = Uri.parse('$baseUrl$path').replace(queryParameters: fields);
+    dev.log('PlotLayerApi POST $uri (timeout ${timeout.inSeconds}s)');
 
-    final r = await http
-        .post(uri, headers: _acceptJson)
-        .timeout(const Duration(seconds: 45));
+    Object? lastError;
+    for (var attempt = 0; attempt <= retries; attempt++) {
+      if (attempt > 0) {
+        dev.log('PlotLayerApi retry $attempt for $path');
+        await Future.delayed(Duration(seconds: attempt * 3));
+      }
+      try {
+        final r = await http
+            .post(uri, headers: _acceptJson, body: '')
+            .timeout(timeout);
 
-    if (r.statusCode != 200) {
-      throw PlotLayerApiException(
-          'HTTP ${r.statusCode}: ${r.body.length > 200 ? r.body.substring(0, 200) : r.body}');
+        if (r.statusCode != 200) {
+          throw PlotLayerApiException(
+              'HTTP ${r.statusCode}: ${r.body.length > 200 ? r.body.substring(0, 200) : r.body}');
+        }
+        final decoded = jsonDecode(r.body);
+        if (decoded is! Map<String, dynamic>) {
+          throw const PlotLayerApiException('Invalid JSON (expected object)');
+        }
+        final res = PlotLayerResponse.fromJson(decoded);
+        if (res.tileUrl == null || res.tileUrl!.isEmpty) {
+          throw const PlotLayerApiException('No tile_url in API response');
+        }
+        return res;
+      } on TimeoutException {
+        lastError = PlotLayerApiException(
+          'Analysis timed out after ${timeout.inSeconds}s. '
+          'Satellite processing can take 1–2 minutes — please try again.',
+        );
+      } catch (e) {
+        if (e is PlotLayerApiException) {
+          lastError = e;
+        } else {
+          final msg = e.toString();
+          if (msg.contains('ClientFailed') ||
+              msg.contains('Failed to fetch') ||
+              msg.contains('SocketException') ||
+              msg.contains('XMLHttpRequest')) {
+            lastError = PlotLayerApiException(
+              'Network error while fetching layer data. '
+              'Check your internet connection and try again.',
+            );
+          } else {
+            lastError = PlotLayerApiException('Request failed: $e');
+          }
+        }
+      }
     }
-    final decoded = jsonDecode(r.body);
-    if (decoded is! Map<String, dynamic>) {
-      throw const PlotLayerApiException('Invalid JSON (expected object)');
-    }
-    return PlotLayerResponse.fromJson(decoded);
+    throw lastError ?? const PlotLayerApiException('Request failed');
   }
 
   /// Call this to dump the raw pest API response for debugging hotspot location
@@ -427,6 +531,89 @@ class PlotLayerApiException implements Exception {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
+//  WATER REMAIN API — GET /water-remain?plot_name=...
+//  Returns available water volume for the plot.
+// ═══════════════════════════════════════════════════════════════════════════
+
+class WaterRemainApi {
+  static String get baseUrl => AppEnv.plotLayerBaseUrl;
+
+  static final Map<String, double> _cache = {};
+
+  static void clearCache([String? plotName]) {
+    if (plotName == null) {
+      _cache.clear();
+      return;
+    }
+    _cache.remove(plotName.trim());
+  }
+
+  static Future<double> fetchLiters({required String plotName}) async {
+    final p = plotName.trim();
+    final cached = _cache[p];
+    if (cached != null) return cached;
+
+    final uri = Uri.parse('$baseUrl/water-remain')
+        .replace(queryParameters: {'plot_name': p});
+    try {
+      final r = await http
+          .get(uri, headers: const {'Accept': 'application/json'})
+          .timeout(const Duration(seconds: 60));
+      if (r.statusCode != 200) {
+        throw WaterRemainApiException('HTTP ${r.statusCode}: ${r.body}');
+      }
+      final decoded = jsonDecode(r.body);
+      if (decoded is! Map<String, dynamic>) {
+        throw const WaterRemainApiException('Invalid JSON');
+      }
+      final d = (decoded['data'] ?? decoded['result'] ?? decoded);
+      if (d is! Map<String, dynamic>) {
+        throw const WaterRemainApiException('Invalid JSON');
+      }
+      // API response shape is a time series; `water_remain_liters` lives in the
+      // latest entry of `time_series`.
+      double? liters;
+
+      final ts = d['time_series'];
+      if (ts is List && ts.isNotEmpty) {
+        Map<String, dynamic>? last;
+        for (int i = ts.length - 1; i >= 0; i--) {
+          final item = ts[i];
+          if (item is Map<String, dynamic>) {
+            last = item;
+            break;
+          }
+        }
+        final v = last?['water_remain_liters'];
+        liters = (v is num) ? v.toDouble() : double.tryParse('$v');
+      }
+
+      liters ??= (() {
+        // Fallback to any top-level summary if present.
+        final v = d['total_water_remain_liters'];
+        return (v is num) ? v.toDouble() : double.tryParse('$v');
+      })();
+
+      if (liters == null) {
+        throw const WaterRemainApiException('Missing water_remain_liters');
+      }
+      _cache[p] = liters;
+      return liters;
+    } catch (e) {
+      if (e is WaterRemainApiException) rethrow;
+      throw WaterRemainApiException('Network error: $e');
+    }
+  }
+}
+
+class WaterRemainApiException implements Exception {
+  final String message;
+  const WaterRemainApiException(this.message);
+  @override
+  String toString() => message;
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
 //  PIXEL STATUS API  — GET /pixel-status
 //  Returns pixel-wise analysis for a specific lat/lng point.
 //  API docs: https://cropoappapis.up.railway.app/docs
@@ -442,6 +629,7 @@ class PixelStatusApi {
     required double lat,
     required double lon,
     String? endDate,
+    String? plotName,
   }) async {
     final params = <String, String>{
       'lat': lat.toStringAsFixed(7),
@@ -453,15 +641,61 @@ class PixelStatusApi {
     try {
       final r = await http
           .get(uri, headers: const {'Accept': 'application/json'})
-          .timeout(const Duration(seconds: 30));
+          .timeout(const Duration(seconds: 60));
+
+      // If API returns validation error (422) on web, fall back to plot_name mode
       if (r.statusCode != 200) {
-        throw PixelStatusApiException('HTTP ${r.statusCode}');
+        if (r.statusCode == 422 && plotName != null && plotName.trim().isNotEmpty) {
+          return fetchFromPlot(
+            plotName: plotName.trim(),
+            lat: lat,
+            lon: lon,
+            endDate: endDate,
+          );
+        }
+        throw PixelStatusApiException('HTTP ${r.statusCode}: ${r.body}');
+      }
+
+      final decoded = jsonDecode(r.body);
+      if (decoded is! Map<String, dynamic>) {
+        throw const PixelStatusApiException('Invalid JSON');
+      }
+
+      // Some server modes return a per-plot pixel grid instead of a single point
+      if (decoded['pixels'] is List) {
+        return PixelStatusResult.fromNearestPixelGrid(decoded, lat: lat, lon: lon);
+      }
+
+      return PixelStatusResult.fromJson(decoded);
+    } catch (e) {
+      if (e is PixelStatusApiException) rethrow;
+      throw PixelStatusApiException('Network error: $e');
+    }
+  }
+
+  /// Fallback: GET /pixel-status?plot_name=... returns a pixel grid.
+  /// We select the nearest pixel to [lat]/[lon] and return that as PixelStatusResult.
+  static Future<PixelStatusResult> fetchFromPlot({
+    required String plotName,
+    required double lat,
+    required double lon,
+    String? endDate,
+  }) async {
+    final params = <String, String>{'plot_name': plotName};
+    if (endDate != null && endDate.isNotEmpty) params['end_date'] = endDate;
+    final uri = Uri.parse('$baseUrl/pixel-status').replace(queryParameters: params);
+    try {
+      final r = await http
+          .get(uri, headers: const {'Accept': 'application/json'})
+          .timeout(const Duration(seconds: 90));
+      if (r.statusCode != 200) {
+        throw PixelStatusApiException('HTTP ${r.statusCode}: ${r.body}');
       }
       final decoded = jsonDecode(r.body);
       if (decoded is! Map<String, dynamic>) {
         throw const PixelStatusApiException('Invalid JSON');
       }
-      return PixelStatusResult.fromJson(decoded);
+      return PixelStatusResult.fromNearestPixelGrid(decoded, lat: lat, lon: lon);
     } catch (e) {
       if (e is PixelStatusApiException) rethrow;
       throw PixelStatusApiException('Network error: $e');
@@ -482,8 +716,16 @@ class PixelStatusResult {
   final double? waterUptake;       // 0–100 %
   final double? pestRisk;          // 0–1 score
   final double? growthIndex;       // 0–1
+  final double? etoMm;             // ET0 (mm) for the day / window (server-defined)
+  final double? etoLastTwoHours;   // ET0 (mm) for last 2 hours (if provided)
+  final List<Map<String, dynamic>>? etoLastTwoHoursSeries; // hourly list (if provided)
   final String? pixelDate;         // date of the image used
   final String? status;            // e.g. "healthy" / "stressed"
+  // New pixel-status API (string classes)
+  final String? soilMoistureClass; // e.g. "Excellent" | "Less" | "Adequate"
+  final String? waterUptakeClass;  // e.g. "Less" | "Adequate"
+  final String? pestDetectionClass;// e.g. "Chewing" | "Healthy"
+  final String? growthClass;       // e.g. "Stress" | "Healthy"
   final Map<String, dynamic> raw;
 
   const PixelStatusResult({
@@ -492,8 +734,15 @@ class PixelStatusResult {
     this.waterUptake,
     this.pestRisk,
     this.growthIndex,
+    this.etoMm,
+    this.etoLastTwoHours,
+    this.etoLastTwoHoursSeries,
     this.pixelDate,
     this.status,
+    this.soilMoistureClass,
+    this.waterUptakeClass,
+    this.pestDetectionClass,
+    this.growthClass,
     required this.raw,
   });
 
@@ -501,32 +750,135 @@ class PixelStatusResult {
     // API may nest under 'data', 'result', or top level — handle all
     final d = (j['data'] ?? j['result'] ?? j) as Map<String, dynamic>;
 
-    double? _num(String key) => (d[key] as num?)?.toDouble();
+    double? _num(String key) {
+      final v = d[key];
+      if (v == null) return null;
+      if (v is num) return v.toDouble();
+      if (v is String) return double.tryParse(v.trim());
+      return null;
+    }
+    String? _str(String key) {
+      final v = d[key];
+      if (v == null) return null;
+      final s = v.toString().trim();
+      return s.isEmpty ? null : s;
+    }
+
+    Map<String, dynamic>? values;
+    final vv = d['values'];
+    if (vv is Map<String, dynamic>) values = vv;
+
+    double? _numAny(String key) {
+      final v = d[key] ?? values?[key];
+      if (v == null) return null;
+      if (v is num) return v.toDouble();
+      if (v is String) return double.tryParse(v.trim());
+      return null;
+    }
 
     // Pest risk may be 0–100 or 0–1 — normalise to 0–1
-    double? pest = _num('pest_risk') ?? _num('pest_score') ?? _num('pests');
+    double? pest = _numAny('pest_risk') ?? _numAny('pest_score') ?? _numAny('pests');
     if (pest != null && pest > 1.0) pest = pest / 100.0;
 
-    double? moisture = _num('soil_moisture') ?? _num('moisture') ?? _num('water_content');
+    double? moisture = _numAny('soil_moisture') ?? _numAny('moisture') ?? _numAny('water_content');
     if (moisture != null && moisture <= 1.0) moisture = moisture * 100.0;
 
-    double? water = _num('water_uptake') ?? _num('water') ?? _num('water_index');
+    double? water = _numAny('water_uptake') ?? _numAny('water') ?? _numAny('water_index');
     if (water != null && water <= 1.0) water = water * 100.0;
+
+    // ET is sometimes provided as an hourly series under `values.eto_last_two_hours`
+    List<Map<String, dynamic>>? etoSeries;
+    double? eto2hSum;
+    double? etoLatestHour;
+    final rawSeries = values?['eto_last_two_hours'] ?? d['eto_last_two_hours'];
+    if (rawSeries is List && rawSeries.isNotEmpty) {
+      etoSeries = rawSeries.whereType<Map>().map((m) => Map<String, dynamic>.from(m as Map)).toList();
+      var sum = 0.0;
+      for (final e in etoSeries) {
+        final mm = e['eto_mm'];
+        final v = (mm is num) ? mm.toDouble() : double.tryParse('$mm');
+        if (v != null) sum += v;
+      }
+      eto2hSum = sum;
+      final last = etoSeries.isNotEmpty ? etoSeries.last : null;
+      if (last != null) {
+        final mm = last['eto_mm'];
+        etoLatestHour = (mm is num) ? mm.toDouble() : double.tryParse('$mm');
+      }
+    }
 
     return PixelStatusResult(
       soilMoisture: moisture,
-      ndvi:         _num('ndvi') ?? _num('growth_index'),
+      ndvi:         _numAny('ndvi') ?? _numAny('growth_index'),
       waterUptake:  water,
       pestRisk:     pest,
-      growthIndex:  _num('growth') ?? _num('canopy'),
-      pixelDate:    d['pixel_date'] as String? ?? d['date'] as String?,
-      status:       d['status'] as String? ?? d['health'] as String?,
+      growthIndex:  _numAny('growth') ?? _numAny('canopy'),
+      etoMm:        _numAny('eto_mm') ?? _numAny('eto') ?? _numAny('et0_mm') ?? etoLatestHour,
+      etoLastTwoHours: _numAny('eto_last_two_hours') ?? _numAny('eto_last_2_hours') ?? eto2hSum,
+      etoLastTwoHoursSeries: etoSeries,
+      pixelDate:    _str('pixel_date') ??
+                   _str('date') ??
+                   _str('growth_image_date') ??
+                   _str('water_uptake_image_date') ??
+                   _str('soil_moisture_image_date') ??
+                   _str('pest_detection_image_date'),
+      status:       _str('status') ?? _str('health'),
+      soilMoistureClass: _str('soil_moisture'),
+      waterUptakeClass:  _str('water_uptake'),
+      pestDetectionClass:_str('pest_detection'),
+      growthClass:       _str('growth'),
       raw:          j,
     );
   }
 
+  /// For the /pixel-status?plot_name=... response shape which returns `pixels: [...]`.
+  /// Picks the nearest pixel to the tapped coordinate.
+  factory PixelStatusResult.fromNearestPixelGrid(
+    Map<String, dynamic> j, {
+    required double lat,
+    required double lon,
+  }) {
+    final pixels = j['pixels'];
+    if (pixels is! List || pixels.isEmpty) {
+      // Fall back to any top-level classes if present
+      return PixelStatusResult.fromJson(j);
+    }
+
+    Map<String, dynamic>? best;
+    double bestD = double.infinity;
+
+    for (final p in pixels) {
+      if (p is! Map) continue;
+      final plat = (p['latitude'] as num?)?.toDouble();
+      final plon = (p['longitude'] as num?)?.toDouble();
+      if (plat == null || plon == null) continue;
+      final dLat = plat - lat;
+      final dLon = plon - lon;
+      final d2 = dLat * dLat + dLon * dLon;
+      if (d2 < bestD) {
+        bestD = d2;
+        best = Map<String, dynamic>.from(p as Map);
+      }
+    }
+
+    if (best == null) return PixelStatusResult.fromJson(j);
+
+    // Merge plot-level metadata + chosen pixel fields
+    final merged = Map<String, dynamic>.from(j);
+    merged.addAll(best);
+    return PixelStatusResult.fromJson(merged);
+  }
+
   /// Human-readable water uptake label
   String get waterLabel {
+    // Prefer categorical class from pixel-status API if present
+    final c = waterUptakeClass;
+    if (c != null) {
+      final up = c.toUpperCase();
+      if (up.contains('EXCELLENT') || up.contains('ADEQUATE')) return '$c  🟢';
+      if (up.contains('LESS') || up.contains('DEFIC')) return '$c  🟡';
+      return c;
+    }
     if (waterUptake == null) return '--';
     final v = waterUptake!;
     if (v >= 70) return '${v.toStringAsFixed(1)}%  💧 High';
@@ -536,6 +888,15 @@ class PixelStatusResult {
 
   /// Human-readable moisture label
   String get moistureLabel {
+    // Prefer categorical class from pixel-status API if present
+    final c = soilMoistureClass;
+    if (c != null) {
+      final up = c.toUpperCase();
+      if (up.contains('EXCELLENT')) return '$c  🔵';
+      if (up.contains('ADEQUATE'))  return '$c  🟢';
+      if (up.contains('LESS') || up.contains('DEFIC')) return '$c  🟡';
+      return c;
+    }
     if (soilMoisture == null) return '--';
     final v = soilMoisture!;
     if (v >= 80) return '${v.toStringAsFixed(1)}%  🔵 High';
@@ -545,6 +906,16 @@ class PixelStatusResult {
 
   /// Human-readable pest label
   String get pestLabel {
+    // Prefer categorical class from pixel-status API if present
+    final c = pestDetectionClass;
+    if (c != null) {
+      final up = c.toUpperCase();
+      if (up.contains('HEALTH')) return '$c  🟢';
+      if (up.contains('CHEW') || up.contains('SUCK') || up.contains('FUNGI') || up.contains('WILT')) {
+        return '$c  🔴';
+      }
+      return c;
+    }
     if (pestRisk == null) return '--';
     final v = pestRisk!;
     if (v > 0.7) return '${(v * 100).toStringAsFixed(0)}%  🔴 HIGH';
@@ -554,17 +925,36 @@ class PixelStatusResult {
 
   /// Human-readable NDVI/growth label
   String get growthLabel {
+    // Prefer categorical class from pixel-status API if present
+    final c = growthClass;
+    if (c != null) {
+      final up = c.toUpperCase();
+      if (up.contains('HEALTH')) return '$c  🌿';
+      if (up.contains('MOD'))    return '$c  🌱';
+      if (up.contains('STRESS') || up.contains('WEAK')) return '$c  🍂';
+      return c;
+    }
     if (ndvi == null) return '--';
     final v = ndvi!;
     if (v > 0.6) return '${v.toStringAsFixed(2)}  🌿 Healthy';
     if (v > 0.3) return '${v.toStringAsFixed(2)}  🌱 Moderate';
     return '${v.toStringAsFixed(2)}  🍂 Stressed';
   }
+
+  /// Human-readable ET label (mm). Prefers `eto_mm` if present.
+  String get etLabel {
+    // Prefer last two hours sum when available (matches API shape for plot mode)
+    final v = etoLastTwoHours ?? etoMm;
+    if (v == null) return '--';
+    return v.toStringAsFixed(1);
+  }
 }
 
 class PlotLayerResponse {
   final String? tileUrl;
   final Map<String, dynamic>? pixelSummary;
+  /// properties from features[0] — plot_name, area_acres, tile_url, dates, etc.
+  final Map<String, dynamic>? featureProperties;
   final Map<String, dynamic> raw;
   /// Exact lat/lng of the highest-risk pixel cluster from GeoJSON features
   /// — same point the heatmap tile shows as the hotspot
@@ -574,15 +964,153 @@ class PlotLayerResponse {
   PlotLayerResponse({
     required this.tileUrl,
     required this.pixelSummary,
+    required this.featureProperties,
     required this.raw,
     this.hotspotLat,
     this.hotspotLng,
   });
 
+  double? _pct(String key) =>
+      (pixelSummary?[key] as num?)?.toDouble();
+
+  double? get healthyPixelPct => _pct('healthy_pixel_percentage');
+  double? get moderatePixelPct => _pct('moderate_pixel_percentage');
+  double? get weakPixelPct => _pct('weak_pixel_percentage');
+  double? get stressPixelPct => _pct('stress_pixel_percentage');
+  int? get totalPixelCount =>
+      (pixelSummary?['total_pixel_count'] as num?)?.toInt();
+
+  String? get dataSource =>
+      featureProperties?['data_source'] as String? ??
+      featureProperties?['sensor'] as String? ??
+      featureProperties?['sensor_used'] as String? ??
+      pixelSummary?['sensor_used'] as String?;
+  double? get areaAcres =>
+      (featureProperties?['area_acres'] as num?)?.toDouble();
+  String? get analysisStartDate =>
+      featureProperties?['start_date'] as String? ??
+      pixelSummary?['analysis_start_date'] as String? ??
+      pixelSummary?['start_date'] as String?;
+  String? get analysisEndDate =>
+      featureProperties?['end_date'] as String? ??
+      pixelSummary?['analysis_end_date'] as String? ??
+      pixelSummary?['end_date'] as String?;
+  String? get latestImageDate =>
+      featureProperties?['latest_image_date'] as String? ??
+      featureProperties?['letest_image_date'] as String? ??
+      pixelSummary?['latest_image_date'] as String?;
+  int? get imageCount =>
+      (featureProperties?['image_count'] as num?)?.toInt() ??
+      (featureProperties?['image_count_in_range'] as num?)?.toInt();
+
+  /// Water uptake — API uses `adequat_*` (typo) and `very_healthy_*`.
+  double? get waterOkPct {
+    final adq = _pct('adequat_pixel_percentage') ??
+        _pct('adequate_pixel_percentage') ??
+        0;
+    final exc = _pct('excellent_pixel_percentage') ?? 0;
+    final vh  = _pct('very_healthy_pixel_percentage') ?? 0;
+    final sum = adq + exc + vh;
+    return sum > 0 ? sum : null;
+  }
+
+  double? get waterDeficientPct => _pct('deficient_pixel_percentage');
+
+  /// Soil moisture map layer — dominant category from pixel_summary.
+  String? get soilStatLine {
+    final excellent = _pct('excellent_pixel_percentage') ?? 0;
+    final adequate  = _pct('adequate_pixel_percentage') ?? 0;
+    final excess    = _pct('excess_pixel_percentage') ?? 0;
+    final less      = _pct('less_pixel_percentage') ?? 0;
+    final shallow   = _pct('shallow_water_pixel_percentage') ?? 0;
+    if (excellent + adequate > 0) {
+      return '${(excellent + adequate).toStringAsFixed(0)}% moist';
+    }
+    if (less > 0) return '${less.toStringAsFixed(0)}% dry';
+    if (excess > 0) return '${excess.toStringAsFixed(0)}% excess';
+    if (shallow > 0) return '${shallow.toStringAsFixed(0)}% shallow';
+    return null;
+  }
+
+  /// Pest — sum of all affected categories.
+  double? get pestRiskPct {
+    final chewing = _pct('chewing_affected_pixel_percentage') ?? 0;
+    final fungi   = _pct('fungi_affected_pixel_percentage') ?? 0;
+    final sucking = _pct('sucking_affected_pixel_percentage') ?? 0;
+    final wilt    = _pct('wilt_affected_pixel_percentage') ?? 0;
+    final soilB   = _pct('SoilBorn_affected_pixel_percentage') ?? 0;
+    final total   = chewing + fungi + sucking + wilt + soilB;
+    return total > 0 ? total : null;
+  }
+
+  double? get pestHealthyPct {
+    final total = totalPixelCount;
+    final healthy = (pixelSummary?['healthy_pixel_count'] as num?)?.toInt();
+    if (total != null && total > 0 && healthy != null) {
+      return healthy / total * 100.0;
+    }
+    final risk = pestRiskPct;
+    if (risk != null) return (100.0 - risk).clamp(0.0, 100.0);
+    return null;
+  }
+
+  /// Primary scalar for growth badge — healthy % when mean is absent.
+  double? get growthScore {
+    final mean = (pixelSummary?['mean'] as num?)?.toDouble()
+        ?? (pixelSummary?['average'] as num?)?.toDouble();
+    if (mean != null) return mean.clamp(0.0, 1.0);
+    final healthy = healthyPixelPct;
+    if (healthy != null) return (healthy / 100.0).clamp(0.0, 1.0);
+    return null;
+  }
+
+  /// One-line stat for mini-map / layer badge per layer type.
+  String statLineFor(String layerLabel) {
+    switch (layerLabel.toUpperCase()) {
+      case 'GROWTH':
+        final healthy = healthyPixelPct;
+        if (healthy != null) return '${healthy.toStringAsFixed(0)}% healthy';
+        final score = growthScore;
+        if (score != null) return '${(score * 100).toStringAsFixed(0)}% growth';
+        break;
+      case 'WATER':
+        final ok = waterOkPct;
+        if (ok != null) return '${ok.toStringAsFixed(0)}% uptake ok';
+        final def = waterDeficientPct;
+        if (def != null) return '${def.toStringAsFixed(0)}% deficient';
+        break;
+      case 'SOIL':
+        final line = soilStatLine;
+        if (line != null) return line;
+        break;
+      case 'PESTS':
+        final risk = pestRiskPct;
+        if (risk != null && risk > 0) {
+          return '${risk.toStringAsFixed(1)}% pest risk';
+        }
+        final healthy = pestHealthyPct;
+        if (healthy != null) return '${healthy.toStringAsFixed(0)}% healthy';
+        break;
+    }
+    return '';
+  }
+
+  String metaLine() {
+    final parts = <String>[];
+    if (areaAcres != null) parts.add('${areaAcres!.toStringAsFixed(2)} ac');
+    if (dataSource != null && dataSource!.isNotEmpty) parts.add(dataSource!);
+    if (imageCount != null && imageCount! > 0) parts.add('$imageCount img');
+    if (analysisStartDate != null && analysisEndDate != null) {
+      parts.add('$analysisStartDate → $analysisEndDate');
+    }
+    return parts.join(' · ');
+  }
+
   factory PlotLayerResponse.fromJson(Map<String, dynamic> json) {
     final ps = json['pixel_summary'];
     String? tile;
     double? hotLat, hotLng;
+    Map<String, dynamic>? featureProps;
 
     final feats = json['features'];
     if (feats is List && feats.isNotEmpty) {
@@ -593,6 +1121,10 @@ class PlotLayerResponse {
       for (final f in feats) {
         if (f is! Map<String, dynamic>) continue;
         final props = f['properties'];
+
+        if (featureProps == null && props is Map<String, dynamic>) {
+          featureProps = props;
+        }
 
         // Extract tile_url from first feature
         if (tile == null && props is Map<String, dynamic>) {
@@ -678,11 +1210,12 @@ class PlotLayerResponse {
     }
 
     return PlotLayerResponse(
-      tileUrl:     tile,
-      pixelSummary: ps is Map<String, dynamic> ? ps : null,
-      raw:          json,
-      hotspotLat:   hotLat,
-      hotspotLng:   hotLng,
+      tileUrl:           tile,
+      pixelSummary:      ps is Map<String, dynamic> ? ps : null,
+      featureProperties: featureProps,
+      raw:               json,
+      hotspotLat:        hotLat,
+      hotspotLng:        hotLng,
     );
   }
 }

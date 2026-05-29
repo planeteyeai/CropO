@@ -120,6 +120,10 @@ class _DashboardScreenState extends State<DashboardScreen>
   bool _weatherLoading = true;
   bool _showDebug = false;       // API debug panel
 
+  // ── Water remain badge (GET /water-remain) ───────────────────────
+  double? _waterRemainLiters;
+  bool _waterRemainLoading = false;
+
   // ── Cluster FAB state ─────────────────────────────────────────
   String? _openCluster; // 'ai_help' | 'farm_board' | 'map_layers' | null
   bool _showClusterFabs = false; // gear/cross toggle: false = hidden, true = visible
@@ -130,6 +134,8 @@ class _DashboardScreenState extends State<DashboardScreen>
   /// Railway analysis raster overlays (GROWTH / WATER / SOIL / PESTS tile URLs)
   static const _plotLayerOrder = ['GROWTH', 'WATER', 'SOIL', 'PESTS'];
   final Map<String, String> _plotAnalysisTileUrls = {};
+  PlotLayerResponse? _activePlotLayerResponse;
+  bool _showLayerTiles = false;
 
   // ── Live environment animations ────────────────────────────────
   late AnimationController _pulseCtrl;
@@ -160,6 +166,8 @@ class _DashboardScreenState extends State<DashboardScreen>
   // ── Pixel-status live data for the tapped point ──────────────────
   PixelStatusResult? _pixelStatus;
   bool _pixelStatusLoading = false;
+  String? _pixelStatusError;
+  LatLng? _lastPixelTap; // prevents refetch when tapping same spot
 
 
   // ── DRONE / CINEMATIC VIEW ────────────────────────────────────────
@@ -200,6 +208,7 @@ class _DashboardScreenState extends State<DashboardScreen>
     _startLocationWatch();
     // Fetch weather for the field center immediately
     _fetchWeather(widget.field.center[0], widget.field.center[1]);
+    _fetchWaterRemain();
 
     // ── Drone view flight animation ───────────────────────────────
     _flightAnim = AnimationController(
@@ -514,20 +523,16 @@ class _DashboardScreenState extends State<DashboardScreen>
       PlotLayerResponse res;
       switch (layerLabel) {
         case 'PESTS':
-          res = await PlotLayerApi.fetchPest(plot, today)
-              .timeout(const Duration(seconds: 30));
+          res = await PlotLayerApi.fetchPest(plot, today);
           break;
         case 'SOIL':
-          res = await PlotLayerApi.fetchSoil(plot, today)
-              .timeout(const Duration(seconds: 30));
+          res = await PlotLayerApi.fetchSoil(plot, today);
           break;
         case 'WATER':
-          res = await PlotLayerApi.fetchWater(plot)
-              .timeout(const Duration(seconds: 30));
+          res = await PlotLayerApi.fetchWater(plot);
           break;
         case 'GROWTH':
-          res = await PlotLayerApi.fetchGrowth(plot)
-              .timeout(const Duration(seconds: 30));
+          res = await PlotLayerApi.fetchGrowth(plot);
           break;
         default: return;
       }
@@ -537,9 +542,15 @@ class _DashboardScreenState extends State<DashboardScreen>
 
       if (mounted) {
         setState(() {
-          // Apply tile to map — same as _onPlotAnalysisLayer
           _plotAnalysisTileUrls.clear();
           _plotAnalysisTileUrls[layerLabel] = url;
+          _activePlotLayerResponse = res;
+          _showLayerTiles = false;
+        });
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _plotAnalysisTileUrls.isNotEmpty) {
+            setState(() => _showLayerTiles = true);
+          }
         });
       }
     } catch (e) {
@@ -643,6 +654,23 @@ class _DashboardScreenState extends State<DashboardScreen>
     if (mounted) setState(() { _weather = data; _weatherLoading = false; });
   }
 
+  Future<void> _fetchWaterRemain() async {
+    final plot = widget.field.plotNameForAnalysis.trim();
+    if (plot.isEmpty) return;
+    if (mounted) setState(() => _waterRemainLoading = true);
+    try {
+      final liters = await WaterRemainApi.fetchLiters(plotName: plot);
+      if (!mounted) return;
+      setState(() {
+        _waterRemainLiters = liters;
+        _waterRemainLoading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _waterRemainLoading = false);
+    }
+  }
+
   @override
   void dispose() {
     _mapSyncSub?.cancel();
@@ -660,13 +688,20 @@ class _DashboardScreenState extends State<DashboardScreen>
     super.didUpdateWidget(old);
     // Re-fetch background values whenever we switch to a different field
     if (old.field.id != widget.field.id) {
+      PlotLayerApi.clearCache();
+      WaterRemainApi.clearCache();
       _bgValues   = {};
       _bgReady    = false;
       _bgFetching = false;
       _bgFetchValues();
+      _waterRemainLiters = null;
+      _waterRemainLoading = false;
+      _fetchWaterRemain();
     }
     if (old.field.id != widget.field.id) {
       _plotAnalysisTileUrls.clear();
+      _activePlotLayerResponse = null;
+      _showLayerTiles = false;
       _footprintTrail.clear();
       _footprintOpacity.clear();
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -776,17 +811,30 @@ class _DashboardScreenState extends State<DashboardScreen>
   void _onPlotAnalysisLayer(
     String layerLabel,
     bool active,
-    String? tileUrl,
-    Map<String, dynamic>? pixelSummary,
+    PlotLayerResponse? response,
   ) {
-    setState(() {
-      if (active && tileUrl != null && tileUrl.isNotEmpty) {
+    if (active && response?.tileUrl != null && response!.tileUrl!.isNotEmpty) {
+      // Step 1 — show polygon overlay immediately (no heavy tile fetch yet)
+      setState(() {
         _plotAnalysisTileUrls.clear();
-        _plotAnalysisTileUrls[layerLabel] = tileUrl;
-      } else {
+        _plotAnalysisTileUrls[layerLabel] = response.tileUrl!;
+        _activePlotLayerResponse = response;
+        _showLayerTiles = false;
+      });
+      // Step 2 — mount GEE tiles on next frame so UI stays responsive
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || _plotAnalysisTileUrls.isEmpty) return;
+        setState(() => _showLayerTiles = true);
+      });
+    } else {
+      setState(() {
         _plotAnalysisTileUrls.remove(layerLabel);
-      }
-    });
+        if (_plotAnalysisTileUrls.isEmpty) {
+          _activePlotLayerResponse = null;
+          _showLayerTiles = false;
+        }
+      });
+    }
 
     // ── Layer reminder timer ─────────────────────────────────────────
     _layerReminderTimer?.cancel();
@@ -815,6 +863,8 @@ class _DashboardScreenState extends State<DashboardScreen>
             onCta:       () {
               setState(() {
                 _plotAnalysisTileUrls.clear();
+                _activePlotLayerResponse = null;
+                _showLayerTiles = false;
                 _bubbleConfig = null;
               });
             },
@@ -854,15 +904,13 @@ class _DashboardScreenState extends State<DashboardScreen>
         return '${avg.toStringAsFixed(2)}%';
       }).catchError((e) { dev.log('BG soil: $e'); return '--'; }),
 
-      // 1 — Water Uptake: show adequate% / low%
+      // 1 — Water Uptake
       PlotLayerApi.fetchWater(plot).then<String>((r) {
-        final ps = r.pixelSummary;
-        if (ps == null) return '--';
-        final adq  = (ps['adequat_pixel_percentage']   as num?)?.toDouble() ?? 0;
-        final less = (ps['less_pixel_percentage']       as num?)?.toDouble() ?? 0;
-        final exc  = (ps['excellent_pixel_percentage']  as num?)?.toDouble() ?? 0;
-        if (adq == 0 && less == 0 && exc == 0) return '--';
-        return '${(adq + exc).toStringAsFixed(0)}% ok';
+        final ok = r.waterOkPct;
+        if (ok != null) return '${ok.toStringAsFixed(0)}% ok';
+        final def = r.waterDeficientPct;
+        if (def != null) return '${def.toStringAsFixed(0)}% low';
+        return '--';
       }).catchError((e) { dev.log('BG water: $e'); return '--'; }),
 
       // 2 — Growth: latest NDVI date + image count
@@ -888,17 +936,16 @@ class _DashboardScreenState extends State<DashboardScreen>
         return count > 0 ? '$count imgs ($shortDate)' : shortDate;
       }).catchError((e) { dev.log('BG growth: $e'); return '--'; }),
 
-      // 3 — Pest Risk: percentage + level label
+      // 3 — Pest Risk
       PlotLayerApi.fetchPest(plot, today).then<String>((r) {
-        final ps = r.pixelSummary;
-        if (ps == null || ps.isEmpty) return '--';
-        final score = (ps['mean'] ?? ps['score'] ?? ps['risk']) as num?;
-        if (score == null) return '--';
-        final pct   = (score * 100).toStringAsFixed(0);
-        final level = score > 0.7 ? 'HIGH'
-                    : score > 0.4 ? 'MOD'
-                    : 'LOW';
-        return '$pct% $level';
+        final risk = r.pestRiskPct;
+        if (risk != null && risk > 0) {
+          final level = risk > 10 ? 'HIGH' : risk > 3 ? 'MOD' : 'LOW';
+          return '${risk.toStringAsFixed(1)}% $level';
+        }
+        final healthy = r.pestHealthyPct;
+        if (healthy != null) return '${healthy.toStringAsFixed(0)}% ok';
+        return '--';
       }).catchError((e) { dev.log('BG pest: $e'); return '--'; }),
 
       // 4 — NPK from soil-param API
@@ -940,17 +987,13 @@ class _DashboardScreenState extends State<DashboardScreen>
   };
 
   // ── Fetch all field values for main map popup ────────────────────────────
-  // Show popup at a given screen-pixel position, then auto-dismiss after 7 s
+  // Show popup at a given screen-pixel position.
+  // Stays visible until user dismisses (tap outside / close button).
   void _showPopupAt(Offset localPos, {LatLng? tapLatLng}) {
-    _popupDismissTimer?.cancel();
     setState(() {
       _popupTapPos     = localPos;
       _popupTapLatLng  = tapLatLng;
       _showFieldPopup  = true;
-      _pixelStatus     = null;
-    });
-    _popupDismissTimer = Timer(const Duration(seconds: 10), () {
-      if (mounted) setState(() => _showFieldPopup = false);
     });
     // Kick off background field values if not ready
     if (!_bgReady && !_bgFetching) _bgFetchValues();
@@ -961,10 +1004,28 @@ class _DashboardScreenState extends State<DashboardScreen>
   /// Fetch /pixel-status for the given coordinate
   Future<void> _fetchPixelStatus(LatLng pos) async {
     if (_pixelStatusLoading) return;
-    if (mounted) setState(() => _pixelStatusLoading = true);
+
+    // If user taps the same point again, don't re-fetch.
+    if (_lastPixelTap != null) {
+      final dLat = (pos.latitude  - _lastPixelTap!.latitude).abs();
+      final dLon = (pos.longitude - _lastPixelTap!.longitude).abs();
+      if (dLat < 0.00002 && dLon < 0.00002 && _pixelStatus != null) {
+        return;
+      }
+    }
+
+    _lastPixelTap = pos;
+    if (mounted) setState(() { _pixelStatusLoading = true; _pixelStatusError = null; });
     try {
       final today = DateTime.now().toString().split(' ')[0];
-      final result = await PixelStatusApi.fetch(
+      // Always use plot mode on web: /pixel-status?plot_name=...
+      // Then select the nearest pixel to the tapped lat/lon.
+      final plot = widget.field.plotNameForAnalysis.trim();
+      if (plot.isEmpty) {
+        throw const PixelStatusApiException('Plot name missing');
+      }
+      final result = await PixelStatusApi.fetchFromPlot(
+        plotName: plot,
         lat: pos.latitude,
         lon: pos.longitude,
         endDate: today,
@@ -975,7 +1036,10 @@ class _DashboardScreenState extends State<DashboardScreen>
       });
     } catch (e) {
       dev.log('_fetchPixelStatus error: $e');
-      if (mounted) setState(() => _pixelStatusLoading = false);
+      if (mounted) setState(() {
+        _pixelStatusLoading = false;
+        _pixelStatusError = e.toString().replaceFirst('Exception: ', '');
+      });
     }
   }
 
@@ -1272,6 +1336,12 @@ class _DashboardScreenState extends State<DashboardScreen>
                 // Only show popup when tapping INSIDE the plot polygon
                 if (polygon.isNotEmpty && _isPointInPolygon(latLng, polygon)) {
                   _showPopupAt(tapPos.relative ?? tapPos.global, tapLatLng: latLng);
+                } else {
+                  // Tap outside plot closes the Field Stats popup
+                  if (_showFieldPopup) {
+                    _popupDismissTimer?.cancel();
+                    setState(() => _showFieldPopup = false);
+                  }
                 }
               },
             ),
@@ -1317,18 +1387,30 @@ class _DashboardScreenState extends State<DashboardScreen>
                 rowSpacingM:  widget.field.rowSpacingM,
                 plantSpacingM: widget.field.plantSpacingM,
               ),
-              // Uses PolygonLayer fill: always stable on zoom/pan, no tile reload.
-              // Color encodes layer type + health from pixel_summary.
-              if (_plotAnalysisTileUrls.isNotEmpty && polygon.length >= 3)
+              // ── Analysis overlay — polygon first, GEE tiles deferred ──
+              if (_plotAnalysisTileUrls.isNotEmpty && polygon.length >= 3) ...[
                 PolygonLayer(polygons: [
                   Polygon(
                     points:           polygon,
-                    color:            _layerFillColor(_plotAnalysisTileUrls.keys.first),
+                    color:            _layerFillColor(_plotAnalysisTileUrls.keys.first)
+                        .withOpacity(_showLayerTiles ? 0.12 : 0.42),
                     borderColor:      _layerAccentColor(_plotAnalysisTileUrls.keys.first),
                     borderStrokeWidth: 3.5,
                     isFilled:         true,
                   ),
                 ]),
+                if (_showLayerTiles)
+                  TileLayer(
+                    key: ValueKey(_plotAnalysisTileUrls.values.first),
+                    urlTemplate: _plotAnalysisTileUrls.values.first,
+                    maxZoom: 18,
+                    minNativeZoom: 12,
+                    maxNativeZoom: 18,
+                    userAgentPackageName: 'com.example.cropo',
+                    panBuffer: 0,
+                    tileProvider: _geeTileProvider,
+                  ),
+              ],
               // ── Animated glow border ───────────────────────────
               if (polygon.length >= 2)
                 AnimatedBuilder(
@@ -1537,6 +1619,7 @@ class _DashboardScreenState extends State<DashboardScreen>
             isLoading:         _bgFetching || _loadingFieldPopup,
             pixelStatus:       _pixelStatus,
             pixelStatusLoading: _pixelStatusLoading,
+            pixelStatusError:  _pixelStatusError,
             onDismiss: () {
               _popupDismissTimer?.cancel();
               setState(() => _showFieldPopup = false);
@@ -1880,6 +1963,8 @@ class _DashboardScreenState extends State<DashboardScreen>
               miniCtrl:    _miniMapCtrl,
               layerColor:  _layerFillColor(_plotAnalysisTileUrls.keys.first),
               borderColor: _layerAccentColor(_plotAnalysisTileUrls.keys.first),
+              tileUrl:     _plotAnalysisTileUrls.values.first,
+              layerData:   _activePlotLayerResponse,
             ),
           ),
 
@@ -4591,6 +4676,7 @@ class _FloatingFieldPopup extends StatefulWidget {
   // Pixel-wise status from /pixel-status API
   final PixelStatusResult? pixelStatus;
   final bool pixelStatusLoading;
+  final String? pixelStatusError;
 
   const _FloatingFieldPopup({
     required this.tapPos,
@@ -4601,6 +4687,7 @@ class _FloatingFieldPopup extends StatefulWidget {
     required this.onNavigate,
     this.pixelStatus,
     this.pixelStatusLoading = false,
+    this.pixelStatusError,
   });
 
   @override
@@ -4614,7 +4701,7 @@ class _FloatingFieldPopupState extends State<_FloatingFieldPopup>
   late Animation<double> _fade;
 
   static const double _cardW  = 190;
-  static const double _cardH  = 260;
+  static const double _cardH  = 285;
   static const double _margin = 12;
 
   // Metric definitions: (emoji key, label, target panel)
@@ -4623,6 +4710,7 @@ class _FloatingFieldPopupState extends State<_FloatingFieldPopup>
   static const _rows = [
     ('💧', 'Soil Moisture', ActivePanel.soilMoisture),
     ('🌊', 'Water Uptake',  ActivePanel.waterUptake),
+    ('🌤️', 'ET',           ActivePanel.soilMoisture),
     ('🐛', 'Pest Risk',     ActivePanel.pestRisk),
     ('🌱', 'NDVI / Growth', ActivePanel.soil),
   ];
@@ -4752,6 +4840,7 @@ class _FloatingFieldPopupState extends State<_FloatingFieldPopup>
     switch (emoji) {
       case '💧': return ps.moistureLabel;
       case '🌊': return ps.waterLabel;
+      case '🌤️': return '${ps.etLabel} mm';
       case '🐛': return ps.pestLabel;
       case '🌱': return ps.growthLabel;
       default:   return widget.values?[emoji];
@@ -4887,6 +4976,27 @@ class _FloatingFieldPopupState extends State<_FloatingFieldPopup>
                                   color: Colors.grey.shade500,
                                   fontWeight: FontWeight.w600)),
                         ]),
+                      ),
+                    ] else if (widget.pixelStatusError != null) ...[
+                      const SizedBox(height: 8),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFFF3E0),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: const Color(0xFFE65100).withOpacity(0.25)),
+                        ),
+                        child: Text(
+                          widget.pixelStatusError!,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 8.5,
+                            color: const Color(0xFFE65100),
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
                       ),
                     ] else if (widget.pixelStatusLoading) ...[
                       const SizedBox(height: 8),
@@ -5199,6 +5309,8 @@ class _SyncedMiniMap extends StatelessWidget {
   final MapController      miniCtrl;
   final Color              layerColor;
   final Color              borderColor;
+  final String?            tileUrl;
+  final PlotLayerResponse? layerData;
 
   static const double _w = 195;
   static const double _h = 155;
@@ -5210,6 +5322,8 @@ class _SyncedMiniMap extends StatelessWidget {
     required this.miniCtrl,
     required this.layerColor,
     required this.borderColor,
+    this.tileUrl,
+    this.layerData,
   });
 
   String get _emoji {
@@ -5281,11 +5395,11 @@ class _SyncedMiniMap extends StatelessWidget {
                     isFilled: true,
                   ),
                 ]),
-                // Analysis layer overlay — same as main map
+                // Analysis tint — lightweight; no GEE tiles in mini-map
                 PolygonLayer(polygons: [
                   Polygon(
                     points:           pts,
-                    color:            layerColor,
+                    color:            layerColor.withOpacity(0.55),
                     borderColor:      borderColor,
                     borderStrokeWidth: 2.5,
                     isFilled:         true,
@@ -5736,6 +5850,9 @@ class _FabItem extends StatelessWidget {
   }
 }
 
+// Shared GEE tile provider — one instance, tile cache survives rebuilds.
+final _geeTileProvider = _ThrottledTileProvider();
+
 // ═══════════════════════════════════════════════════════════════════════════
 //  _ClippedTileLayer — heatmap clipped to field polygon
 //  ClipPath wraps TileLayer directly with NO Opacity wrapper.
@@ -5804,8 +5921,8 @@ class _PolygonClipper extends CustomClipper<ui.Path> {
 //  safe pace with a short inter-request delay.
 // ═══════════════════════════════════════════════════════════════════════════
 class _ThrottledTileProvider extends TileProvider {
-  static const int  _maxConcurrent = 3;
-  static const int  _delayMs       = 150;
+  static const int  _maxConcurrent = 2;
+  static const int  _delayMs       = 80;
 
   final _client = http.Client();
   int _active = 0;
@@ -5927,7 +6044,6 @@ class _PlantBufferLayerState extends State<_PlantBufferLayer> {
     super.initState();
     _rebuild();
   }
-
   void _rebuild() {
     final key = '${widget.polygon.length}_${widget.rowSpacingM}_${widget.plantSpacingM}';
     if (key == _lastKey) return;
@@ -5935,7 +6051,6 @@ class _PlantBufferLayerState extends State<_PlantBufferLayer> {
 
     final poly  = widget.polygon;
     if (poly.length < 3) return;
-
     // Clamp to 2 m minimum so dense spacing never generates thousands of circles
     final rowM   = widget.rowSpacingM.clamp(2.0, 20.0);
     final plantM = widget.plantSpacingM.clamp(2.0, 20.0);
