@@ -994,7 +994,7 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
     final rawMin = dataMin - pad;
     final rawMax = dataMax + pad;
     final minY = ((rawMin / 5).floor() * 5.0).clamp(0.0, 90.0);
-    final maxY = ((rawMax / 5).ceil() * 5.0).clamp(10.0, 100.0);
+    final maxY = ((rawMax / 5).ceil() * 5.0).clamp(10.0, double.infinity);
     // Interval: aim for 4-6 labels — pick 5 for tight ranges, 10 for wider
     final yInterval = (maxY - minY) <= 20 ? 5.0 : 10.0;
 
