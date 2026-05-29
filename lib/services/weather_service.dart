@@ -113,6 +113,13 @@ class WeatherData {
 class WeatherService {
   static const String _baseUrl = 'https://api.openweathermap.org/data/2.5';
 
+  static final Map<String, WeatherData?> _cache = {};
+
+  static String _coordKey(double lat, double lng) =>
+      '${lat.toStringAsFixed(3)}_${lng.toStringAsFixed(3)}';
+
+  static void clearCache() => _cache.clear();
+
   /// Returns a realistic mock based on current time (for dev/no-key scenario)
   static WeatherData mockForNow({double windDeg = 225}) {
     final h = DateTime.now().hour;
@@ -133,20 +140,31 @@ class WeatherService {
   }
 
   static Future<WeatherData?> fetchByCoords(double lat, double lon) async {
+    final key = _coordKey(lat, lon);
+    if (_cache.containsKey(key)) return _cache[key];
+
     final apiKey = AppEnv.openWeatherApiKey;
     if (apiKey.isEmpty) {
-      return mockForNow(windDeg: ((lat + lon) * 37) % 360);
+      final mock = mockForNow(windDeg: ((lat + lon) * 37) % 360);
+      _cache[key] = mock;
+      return mock;
     }
     try {
       final uri = Uri.parse(
           '$_baseUrl/weather?lat=$lat&lon=$lon&appid=$apiKey');
       final res = await http.get(uri).timeout(const Duration(seconds: 10));
       if (res.statusCode == 200) {
-        return WeatherData.fromJson(json.decode(res.body));
+        final data = WeatherData.fromJson(json.decode(res.body));
+        _cache[key] = data;
+        return data;
       }
-      return mockForNow();
+      final mock = mockForNow();
+      _cache[key] = mock;
+      return mock;
     } catch (_) {
-      return mockForNow();
+      final mock = mockForNow();
+      _cache[key] = mock;
+      return mock;
     }
   }
 }

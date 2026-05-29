@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import '../config/app_env.dart';
+import 'api_response_cache.dart';
 
 // ═══════════════════════════════════════════════════════════════════════════
 //  SOIL PARAMETER API  —  Soil Parameter Analysis API with NPK & SAR-Fe
@@ -20,6 +21,15 @@ import '../config/app_env.dart';
 class SoilParamApi {
   static String get baseUrl => AppEnv.soilParamApiUrl;
 
+  static void clearCache([String? plotName]) {
+    if (plotName == null) {
+      ApiResponseCache.invalidatePrefix('soil_param:');
+      return;
+    }
+    final p = plotName.trim();
+    ApiResponseCache.invalidateWhere((k) => k.contains(':plot:$p:'));
+  }
+
   // ── POST /required-n/{plot_name} → N, P, K ─────────────────────────────
   static Future<SoilNpkResult> fetchNpk({
     required String plotName,
@@ -29,22 +39,30 @@ class SoilParamApi {
     final today = DateTime.now().toString().split(' ')[0];
     final pDate = plantationDate ?? today;
     final eDate = endDate ?? today;
+    final p = plotName.trim();
+    final cacheKey = 'soil_param:npk:plot:$p:$pDate:$eDate';
 
-    final uri = Uri.parse(
-      '$baseUrl/required-n/$plotName'
-      '?plantation_date=$pDate&end_date=$eDate',
-    );
+    return ApiResponseCache.getOrFetch(cacheKey, () async {
+      final uri = Uri.parse(
+        '$baseUrl/required-n/$plotName'
+        '?plantation_date=$pDate&end_date=$eDate',
+      );
 
-    final r = await http.post(uri,
-        headers: const {'accept': 'application/json'})
-        .timeout(const Duration(seconds: 30));
+      final r = await http
+          .post(uri, headers: const {'accept': 'application/json'})
+          .timeout(const Duration(seconds: 30));
 
-    if (r.statusCode != 200) {
-      throw SoilParamException('HTTP ${r.statusCode}: ${r.body.length > 200 ? r.body.substring(0, 200) : r.body}');
-    }
-    final j = jsonDecode(r.body);
-    if (j is! Map<String, dynamic>) throw const SoilParamException('Invalid JSON');
-    return SoilNpkResult.fromJson(j);
+      if (r.statusCode != 200) {
+        throw SoilParamException(
+          'HTTP ${r.statusCode}: ${r.body.length > 200 ? r.body.substring(0, 200) : r.body}',
+        );
+      }
+      final j = jsonDecode(r.body);
+      if (j is! Map<String, dynamic>) {
+        throw const SoilParamException('Invalid JSON');
+      }
+      return SoilNpkResult.fromJson(j);
+    });
   }
 
   // ── POST /analyze-npk/{plot_name} → pH, CEC, OC ───────────────────────
@@ -57,22 +75,31 @@ class SoilParamApi {
     final today = DateTime.now().toString().split(' ')[0];
     final pDate = plantationDate ?? '2025-01-01';
     final aDate = date ?? today;
+    final p = plotName.trim();
+    final cacheKey =
+        'soil_param:analysis:plot:$p:$pDate:$aDate:$feDaysBack';
 
-    final uri = Uri.parse(
-      '$baseUrl/analyze-npk/$plotName'
-      '?plantation_date=$pDate&date=$aDate&fe_days_back=$feDaysBack',
-    );
+    return ApiResponseCache.getOrFetch(cacheKey, () async {
+      final uri = Uri.parse(
+        '$baseUrl/analyze-npk/$plotName'
+        '?plantation_date=$pDate&date=$aDate&fe_days_back=$feDaysBack',
+      );
 
-    final r = await http.post(uri,
-        headers: const {'accept': 'application/json'})
-        .timeout(const Duration(seconds: 45));
+      final r = await http
+          .post(uri, headers: const {'accept': 'application/json'})
+          .timeout(const Duration(seconds: 45));
 
-    if (r.statusCode != 200) {
-      throw SoilParamException('HTTP ${r.statusCode}: ${r.body.length > 200 ? r.body.substring(0, 200) : r.body}');
-    }
-    final j = jsonDecode(r.body);
-    if (j is! Map<String, dynamic>) throw const SoilParamException('Invalid JSON');
-    return SoilAnalysisResult.fromJson(j);
+      if (r.statusCode != 200) {
+        throw SoilParamException(
+          'HTTP ${r.statusCode}: ${r.body.length > 200 ? r.body.substring(0, 200) : r.body}',
+        );
+      }
+      final j = jsonDecode(r.body);
+      if (j is! Map<String, dynamic>) {
+        throw const SoilParamException('Invalid JSON');
+      }
+      return SoilAnalysisResult.fromJson(j);
+    });
   }
 }
 

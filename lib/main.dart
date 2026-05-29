@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:developer' as dev;
@@ -13,7 +14,7 @@ import 'screens/dashboard_screen.dart';
 import 'screens/no_plots_screen.dart';
 import 'screens/face_auth_screen.dart';
 import 'screens/alert_feed_screen.dart';
-import 'services/plot_layer_api.dart';
+import 'services/plot_api_prefetch.dart';
 import 'services/api_service.dart';
 import 'services/soil_param_api.dart';
 import 'services/streak_service.dart';
@@ -159,21 +160,114 @@ class _AppNavigatorState extends State<AppNavigator> {
       _view = AppView.alertFeed;
     });
 
-    // Refresh alerts from live APIs in background
-    AlertFeedGenerator.generateAndCache(_fields).then((fresh) {
-      if (mounted) {
-        setState(() => _actionableAlerts = fresh);
-        // Show push notifications for critical/high alerts
+    _refreshAlertsForSelectedPlot().then((fresh) {
+      if (mounted && fresh != null) {
         NotificationService.instance.showAlertNotifications(
             fresh.map((a) => a.toJson()).toList());
       }
-    }).catchError((_) {});
+    });
   }
 
-  FieldModel? get _currentField => _selectedFieldId == null
-      ? (_fields.isEmpty ? null : _fields.first)
-      : _fields.firstWhere((f) => f.id == _selectedFieldId,
-          orElse: () => _fields.first);
+  /// Alerts from cache/local first; APIs continue in background and refresh UI.
+  Future<List<ActionableAlert>?> _refreshAlertsForSelectedPlot({
+    bool force = false,
+  }) async {
+    final field = _currentField;
+    if (field == null || _fields.isEmpty) return null;
+    try {
+      PlotApiPrefetch.scheduleWarmFarmStatusLayers(field, force: force);
+      PlotApiPrefetch.schedulePrefetchForField(field, force: force);
+
+      final fresh = await AlertFeedGenerator.generateAndCache(
+        selectedField: field,
+        allFields: _fields,
+        previousLiveAlerts: _actionableAlerts,
+      );
+      if (!mounted) return null;
+      setState(() => _actionableAlerts = fresh);
+
+      unawaited(_refreshAlertsWhenPrefetchDone(field, force: force));
+      return fresh;
+    } catch (e) {
+      dev.log('_refreshAlertsForSelectedPlot: $e');
+      return null;
+    }
+  }
+
+  Future<void> _refreshAlertsWhenPrefetchDone(
+    FieldModel field, {
+    bool force = false,
+  }) async {
+    try {
+      await PlotApiPrefetch.prefetchForField(field, force: force);
+      if (!mounted) return;
+      final updated = await AlertFeedGenerator.generateAndCache(
+        selectedField: field,
+        allFields: _fields,
+        previousLiveAlerts: _actionableAlerts,
+      );
+      if (!mounted) return;
+      setState(() => _actionableAlerts = updated);
+    } catch (e) {
+      dev.log('_refreshAlertsWhenPrefetchDone: $e');
+    }
+  }
+
+  FieldModel? get _currentField {
+    if (_fields.isEmpty) return null;
+    if (_selectedFieldId == null) return _fields.first;
+    for (final f in _fields) {
+      if (f.id == _selectedFieldId) return f;
+    }
+    return _fields.first;
+  }
+
+  /// Keeps dashboard + analysis APIs on the same plot after server refresh.
+  String? _resolveSelectedFieldId(
+    List<FieldModel> loaded, {
+    String? preferId,
+    String? preferAnalysisName,
+    String? preferDisplayName,
+    String? savedId,
+  }) {
+    if (loaded.isEmpty) return null;
+
+    bool hasId(String? id) =>
+        id != null && id.isNotEmpty && loaded.any((f) => f.id == id);
+
+    if (hasId(preferId)) return preferId;
+    if (hasId(_selectedFieldId)) return _selectedFieldId;
+    if (hasId(savedId)) return savedId;
+
+    if (preferAnalysisName != null && preferAnalysisName.isNotEmpty) {
+      final byAnalysis = loaded
+          .where((f) => f.plotNameForAnalysis == preferAnalysisName)
+          .toList();
+      if (byAnalysis.length == 1) return byAnalysis.first.id;
+    }
+    if (preferDisplayName != null && preferDisplayName.isNotEmpty) {
+      final byName =
+          loaded.where((f) => f.name == preferDisplayName).toList();
+      if (byName.length == 1) return byName.first.id;
+    }
+
+    return loaded.first.id;
+  }
+
+  void _selectField(String id, {bool persist = true}) {
+    if (!_fields.any((f) => f.id == id)) return;
+    final changed = _selectedFieldId != id;
+    setState(() {
+      _selectedFieldId = id;
+      _isFirstTime = false;
+    });
+    if (persist) ApiService.saveSelectedFieldId(id);
+    if (changed) {
+      PlotApiPrefetch.invalidate();
+      _fetchAndApplySoilData();
+      _refreshAlertsForSelectedPlot(force: true);
+    }
+  }
 
   // ────────────────────────────────────────────────────────────────
   // Convert one plot from GET /api/farmers/plots/ → FieldModel
@@ -391,21 +485,21 @@ class _AppNavigatorState extends State<AppNavigator> {
 
     if (!mounted) return;
     final loaded = plots.map((p) => _plotToField(p)).toList();
+    final savedId = selectId == null
+        ? await ApiService.loadSelectedFieldId()
+        : null;
+    final resolved = _resolveSelectedFieldId(
+      loaded,
+      preferId: selectId,
+      savedId: savedId,
+    );
     setState(() {
       _fields = loaded;
-      if (loaded.isNotEmpty) {
-        if (selectId != null && loaded.any((f) => f.id == selectId)) {
-          // Caller wants a specific plot selected (e.g. after adding a new one)
-          _selectedFieldId = selectId;
-        } else if (_selectedFieldId == null ||
-            !loaded.any((f) => f.id == _selectedFieldId)) {
-          _selectedFieldId = loaded.first.id;
-        }
-        // else: keep current selection — user is just browsing
-      } else {
-        _selectedFieldId = null;
-      }
+      _selectedFieldId = resolved;
     });
+    if (resolved != null) {
+      ApiService.saveSelectedFieldId(resolved);
+    }
   }
 
   // ────────────────────────────────────────────────────────────────
@@ -413,49 +507,49 @@ class _AppNavigatorState extends State<AppNavigator> {
   // ────────────────────────────────────────────────────────────────
   // ── Background soil data fetch ─────────────────────────────────────────
   Future<void> _fetchAndApplySoilData() async {
-    if (_fields.isEmpty) return;
+    final field = _currentField;
+    if (field == null) return;
     final today = DateTime.now().toString().split(' ')[0];
+    final plotName = field.plotNameForAnalysis;
+    if (plotName.isEmpty) return;
 
-    for (var i = 0; i < _fields.length; i++) {
-      final field = _fields[i];
-      final plotName = field.plotNameForAnalysis;
-      if (plotName.isEmpty) continue;
+    final pDate = field.plantationDate ?? today;
+    SoilNpkResult? npk;
+    SoilAnalysisResult? analysis;
 
-      final pDate = field.plantationDate ?? today;
-      SoilNpkResult? npk;
-      SoilAnalysisResult? analysis;
+    try {
+      npk = await SoilParamApi.fetchNpk(
+          plotName: plotName, plantationDate: pDate, endDate: today);
+    } catch (_) {}
 
-      try {
-        npk = await SoilParamApi.fetchNpk(
-            plotName: plotName, plantationDate: pDate, endDate: today);
-      } catch (_) {}
+    try {
+      analysis = await SoilParamApi.fetchAnalysis(
+          plotName: plotName, plantationDate: pDate, date: today);
+    } catch (_) {}
 
-      try {
-        analysis = await SoilParamApi.fetchAnalysis(
-            plotName: plotName, plantationDate: pDate, date: today);
-      } catch (_) {}
+    if (!mounted) return;
+    if (npk == null && analysis == null) return;
 
-      if (!mounted) return;
-      if (npk == null && analysis == null) continue;
+    final i = _fields.indexWhere((f) => f.id == field.id);
+    if (i < 0) return;
 
-      final existing = field.soilData;
-      final liveSoilData = SoilData(
-        nitrogen:   npk?.soilN       ?? existing.nitrogen,
-        phosphorus: npk?.soilP       ?? existing.phosphorus,
-        potassium:  npk?.soilK       ?? existing.potassium,
-        ph:         analysis?.ph     ?? existing.ph,
-        cec:        analysis?.cec    ?? existing.cec,
-        oc:         analysis?.oc     ?? existing.oc,
-        moisture:   existing.moisture,
-        bd:         existing.bd,
-        fe:         existing.fe,
-        soc:        existing.soc,
-      );
+    final existing = field.soilData;
+    final liveSoilData = SoilData(
+      nitrogen:   npk?.soilN       ?? existing.nitrogen,
+      phosphorus: npk?.soilP       ?? existing.phosphorus,
+      potassium:  npk?.soilK       ?? existing.potassium,
+      ph:         analysis?.ph     ?? existing.ph,
+      cec:        analysis?.cec    ?? existing.cec,
+      oc:         analysis?.oc     ?? existing.oc,
+      moisture:   existing.moisture,
+      bd:         existing.bd,
+      fe:         existing.fe,
+      soc:        existing.soc,
+    );
 
-      setState(() {
-        _fields = List.of(_fields)..[i] = _fields[i].copyWithSoilData(liveSoilData);
-      });
-    }
+    setState(() {
+      _fields = List.of(_fields)..[i] = _fields[i].copyWithSoilData(liveSoilData);
+    });
   }
 
   Future<void> _handleLoginSuccess(Map<String, dynamic> data) async {
@@ -488,7 +582,7 @@ class _AppNavigatorState extends State<AppNavigator> {
       return;
     }
 
-    _selectedFieldId = _fields.first.id;
+    // Selection restored in _fetchAndLoadPlots (saved plot or first plot).
 
     // ── Step 1: Load cached alerts instantly (fast) ──────────────
     final cachedAlertMaps = await ApiService.loadAlertsCache();
@@ -507,6 +601,14 @@ class _AppNavigatorState extends State<AppNavigator> {
       if (!existingIds.contains(a.id)) _actionableAlerts.add(a);
     }
 
+    final field = _currentField;
+    if (field != null) {
+      PlotApiPrefetch.scheduleWarmFarmStatusLayers(field);
+      PlotApiPrefetch.schedulePrefetchForField(field);
+    }
+
+    if (!mounted) return;
+
     setState(() {
       _loading = false;
       _view = AppView.alertFeed;
@@ -514,11 +616,9 @@ class _AppNavigatorState extends State<AppNavigator> {
 
     _fetchAndApplySoilData();
 
-    // ── Step 3: Refresh from live APIs in background ──────────────
-    AlertFeedGenerator.generateAndCache(_fields).then((fresh) {
-      if (mounted) setState(() => _actionableAlerts = fresh);
-    }).catchError((_) {});
+    _refreshAlertsForSelectedPlot();
   }
+
 
   // ────────────────────────────────────────────────────────────────
   // After registration completes
@@ -652,6 +752,7 @@ class _AppNavigatorState extends State<AppNavigator> {
       _view = AppView.dashboard;
       _loading = false;
     });
+    ApiService.saveSelectedFieldId(id);
 
     // ── Step 2: Silently refresh from server in the background ──────
     // If server returns the plot, replace the local copy with the
@@ -665,15 +766,14 @@ class _AppNavigatorState extends State<AppNavigator> {
         if (!mounted) return;
         // Cache the fresh server data
         ApiService.savePlotsCache(plots);
-        setState(() {
-          _fields = loaded;
-          // Keep the newly added plot selected
-          if (loaded.any((f) => f.id == id)) {
-            _selectedFieldId = id;
-          } else if (!loaded.any((f) => f.id == _selectedFieldId)) {
-            _selectedFieldId = loaded.last.id;
-          }
-        });
+        final resolved = _resolveSelectedFieldId(
+          loaded,
+          preferId: id,
+          preferAnalysisName: analysisName,
+          preferDisplayName: displayName,
+        );
+        setState(() => _fields = loaded);
+        if (resolved != null) _selectField(resolved);
       } catch (_) {
         // Silently ignore — local field is already showing correctly
       }
@@ -694,6 +794,9 @@ class _AppNavigatorState extends State<AppNavigator> {
       _fields = updated;
       if (_selectedFieldId == id) _selectedFieldId = updated.first.id;
     });
+    if (_selectedFieldId != null) {
+      ApiService.saveSelectedFieldId(_selectedFieldId!);
+    }
 
     // Call server to delete from database
     final success = await ApiService.deletePlot(id);
@@ -720,11 +823,9 @@ class _AppNavigatorState extends State<AppNavigator> {
     final field = _fields.firstWhere((f) => f.id == id, orElse: () => _fields.first);
     final oldName = field.name;
 
-    // Optimistic local update for snappy UI
+    // Optimistic local update — display name only; analysis APIs use plot_name/field_id.
     setState(() => _fields = _fields
-        .map((f) => f.id == id
-            ? f.copyWith(name: name, plotNameForAnalysis: name)
-            : f)
+        .map((f) => f.id == id ? f.copyWith(name: name) : f)
         .toList());
 
     // Persist to backend — PUT /api/farmers/plots/{id}/
@@ -738,9 +839,7 @@ class _AppNavigatorState extends State<AppNavigator> {
     if (!ok && mounted) {
       // Revert to original name on failure
       setState(() => _fields = _fields
-          .map((f) => f.id == id
-              ? f.copyWith(name: oldName, plotNameForAnalysis: oldName)
-              : f)
+          .map((f) => f.id == id ? f.copyWith(name: oldName) : f)
           .toList());
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -765,14 +864,15 @@ class _AppNavigatorState extends State<AppNavigator> {
       (f) => f.id == alert.fieldId,
       orElse: () => _fields.first,
     );
+    _selectField(field.id);
     setState(() {
-      _selectedFieldId  = field.id;
-      _pendingAlert     = alert;
-      _view             = AppView.dashboard;
+      _pendingAlert = alert;
+      _view         = AppView.dashboard;
     });
   }
 
   Future<void> _handleLogout() async {
+    PlotApiPrefetch.invalidate();
     await ApiService.logout();
     setState(() {
       _fields          = [];
@@ -864,6 +964,7 @@ class _AppNavigatorState extends State<AppNavigator> {
           alerts: _actionableAlerts,
           onSkip: () => setState(() => _view = AppView.dashboard),
           onAlertTap: _onAlertTap,
+          onRefreshAlerts: () => _refreshAlertsForSelectedPlot(force: true),
         );
 
       case AppView.dashboard:
@@ -879,7 +980,9 @@ class _AppNavigatorState extends State<AppNavigator> {
           );
         }
         return DashboardScreen(
-          key: ValueKey('${_selectedFieldId}_${_pendingAlert?.id}'),
+          // Only remount when the selected field changes — not when alert pin
+          // is set/cleared (that was refiring every API on each alert tap).
+          key: ValueKey(_selectedFieldId ?? 'default'),
           field:           _currentField!,
           fields:          _fields,
           alerts:          _alerts,
@@ -888,7 +991,7 @@ class _AppNavigatorState extends State<AppNavigator> {
           longestStreak:   _longest,
           isNewDayOpen:    _newDayOpen,
           isFirstTime:     _isFirstTime,
-          onSelectField:   (id) => setState(() { _selectedFieldId = id; _isFirstTime = false; }),
+          onSelectField:   _selectField,
           onDeleteField:   _deleteField,
           onRenameField:   _renameField,
           onAddNewField:   () => setState(() => _view = AppView.addPlot),

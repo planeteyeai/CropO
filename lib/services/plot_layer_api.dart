@@ -5,7 +5,9 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:http/http.dart' as http;
+import 'package:latlong2/latlong.dart';
 import '../config/app_env.dart';
+import 'api_response_cache.dart';
 
 // ═══════════════════════════════════════════════════════════════════════════
 //  HOTSPOT DETECTOR
@@ -188,10 +190,31 @@ class _HotspotResult {
 class SoilMoistureApi {
   static String get baseUrl => AppEnv.plotLayerBaseUrl;
 
+  static String _key(String plotName) => 'soil_moisture:${plotName.trim()}';
+
+  static void clearCache([String? plotName]) {
+    if (plotName == null) {
+      ApiResponseCache.invalidatePrefix('soil_moisture:');
+      return;
+    }
+    ApiResponseCache.invalidate(_key(plotName));
+  }
+
+  static bool hasCached(String plotName) =>
+      ApiResponseCache.contains(_key(plotName));
+
   /// Fetches soil moisture stack for [plotName].
   /// Endpoint (preferred): GET {baseUrl}/irrigation-and-soil-moisture?plot_name={plotName}
   /// Fallback:             GET {baseUrl}/soil-moisture/{plotName}
   static Future<SoilMoistureResult> fetch(String plotName) async {
+    final p = plotName.trim();
+    if (p.isEmpty) {
+      throw const SoilMoistureApiException('plot_name is empty');
+    }
+    return ApiResponseCache.getOrFetch(_key(p), () => _fetchUncached(p));
+  }
+
+  static Future<SoilMoistureResult> _fetchUncached(String plotName) async {
     // Prefer new Railway endpoint used by curl:
     //   /irrigation-and-soil-moisture?plot_name=11
     final preferred = Uri.parse('$baseUrl/irrigation-and-soil-moisture')
@@ -229,7 +252,10 @@ class SoilMoistureApi {
     // them from the legacy endpoint when missing.
     if (preferredResult.latitude == 0.0 && preferredResult.longitude == 0.0) {
       try {
-        final legacy = await _fetchLegacy(plotName);
+        final legacy = await ApiResponseCache.getOrFetch(
+          'soil_moisture_legacy:${plotName.trim()}',
+          () => _fetchLegacy(plotName),
+        );
         return SoilMoistureResult(
           plotName: preferredResult.plotName.isNotEmpty
               ? preferredResult.plotName
@@ -370,9 +396,78 @@ class SoilMoistureResult {
 class PlotLayerApi {
   static String get baseUrl => AppEnv.plotLayerBaseUrl;
 
-  /// Cached responses — avoids duplicate API calls (bg prefetch + GROWTH tap).
-  static final Map<String, PlotLayerResponse> _cache = {};
-  static final Map<String, Future<PlotLayerResponse>> _inflight = {};
+  /// Leaflet-style `{z}/{x}/{y}` template from API `features[0].properties.tile_url`.
+  static String normalizeGeeTileUrl(String template) {
+    var t = template.trim();
+    if (t.isEmpty) return t;
+    t = t
+        .replaceAll('{Z}', '{z}')
+        .replaceAll('{X}', '{x}')
+        .replaceAll('{Y}', '{y}');
+    return t;
+  }
+
+  /// Same as the HTML test page: `features[0].properties.tile_url`.
+  static String? tileUrlFromGeoJson(Map<String, dynamic> json) {
+    final feats = json['features'];
+    if (feats is! List || feats.isEmpty) return null;
+    final f0 = feats.first;
+    if (f0 is! Map<String, dynamic>) return null;
+    final props = f0['properties'];
+    if (props is! Map<String, dynamic>) return null;
+    final u = props['tile_url'];
+    if (u is! String || u.isEmpty) return null;
+    return normalizeGeeTileUrl(u);
+  }
+
+  /// AOI bounds from `features[0].geometry` — used to `fitBounds` like Leaflet.
+  static LatLngBounds? boundsFromGeoJson(Map<String, dynamic> json) {
+    final feats = json['features'];
+    if (feats is! List || feats.isEmpty) return null;
+    final f0 = feats.first;
+    if (f0 is! Map<String, dynamic>) return null;
+    return boundsFromGeometry(f0['geometry']);
+  }
+
+  static LatLngBounds? boundsFromGeometry(dynamic geometry) {
+    if (geometry is! Map<String, dynamic>) return null;
+    final type = geometry['type'] as String?;
+    final coords = geometry['coordinates'];
+    final points = <LatLng>[];
+
+    void addRing(List ring) {
+      for (final pt in ring) {
+        if (pt is List && pt.length >= 2) {
+          points.add(LatLng(
+            (pt[1] as num).toDouble(),
+            (pt[0] as num).toDouble(),
+          ));
+        }
+      }
+    }
+
+    if (type == 'Polygon' && coords is List && coords.isNotEmpty) {
+      final ring = coords.first;
+      if (ring is List) addRing(ring);
+    } else if (type == 'MultiPolygon' && coords is List) {
+      for (final poly in coords) {
+        if (poly is List && poly.isNotEmpty && poly.first is List) {
+          addRing(poly.first as List);
+        }
+      }
+    } else if (type == 'Point' && coords is List && coords.length >= 2) {
+      points.add(LatLng(
+        (coords[1] as num).toDouble(),
+        (coords[0] as num).toDouble(),
+      ));
+    }
+
+    if (points.isEmpty) return null;
+    return LatLngBounds.fromPoints(points);
+  }
+
+  static String _layerKey(String kind, String plotName) =>
+      'plot_layer:$kind:${plotName.trim()}';
 
   static Future<PlotLayerResponse> fetchGrowth(String plotName) =>
       _cachedFetch('growth', plotName, () =>
@@ -402,31 +497,32 @@ class PlotLayerApi {
     String kind,
     String plotName,
     Future<PlotLayerResponse> Function() load,
-  ) {
-    final key = '$kind:${plotName.trim()}';
-    final hit = _cache[key];
-    if (hit != null) return Future.value(hit);
-    return _inflight.putIfAbsent(key, () async {
-      try {
-        final res = await load();
-        _cache[key] = res;
-        return res;
-      } finally {
-        _inflight.remove(key);
-      }
-    });
-  }
+  ) =>
+      ApiResponseCache.getOrFetch(_layerKey(kind, plotName), load);
 
   static void clearCache([String? plotName]) {
     if (plotName == null) {
-      _cache.clear();
-      _inflight.clear();
+      ApiResponseCache.invalidatePrefix('plot_layer:');
       return;
     }
     final p = plotName.trim();
-    _cache.removeWhere((k, _) => k.endsWith(':$p'));
-    _inflight.removeWhere((k, _) => k.endsWith(':$p'));
+    ApiResponseCache.invalidateWhere((k) => k.endsWith(':$p'));
   }
+
+  /// True when all four FARM STATUS layer responses are cached.
+  static bool hasFarmStatusCache(String plotName, [String? endDate]) {
+    final p = plotName.trim();
+    if (p.isEmpty) return false;
+    final d = endDate ?? DateTime.now().toIso8601String().split('T').first;
+    return ApiResponseCache.contains(_layerKey('growth', p)) &&
+        ApiResponseCache.contains(_layerKey('water', p)) &&
+        ApiResponseCache.contains(_layerKey('soil:$d', p)) &&
+        ApiResponseCache.contains(_layerKey('pest:$d', p));
+  }
+
+  /// @deprecated Use [hasFarmStatusCache].
+  static bool hasWarmCache(String plotName, [String? endDate]) =>
+      hasFarmStatusCache(plotName, endDate);
 
   static const _acceptJson = {'Accept': 'application/json'};
   static const _jsonHeaders = {
@@ -531,6 +627,105 @@ class PlotLayerApiException implements Exception {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
+//  ET COMPUTE API — POST /plots/{plot}/compute-et/
+//  Cached 30 minutes (server updates ~hourly).
+// ═══════════════════════════════════════════════════════════════════════════
+
+class EtHourPoint {
+  final int hour;
+  final double etMm;
+  const EtHourPoint(this.hour, this.etMm);
+}
+
+class EtComputeResult {
+  final double? etMmPerDay;
+  final List<EtHourPoint> hourly;
+  const EtComputeResult({this.etMmPerDay, this.hourly = const []});
+}
+
+class EtComputeApi {
+  EtComputeApi._();
+
+  static String get baseUrl => AppEnv.plotLayerBaseUrl;
+  static const Duration cacheTtl = Duration(minutes: 30);
+
+  static String _key(String plotName) {
+    final today = DateTime.now().toIso8601String().split('T').first;
+    return 'compute_et:${plotName.trim()}:$today';
+  }
+
+  static EtComputeResult? peek(String plotName) =>
+      ApiResponseCache.peek<EtComputeResult>(_key(plotName));
+
+  static void clearCache([String? plotName]) {
+    if (plotName == null) {
+      ApiResponseCache.invalidatePrefix('compute_et:');
+      return;
+    }
+    ApiResponseCache.invalidateWhere((k) => k.startsWith('compute_et:${plotName.trim()}:'));
+  }
+
+  static Future<EtComputeResult> fetch(String plotName, {bool force = false}) {
+    final p = plotName.trim();
+    if (p.isEmpty) {
+      return Future.value(const EtComputeResult());
+    }
+    return ApiResponseCache.getOrFetch(
+      _key(p),
+      () => _fetchUncached(p),
+      ttl: cacheTtl,
+      force: force,
+    );
+  }
+
+  static Future<EtComputeResult> _fetchUncached(String plotName) async {
+    final today = DateTime.now().toIso8601String().split('T').first;
+    final uri = Uri.parse('$baseUrl/plots/$plotName/compute-et/').replace(
+      queryParameters: {'start_date': today, 'end_date': today},
+    );
+
+    final r = await http
+        .post(uri, headers: const {'Accept': 'application/json'})
+        .timeout(const Duration(seconds: 30));
+
+    if (r.statusCode != 200) {
+      throw EtComputeApiException('HTTP ${r.statusCode}: ${r.body}');
+    }
+
+    final j = jsonDecode(r.body);
+    if (j is! Map<String, dynamic>) {
+      throw const EtComputeApiException('Invalid JSON');
+    }
+
+    final daily = (j['ET_mean_mm_per_day'] as num?)?.toDouble();
+    final rawHourly = j['hourly_records_et'] as List?;
+    final hours = <EtHourPoint>[];
+    if (rawHourly != null) {
+      for (final entry in rawHourly) {
+        if (entry is! Map) continue;
+        final timeStr = entry['time'] as String? ?? '';
+        final val =
+            (entry['et0_fao_evapotranspiration'] as num?)?.toDouble() ?? 0.0;
+        final parts = timeStr.split('T');
+        var hour = 0;
+        if (parts.length >= 2) {
+          hour = int.tryParse(parts[1].split(':')[0]) ?? 0;
+        }
+        hours.add(EtHourPoint(hour, val));
+      }
+    }
+    return EtComputeResult(etMmPerDay: daily, hourly: hours);
+  }
+}
+
+class EtComputeApiException implements Exception {
+  final String message;
+  const EtComputeApiException(this.message);
+  @override
+  String toString() => message;
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
 //  WATER REMAIN API — GET /water-remain?plot_name=...
 //  Returns available water volume for the plot.
 // ═══════════════════════════════════════════════════════════════════════════
@@ -538,21 +733,22 @@ class PlotLayerApiException implements Exception {
 class WaterRemainApi {
   static String get baseUrl => AppEnv.plotLayerBaseUrl;
 
-  static final Map<String, double> _cache = {};
+  static String _key(String plotName) => 'water_remain:${plotName.trim()}';
 
   static void clearCache([String? plotName]) {
     if (plotName == null) {
-      _cache.clear();
+      ApiResponseCache.invalidatePrefix('water_remain:');
       return;
     }
-    _cache.remove(plotName.trim());
+    ApiResponseCache.invalidate(_key(plotName));
   }
 
   static Future<double> fetchLiters({required String plotName}) async {
     final p = plotName.trim();
-    final cached = _cache[p];
-    if (cached != null) return cached;
+    return ApiResponseCache.getOrFetch(_key(p), () => _fetchLitersUncached(p));
+  }
 
+  static Future<double> _fetchLitersUncached(String p) async {
     final uri = Uri.parse('$baseUrl/water-remain')
         .replace(queryParameters: {'plot_name': p});
     try {
@@ -570,8 +766,6 @@ class WaterRemainApi {
       if (d is! Map<String, dynamic>) {
         throw const WaterRemainApiException('Invalid JSON');
       }
-      // API response shape is a time series; `water_remain_liters` lives in the
-      // latest entry of `time_series`.
       double? liters;
 
       final ts = d['time_series'];
@@ -589,7 +783,6 @@ class WaterRemainApi {
       }
 
       liters ??= (() {
-        // Fallback to any top-level summary if present.
         final v = d['total_water_remain_liters'];
         return (v is num) ? v.toDouble() : double.tryParse('$v');
       })();
@@ -597,7 +790,6 @@ class WaterRemainApi {
       if (liters == null) {
         throw const WaterRemainApiException('Missing water_remain_liters');
       }
-      _cache[p] = liters;
       return liters;
     } catch (e) {
       if (e is WaterRemainApiException) rethrow;
@@ -616,12 +808,54 @@ class WaterRemainApiException implements Exception {
 // ═══════════════════════════════════════════════════════════════════════════
 //  PIXEL STATUS API  — GET /pixel-status
 //  Returns pixel-wise analysis for a specific lat/lng point.
-//  API docs: https://cropoappapis.up.railway.app/docs
+//  API docs: https://cropoappapis.up.railway.app
+
+
 //  Parameters: lat (required), lon (required), end_date (optional), as_of (optional)
 // ═══════════════════════════════════════════════════════════════════════════
 
 class PixelStatusApi {
   static String get baseUrl => AppEnv.plotLayerBaseUrl;
+
+  static String _plotKey(String plotName, String? endDate) {
+    final d = endDate ?? DateTime.now().toIso8601String().split('T').first;
+    return 'pixel_status:plot:${plotName.trim()}:$d';
+  }
+
+  static String _pointKey(double lat, double lon, String? endDate) {
+    final d = endDate ?? DateTime.now().toIso8601String().split('T').first;
+    return 'pixel_status:point:${lat.toStringAsFixed(5)}:'
+        '${lon.toStringAsFixed(5)}:$d';
+  }
+
+  static void clearCache([String? plotName]) {
+    if (plotName == null) {
+      ApiResponseCache.invalidatePrefix('pixel_status:');
+      return;
+    }
+    final p = plotName.trim();
+    ApiResponseCache.invalidateWhere((k) => k.contains(':plot:$p:'));
+  }
+
+  static Future<Map<String, dynamic>> _fetchPlotGrid({
+    required String plotName,
+    String? endDate,
+  }) =>
+      ApiResponseCache.getOrFetch(
+        _plotKey(plotName, endDate),
+        () => _fetchPlotGridUncached(plotName: plotName, endDate: endDate),
+      );
+
+  /// Prefetch full pixel grid for a plot (used on field select / login).
+  static Future<void> warmPlotGrid({
+    required String plotName,
+    String? endDate,
+  }) async {
+    await _fetchPlotGrid(plotName: plotName, endDate: endDate);
+  }
+
+  static bool hasPlotGridCached(String plotName, [String? endDate]) =>
+      ApiResponseCache.contains(_plotKey(plotName, endDate));
 
   /// Fetch pixel-wise status for a specific coordinate.
   /// [lat] and [lon] are required. [endDate] is optional (yyyy-MM-dd).
@@ -631,46 +865,54 @@ class PixelStatusApi {
     String? endDate,
     String? plotName,
   }) async {
-    final params = <String, String>{
-      'lat': lat.toStringAsFixed(7),
-      'lon': lon.toStringAsFixed(7),
-    };
-    if (endDate != null && endDate.isNotEmpty) params['end_date'] = endDate;
+    final key = _pointKey(lat, lon, endDate);
+    return ApiResponseCache.getOrFetch(key, () async {
+      final params = <String, String>{
+        'lat': lat.toStringAsFixed(7),
+        'lon': lon.toStringAsFixed(7),
+      };
+      if (endDate != null && endDate.isNotEmpty) params['end_date'] = endDate;
 
-    final uri = Uri.parse('$baseUrl/pixel-status').replace(queryParameters: params);
-    try {
-      final r = await http
-          .get(uri, headers: const {'Accept': 'application/json'})
-          .timeout(const Duration(seconds: 60));
+      final uri =
+          Uri.parse('$baseUrl/pixel-status').replace(queryParameters: params);
+      try {
+        final r = await http
+            .get(uri, headers: const {'Accept': 'application/json'})
+            .timeout(const Duration(seconds: 60));
 
-      // If API returns validation error (422) on web, fall back to plot_name mode
-      if (r.statusCode != 200) {
-        if (r.statusCode == 422 && plotName != null && plotName.trim().isNotEmpty) {
-          return fetchFromPlot(
-            plotName: plotName.trim(),
+        if (r.statusCode != 200) {
+          if (r.statusCode == 422 &&
+              plotName != null &&
+              plotName.trim().isNotEmpty) {
+            return fetchFromPlot(
+              plotName: plotName.trim(),
+              lat: lat,
+              lon: lon,
+              endDate: endDate,
+            );
+          }
+          throw PixelStatusApiException('HTTP ${r.statusCode}: ${r.body}');
+        }
+
+        final decoded = jsonDecode(r.body);
+        if (decoded is! Map<String, dynamic>) {
+          throw const PixelStatusApiException('Invalid JSON');
+        }
+
+        if (decoded['pixels'] is List) {
+          return PixelStatusResult.fromNearestPixelGrid(
+            decoded,
             lat: lat,
             lon: lon,
-            endDate: endDate,
           );
         }
-        throw PixelStatusApiException('HTTP ${r.statusCode}: ${r.body}');
-      }
 
-      final decoded = jsonDecode(r.body);
-      if (decoded is! Map<String, dynamic>) {
-        throw const PixelStatusApiException('Invalid JSON');
+        return PixelStatusResult.fromJson(decoded);
+      } catch (e) {
+        if (e is PixelStatusApiException) rethrow;
+        throw PixelStatusApiException('Network error: $e');
       }
-
-      // Some server modes return a per-plot pixel grid instead of a single point
-      if (decoded['pixels'] is List) {
-        return PixelStatusResult.fromNearestPixelGrid(decoded, lat: lat, lon: lon);
-      }
-
-      return PixelStatusResult.fromJson(decoded);
-    } catch (e) {
-      if (e is PixelStatusApiException) rethrow;
-      throw PixelStatusApiException('Network error: $e');
-    }
+    });
   }
 
   /// Fallback: GET /pixel-status?plot_name=... returns a pixel grid.
@@ -681,25 +923,58 @@ class PixelStatusApi {
     required double lon,
     String? endDate,
   }) async {
+    final decoded = await _fetchPlotGrid(plotName: plotName, endDate: endDate);
+    return PixelStatusResult.fromNearestPixelGrid(decoded, lat: lat, lon: lon);
+  }
+
+  static Future<Map<String, dynamic>> _fetchPlotGridUncached({
+    required String plotName,
+    String? endDate,
+  }) async {
     final params = <String, String>{'plot_name': plotName};
     if (endDate != null && endDate.isNotEmpty) params['end_date'] = endDate;
     final uri = Uri.parse('$baseUrl/pixel-status').replace(queryParameters: params);
-    try {
-      final r = await http
-          .get(uri, headers: const {'Accept': 'application/json'})
-          .timeout(const Duration(seconds: 90));
-      if (r.statusCode != 200) {
-        throw PixelStatusApiException('HTTP ${r.statusCode}: ${r.body}');
+    // Cold GEE runs can take ~90s; Railway edge may return 502 while the app
+    // still warms cache — one retry after a short pause is usually enough.
+    const timeout = Duration(seconds: 120);
+    Object? lastError;
+    for (var attempt = 0; attempt < 2; attempt++) {
+      if (attempt > 0) {
+        await Future.delayed(const Duration(seconds: 8));
       }
-      final decoded = jsonDecode(r.body);
-      if (decoded is! Map<String, dynamic>) {
-        throw const PixelStatusApiException('Invalid JSON');
+      try {
+        final r = await http
+            .get(uri, headers: const {'Accept': 'application/json'})
+            .timeout(timeout);
+        if (r.statusCode == 502 || r.statusCode == 503 || r.statusCode == 504) {
+          lastError = PixelStatusApiException(
+            'Server busy (HTTP ${r.statusCode}). Satellite data is still loading…',
+          );
+          continue;
+        }
+        if (r.statusCode != 200) {
+          throw PixelStatusApiException('HTTP ${r.statusCode}: ${r.body}');
+        }
+        final decoded = jsonDecode(r.body);
+        if (decoded is! Map<String, dynamic>) {
+          throw const PixelStatusApiException('Invalid JSON');
+        }
+        return decoded;
+      } on TimeoutException {
+        lastError = const PixelStatusApiException(
+          'Pixel analysis timed out. First load can take 1–2 minutes — tap again.',
+        );
+      } catch (e) {
+        if (e is PixelStatusApiException) {
+          lastError = e;
+        } else {
+          lastError = PixelStatusApiException('Network error: $e');
+        }
       }
-      return PixelStatusResult.fromNearestPixelGrid(decoded, lat: lat, lon: lon);
-    } catch (e) {
-      if (e is PixelStatusApiException) rethrow;
-      throw PixelStatusApiException('Network error: $e');
     }
+    throw lastError is PixelStatusApiException
+        ? lastError
+        : PixelStatusApiException('Request failed: $lastError');
   }
 }
 
@@ -792,7 +1067,10 @@ class PixelStatusResult {
     double? etoLatestHour;
     final rawSeries = values?['eto_last_two_hours'] ?? d['eto_last_two_hours'];
     if (rawSeries is List && rawSeries.isNotEmpty) {
-      etoSeries = rawSeries.whereType<Map>().map((m) => Map<String, dynamic>.from(m as Map)).toList();
+      etoSeries = rawSeries
+          .where((e) => e is Map)
+          .map((m) => Map<String, dynamic>.from(m as Map))
+          .toList();
       var sum = 0.0;
       for (final e in etoSeries) {
         final mm = e['eto_mm'];
@@ -849,15 +1127,16 @@ class PixelStatusResult {
 
     for (final p in pixels) {
       if (p is! Map) continue;
-      final plat = (p['latitude'] as num?)?.toDouble();
-      final plon = (p['longitude'] as num?)?.toDouble();
+      final pm = Map<String, dynamic>.from(p);
+      final plat = (pm['latitude'] as num?)?.toDouble();
+      final plon = (pm['longitude'] as num?)?.toDouble();
       if (plat == null || plon == null) continue;
       final dLat = plat - lat;
       final dLon = plon - lon;
       final d2 = dLat * dLat + dLon * dLon;
       if (d2 < bestD) {
         bestD = d2;
-        best = Map<String, dynamic>.from(p as Map);
+        best = pm;
       }
     }
 
@@ -956,6 +1235,8 @@ class PlotLayerResponse {
   /// properties from features[0] — plot_name, area_acres, tile_url, dates, etc.
   final Map<String, dynamic>? featureProperties;
   final Map<String, dynamic> raw;
+  /// AOI from features[0].geometry — fit map like Leaflet `fitBounds`.
+  final LatLngBounds? aoiBounds;
   /// Exact lat/lng of the highest-risk pixel cluster from GeoJSON features
   /// — same point the heatmap tile shows as the hotspot
   final double? hotspotLat;
@@ -966,9 +1247,14 @@ class PlotLayerResponse {
     required this.pixelSummary,
     required this.featureProperties,
     required this.raw,
+    this.aoiBounds,
     this.hotspotLat,
     this.hotspotLng,
   });
+
+  /// Normalized GEE template for flutter_map / Leaflet `{z}/{x}/{y}`.
+  String? get normalizedTileUrl =>
+      tileUrl == null ? null : PlotLayerApi.normalizeGeeTileUrl(tileUrl!);
 
   double? _pct(String key) =>
       (pixelSummary?[key] as num?)?.toDouble();
@@ -1108,7 +1394,8 @@ class PlotLayerResponse {
 
   factory PlotLayerResponse.fromJson(Map<String, dynamic> json) {
     final ps = json['pixel_summary'];
-    String? tile;
+    String? tile = tileUrlFromGeoJson(json);
+    final aoiBounds = boundsFromGeoJson(json);
     double? hotLat, hotLng;
     Map<String, dynamic>? featureProps;
 
@@ -1118,18 +1405,18 @@ class PlotLayerResponse {
       Map<String, dynamic>? bestFeature;
       double bestScore = -1;
 
+      final f0 = feats.first;
+      if (f0 is Map<String, dynamic>) {
+        final props0 = f0['properties'];
+        if (props0 is Map<String, dynamic>) featureProps = props0;
+      }
+
       for (final f in feats) {
         if (f is! Map<String, dynamic>) continue;
         final props = f['properties'];
 
         if (featureProps == null && props is Map<String, dynamic>) {
           featureProps = props;
-        }
-
-        // Extract tile_url from first feature
-        if (tile == null && props is Map<String, dynamic>) {
-          final u = props['tile_url'];
-          if (u is String && u.isNotEmpty) tile = u;
         }
 
         // Find highest risk score — APIs use different field names
@@ -1214,6 +1501,7 @@ class PlotLayerResponse {
       pixelSummary:      ps is Map<String, dynamic> ? ps : null,
       featureProperties: featureProps,
       raw:               json,
+      aoiBounds:         aoiBounds,
       hotspotLat:        hotLat,
       hotspotLng:        hotLng,
     );

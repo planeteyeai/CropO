@@ -23,6 +23,7 @@ import '../widgets/weather_alert_banner.dart';
 import '../widgets/cluster_fab.dart';
 import '../services/weather_service.dart';
 import '../services/plot_layer_api.dart';
+import '../services/plot_api_prefetch.dart';
 import '../services/soil_param_api.dart';
 import 'side_panels.dart';
 import 'face_auth_screen.dart';
@@ -102,6 +103,7 @@ class _DashboardScreenState extends State<DashboardScreen>
   final MapController _mapCtrl    = MapController();
   final MapController _miniMapCtrl = MapController();
   StreamSubscription<MapEvent>? _mapSyncSub;
+  Timer? _miniMapSyncDebounce;
 
   LatLng? _userPos;
   bool _showingUserLoc = false; // toggles between user location and field
@@ -152,6 +154,11 @@ class _DashboardScreenState extends State<DashboardScreen>
   Map<String, String> _bgValues = {};
   bool _bgFetching = false;
   bool _bgReady    = false;
+  /// Incremented on plot switch — stale API responses are ignored.
+  int _bgFetchGen = 0;
+  int _bgLastRetryGen = -1;
+  int _waterFetchGen = 0;
+  int _layerFetchGen = 0;
   // Tap position for the floating popup
   Offset _popupTapPos = Offset.zero;
   // Tapped lat/lng for pixel-status API call
@@ -200,6 +207,10 @@ class _DashboardScreenState extends State<DashboardScreen>
   late Animation<double>   _latAnim;
   late Animation<double>   _lngAnim;
   bool _zoomInDone = false;
+  /// False during Earth fly-in / fit-bounds so stray pointer events do not
+  /// open Field Stats or call /pixel-status on first dashboard paint.
+  bool _mapTapsEnabled = false;
+  Timer? _mapTapEnableTimer;
   LatLng? _zoomTarget;
 
   @override
@@ -248,17 +259,28 @@ class _DashboardScreenState extends State<DashboardScreen>
     // Trigger the fly-in after the map is ready
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _startZoomIn(widget.field);
-      // Start syncing mini-map with every main-map camera change
+      // Sync mini-map to main map only while a layer is active.
       _mapSyncSub = _mapCtrl.mapEventStream.listen((event) {
-        if (!mounted) return;
-        try {
-          _miniMapCtrl.move(event.camera.center, event.camera.zoom);
-        } catch (_) {}
+        if (!mounted || _plotAnalysisTileUrls.isEmpty) return;
+        _miniMapSyncDebounce?.cancel();
+        _miniMapSyncDebounce = Timer(const Duration(milliseconds: 40), () {
+          if (!mounted || _plotAnalysisTileUrls.isEmpty) return;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted) return;
+            try {
+              final z = event.camera.zoom.clamp(10.0, 18.0);
+              _miniMapCtrl.move(event.camera.center, z);
+            } catch (_) {}
+          });
+        });
       });
     });
 
-    // Pre-fetch field analysis values in background so popup shows instantly
-    WidgetsBinding.instance.addPostFrameCallback((_) => _bgFetchValues());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      PlotApiPrefetch.scheduleWarmFarmStatusLayers(widget.field);
+      PlotApiPrefetch.schedulePrefetchForField(widget.field);
+      _bgFetchValues();
+    });
 
     // Show streak celebration toast on the first frame if this is a new day open
     if (widget.isNewDayOpen && widget.streak > 0) {
@@ -515,6 +537,8 @@ class _DashboardScreenState extends State<DashboardScreen>
   // Fetch the analysis layer and apply the tile heatmap to the map
   // This is exactly what the FARM STATUS cluster buttons do
   Future<void> _openEngageLayer(String layerLabel) async {
+    final gen = ++_layerFetchGen;
+    final fieldId = widget.field.id;
     final plot  = widget.field.plotNameForAnalysis;
     if (plot.isEmpty) return;
     final today = DateTime.now().toString().split(' ')[0];
@@ -537,21 +561,34 @@ class _DashboardScreenState extends State<DashboardScreen>
         default: return;
       }
 
-      final url = res.tileUrl;
+      final url = res.normalizedTileUrl;
       if (url == null || url.isEmpty) return;
 
-      if (mounted) {
+      if (mounted &&
+          gen == _layerFetchGen &&
+          fieldId == widget.field.id) {
         setState(() {
           _plotAnalysisTileUrls.clear();
           _plotAnalysisTileUrls[layerLabel] = url;
           _activePlotLayerResponse = res;
-          _showLayerTiles = false;
+          _showLayerTiles = true;
         });
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && _plotAnalysisTileUrls.isNotEmpty) {
-            setState(() => _showLayerTiles = true);
-          }
-        });
+        final bounds = res.aoiBounds;
+        if (bounds != null) {
+          _mapCtrl.fitCamera(CameraFit.bounds(
+            bounds: bounds,
+            padding: const EdgeInsets.all(48),
+            maxZoom: 18,
+          ));
+          _geeTileProvider.warmForBounds(url, bounds, 16);
+        } else {
+          final center = LatLng(
+            widget.field.center[0],
+            widget.field.center[1],
+          );
+          final zoom = _mapCtrl.camera.zoom.round().clamp(10, 18);
+          _geeTileProvider.warmAround(url, center, zoom);
+        }
       }
     } catch (e) {
       dev.log('_openEngageLayer $layerLabel error: $e');
@@ -655,18 +692,24 @@ class _DashboardScreenState extends State<DashboardScreen>
   }
 
   Future<void> _fetchWaterRemain() async {
+    final gen = ++_waterFetchGen;
+    final fieldId = widget.field.id;
     final plot = widget.field.plotNameForAnalysis.trim();
     if (plot.isEmpty) return;
     if (mounted) setState(() => _waterRemainLoading = true);
     try {
       final liters = await WaterRemainApi.fetchLiters(plotName: plot);
-      if (!mounted) return;
+      if (!mounted || gen != _waterFetchGen || fieldId != widget.field.id) {
+        return;
+      }
       setState(() {
         _waterRemainLiters = liters;
         _waterRemainLoading = false;
       });
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || gen != _waterFetchGen || fieldId != widget.field.id) {
+        return;
+      }
       setState(() => _waterRemainLoading = false);
     }
   }
@@ -674,6 +717,8 @@ class _DashboardScreenState extends State<DashboardScreen>
   @override
   void dispose() {
     _mapSyncSub?.cancel();
+    _miniMapSyncDebounce?.cancel();
+    _mapTapEnableTimer?.cancel();
     _popupDismissTimer?.cancel();
     _engageTimer?.cancel();
     _layerReminderTimer?.cancel();
@@ -688,11 +733,15 @@ class _DashboardScreenState extends State<DashboardScreen>
     super.didUpdateWidget(old);
     // Re-fetch background values whenever we switch to a different field
     if (old.field.id != widget.field.id) {
-      PlotLayerApi.clearCache();
-      WaterRemainApi.clearCache();
+      _bgFetchGen++;
+      _waterFetchGen++;
+      _layerFetchGen++;
+      // Plot caches cleared in main._selectField via PlotApiPrefetch.invalidate()
       _bgValues   = {};
       _bgReady    = false;
       _bgFetching = false;
+      PlotApiPrefetch.scheduleWarmFarmStatusLayers(widget.field);
+      PlotApiPrefetch.schedulePrefetchForField(widget.field);
       _bgFetchValues();
       _waterRemainLiters = null;
       _waterRemainLoading = false;
@@ -730,7 +779,11 @@ class _DashboardScreenState extends State<DashboardScreen>
     ).animate(CurvedAnimation(parent: _zoomInCtrl,
         curve: const Interval(0.15, 1.0, curve: Curves.easeInOutCubic)));
 
-    setState(() => _zoomInDone = false);
+    _mapTapEnableTimer?.cancel();
+    setState(() {
+      _zoomInDone = false;
+      _mapTapsEnabled = false;
+    });
     _zoomInCtrl.reset();
 
     // Move map to starting position (whole earth view)
@@ -744,7 +797,7 @@ class _DashboardScreenState extends State<DashboardScreen>
       final lng  = _lngAnim.value;
       _mapCtrl.move(LatLng(lat, lng), zoom);
       if (_zoomInCtrl.isCompleted) {
-        if (mounted) {
+        if (mounted && !_zoomInDone) {
           setState(() => _zoomInDone = true);
           // Final fit-to-bounds after fly-in
           final poly = field.polygon
@@ -763,6 +816,10 @@ class _DashboardScreenState extends State<DashboardScreen>
               maxZoom: 22,
             ));
           }
+          _mapTapEnableTimer?.cancel();
+          _mapTapEnableTimer = Timer(const Duration(milliseconds: 1200), () {
+            if (mounted) setState(() => _mapTapsEnabled = true);
+          });
           // ── After the intro fly-in, automatically enter drone view ──
           // 600ms delay lets the fit-to-bounds settle first.
           if (_droneMode) {
@@ -811,30 +868,35 @@ class _DashboardScreenState extends State<DashboardScreen>
   void _onPlotAnalysisLayer(
     String layerLabel,
     bool active,
-    String? tileUrl,
-    Map<String, dynamic>? pixelSummary,
+    PlotLayerResponse? response,
   ) {
-    final response = (tileUrl != null)
-        ? PlotLayerResponse(
-            tileUrl: tileUrl,
-            pixelSummary: pixelSummary,
-            featureProperties: null,
-            raw: const {},
-          )
-        : null;
+    final tileUrl = response?.normalizedTileUrl;
     if (active && tileUrl != null && tileUrl.isNotEmpty) {
-      // Step 1 — show polygon overlay immediately (no heavy tile fetch yet)
       setState(() {
         _plotAnalysisTileUrls.clear();
         _plotAnalysisTileUrls[layerLabel] = tileUrl;
         _activePlotLayerResponse = response;
-        _showLayerTiles = false;
+        _showLayerTiles = true;
       });
-      // Step 2 — mount GEE tiles on next frame so UI stays responsive
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || _plotAnalysisTileUrls.isEmpty) return;
-        setState(() => _showLayerTiles = true);
-      });
+
+      // Leaflet: map.fitBounds(aoiLayer.getBounds())
+      final bounds = response?.aoiBounds;
+      if (bounds != null) {
+        _mapCtrl.fitCamera(CameraFit.bounds(
+          bounds: bounds,
+          padding: const EdgeInsets.all(48),
+          maxZoom: 18,
+        ));
+        _geeTileProvider.warmForBounds(tileUrl, bounds, 16);
+      } else {
+        final center = LatLng(
+          widget.field.center[0],
+          widget.field.center[1],
+        );
+        final zoom = _mapCtrl.camera.zoom.round().clamp(10, 18);
+        _mapCtrl.move(center, zoom.toDouble());
+        _geeTileProvider.warmAround(tileUrl, center, zoom);
+      }
     } else {
       setState(() {
         _plotAnalysisTileUrls.remove(layerLabel);
@@ -888,100 +950,150 @@ class _DashboardScreenState extends State<DashboardScreen>
     }
   }
 
-  // ── Background pre-fetch (runs silently on initState / field change) ───────
-  // All 5 APIs are called in parallel via Future.wait so total wait time
-  // equals the slowest single call, not the sum of all.
+  static const _bgLayerTimeout = Duration(seconds: 3);
+
+  // ── Background pre-fetch — show cached/partial data; never block on all APIs ─
   Future<void> _bgFetchValues() async {
     if (_bgFetching) return;
+    final gen = ++_bgFetchGen;
+    final fieldId = widget.field.id;
     final plot = widget.field.plotNameForAnalysis;
     if (plot.isEmpty) return;
 
     if (mounted) setState(() => _bgFetching = true);
 
+    PlotApiPrefetch.scheduleWarmFarmStatusLayers(widget.field);
+    PlotApiPrefetch.schedulePrefetchForField(widget.field);
+
     final today = DateTime.now().toString().split(' ')[0];
     final pDate = widget.field.plantationDate ?? today;
 
-    // Run all fetches in parallel
-    final results = await Future.wait([
-      // 0 — Soil Moisture
-      SoilMoistureApi.fetch(plot).then<String>((r) {
-        if (r.stack.isNotEmpty) {
-          final latest = r.stack.last.soilMoisture;
-          return '${latest.toStringAsFixed(2)}%';
+    String fmtSoil(SoilMoistureResult r) {
+      if (r.stack.isNotEmpty) {
+        return '${r.stack.last.soilMoisture.toStringAsFixed(2)}%';
+      }
+      return '${r.avgMoisture.toStringAsFixed(2)}%';
+    }
+
+    String fmtWater(PlotLayerResponse r) {
+      final ok = r.waterOkPct;
+      if (ok != null) return '${ok.toStringAsFixed(0)}% ok';
+      final def = r.waterDeficientPct;
+      if (def != null) return '${def.toStringAsFixed(0)}% low';
+      return '--';
+    }
+
+    String fmtGrowth(PlotLayerResponse r) {
+      final features = r.raw['features'] as List?;
+      final props = features?.isNotEmpty == true
+          ? features![0]['properties'] as Map?
+          : null;
+      if (props == null) return '--';
+      final date = props['letest_image_date']
+          ?? props['latest_image_date']
+          ?? '';
+      final count = (props['image_count']
+              ?? props['image_count_in_range']
+              ?? 0) as int;
+      String shortDate = '--';
+      if (date is String && date.length >= 10) {
+        final parts = date.split('-');
+        if (parts.length == 3) shortDate = '${parts[2]}/${parts[1]}';
+      }
+      return count > 0 ? '$count imgs ($shortDate)' : shortDate;
+    }
+
+    String fmtPest(PlotLayerResponse r) {
+      final risk = r.pestRiskPct;
+      if (risk != null && risk > 0) {
+        final level = risk > 10 ? 'HIGH' : risk > 3 ? 'MOD' : 'LOW';
+        return '${risk.toStringAsFixed(1)}% $level';
+      }
+      final healthy = r.pestHealthyPct;
+      if (healthy != null) return '${healthy.toStringAsFixed(0)}% ok';
+      return '--';
+    }
+
+    String soil = '--', water = '--', growth = '--', pest = '--', npk = '--';
+
+    await Future.wait([
+      () async {
+        try {
+          soil = fmtSoil(
+            await SoilMoistureApi.fetch(plot).timeout(_bgLayerTimeout),
+          );
+        } catch (e) {
+          dev.log('BG soil: $e');
         }
-        final avg = r.avgMoisture;
-        return '${avg.toStringAsFixed(2)}%';
-      }).catchError((e) { dev.log('BG soil: $e'); return '--'; }),
-
-      // 1 — Water Uptake
-      PlotLayerApi.fetchWater(plot).then<String>((r) {
-        final ok = r.waterOkPct;
-        if (ok != null) return '${ok.toStringAsFixed(0)}% ok';
-        final def = r.waterDeficientPct;
-        if (def != null) return '${def.toStringAsFixed(0)}% low';
-        return '--';
-      }).catchError((e) { dev.log('BG water: $e'); return '--'; }),
-
-      // 2 — Growth: latest NDVI date + image count
-      PlotLayerApi.fetchGrowth(plot).then<String>((r) {
-        final features = r.raw['features'] as List?;
-        final props = features?.isNotEmpty == true
-            ? features![0]['properties'] as Map?
-            : null;
-        if (props == null) return '--';
-        // API has a typo: "letest_image_date"
-        final date  = props['letest_image_date']
-                   ?? props['latest_image_date']
-                   ?? '';
-        final count = (props['image_count']
-                    ?? props['image_count_in_range']
-                    ?? 0) as int;
-        // Show short date (dd/mm) + count
-        String shortDate = '--';
-        if (date is String && date.length >= 10) {
-          final parts = date.split('-');
-          if (parts.length == 3) shortDate = '${parts[2]}/${parts[1]}';
+      }(),
+      () async {
+        try {
+          water = fmtWater(
+            await PlotLayerApi.fetchWater(plot).timeout(_bgLayerTimeout),
+          );
+        } catch (e) {
+          dev.log('BG water: $e');
         }
-        return count > 0 ? '$count imgs ($shortDate)' : shortDate;
-      }).catchError((e) { dev.log('BG growth: $e'); return '--'; }),
-
-      // 3 — Pest Risk
-      PlotLayerApi.fetchPest(plot, today).then<String>((r) {
-        final risk = r.pestRiskPct;
-        if (risk != null && risk > 0) {
-          final level = risk > 10 ? 'HIGH' : risk > 3 ? 'MOD' : 'LOW';
-          return '${risk.toStringAsFixed(1)}% $level';
+      }(),
+      () async {
+        try {
+          growth = fmtGrowth(
+            await PlotLayerApi.fetchGrowth(plot).timeout(_bgLayerTimeout),
+          );
+        } catch (e) {
+          dev.log('BG growth: $e');
         }
-        final healthy = r.pestHealthyPct;
-        if (healthy != null) return '${healthy.toStringAsFixed(0)}% ok';
-        return '--';
-      }).catchError((e) { dev.log('BG pest: $e'); return '--'; }),
-
-      // 4 — NPK from soil-param API
-      SoilParamApi.fetchNpk(
-        plotName:       plot,
-        plantationDate: pDate,
-        endDate:        today,
-      ).then<String>((r) {
-        final n = r.soilN.toStringAsFixed(0);
-        final p = r.soilP.toStringAsFixed(0);
-        final k = r.soilK.toStringAsFixed(0);
-        return 'N$n P$p K$k';
-      }).catchError((e) { dev.log('BG npk: $e'); return '--'; }),
+      }(),
+      () async {
+        try {
+          pest = fmtPest(
+            await PlotLayerApi.fetchPest(plot, today).timeout(_bgLayerTimeout),
+          );
+        } catch (e) {
+          dev.log('BG pest: $e');
+        }
+      }(),
+      () async {
+        try {
+          final r = await SoilParamApi.fetchNpk(
+            plotName: plot,
+            plantationDate: pDate,
+            endDate: today,
+          ).timeout(_bgLayerTimeout);
+          npk = 'N${r.soilN.toStringAsFixed(0)} P${r.soilP.toStringAsFixed(0)} '
+              'K${r.soilK.toStringAsFixed(0)}';
+        } catch (e) {
+          dev.log('BG npk: $e');
+        }
+      }(),
     ]);
 
-    if (mounted) {
-      setState(() {
-        _bgValues = {
-          '💧': results[0],
-          '🌊': results[1],
-          '🌱': results[2],
-          '🐛': results[3],
-          '🌾': results[4],
-        };
-        _bgReady    = true;
-        _bgFetching = false;
-        if (_showFieldPopup) _fieldPopupValues = _expandedValues(_bgValues);
+    if (!mounted || gen != _bgFetchGen || fieldId != widget.field.id) {
+      return;
+    }
+    final partial = soil == '--' ||
+        water == '--' ||
+        growth == '--' ||
+        pest == '--' ||
+        npk == '--';
+    setState(() {
+      _bgValues = {
+        '💧': soil,
+        '🌊': water,
+        '🌱': growth,
+        '🐛': pest,
+        '🌾': npk,
+      };
+      _bgReady    = true;
+      _bgFetching = false;
+      if (_showFieldPopup) _fieldPopupValues = _expandedValues(_bgValues);
+    });
+
+    // One silent retry when APIs finish in the background.
+    if (partial && gen == _bgFetchGen && gen != _bgLastRetryGen) {
+      _bgLastRetryGen = gen;
+      PlotApiPrefetch.prefetchForField(widget.field).then((_) {
+        if (mounted && gen == _bgFetchGen) _bgFetchValues();
       });
     }
   }
@@ -999,20 +1111,22 @@ class _DashboardScreenState extends State<DashboardScreen>
   // Show popup at a given screen-pixel position.
   // Stays visible until user dismisses (tap outside / close button).
   void _showPopupAt(Offset localPos, {LatLng? tapLatLng}) {
+    if (!mounted) return;
     setState(() {
       _popupTapPos     = localPos;
       _popupTapLatLng  = tapLatLng;
       _showFieldPopup  = true;
+      _pixelStatusError = null;
     });
-    // Kick off background field values if not ready
     if (!_bgReady && !_bgFetching) _bgFetchValues();
-    // Kick off pixel-status for the exact tap point
-    if (tapLatLng != null) _fetchPixelStatus(tapLatLng);
+    if (tapLatLng != null) {
+      _fetchPixelStatus(tapLatLng);
+    }
   }
 
   /// Fetch /pixel-status for the given coordinate
   Future<void> _fetchPixelStatus(LatLng pos) async {
-    if (_pixelStatusLoading) return;
+    if (!mounted || _pixelStatusLoading) return;
 
     // If user taps the same point again, don't re-fetch.
     if (_lastPixelTap != null) {
@@ -1024,7 +1138,12 @@ class _DashboardScreenState extends State<DashboardScreen>
     }
 
     _lastPixelTap = pos;
-    if (mounted) setState(() { _pixelStatusLoading = true; _pixelStatusError = null; });
+    if (mounted) {
+      setState(() {
+        _pixelStatusLoading = true;
+        _pixelStatusError = null;
+      });
+    }
     try {
       final today = DateTime.now().toString().split(' ')[0];
       // Always use plot mode on web: /pixel-status?plot_name=...
@@ -1342,6 +1461,10 @@ class _DashboardScreenState extends State<DashboardScreen>
                 // via addPostFrameCallback, so nothing needed here.
               },
               onTap: (tapPos, latLng) {
+                // Ignore taps during fly-in / tour — prevents /pixel-status on login.
+                if (!_mapTapsEnabled || _showAppTour || _showFarmerSplash) {
+                  return;
+                }
                 // Only show popup when tapping INSIDE the plot polygon
                 if (polygon.isNotEmpty && _isPointInPolygon(latLng, polygon)) {
                   _showPopupAt(tapPos.relative ?? tapPos.global, tapLatLng: latLng);
@@ -1409,15 +1532,10 @@ class _DashboardScreenState extends State<DashboardScreen>
                   ),
                 ]),
                 if (_showLayerTiles)
-                  TileLayer(
+                  _ClippedTileLayer(
                     key: ValueKey(_plotAnalysisTileUrls.values.first),
                     urlTemplate: _plotAnalysisTileUrls.values.first,
-                    maxZoom: 18,
-                    minNativeZoom: 12,
-                    maxNativeZoom: 18,
-                    userAgentPackageName: 'com.example.cropo',
-                    panBuffer: 0,
-                    tileProvider: _geeTileProvider,
+                    polygon: polygon,
                   ),
               ],
               // ── Animated glow border ───────────────────────────
@@ -1623,6 +1741,9 @@ class _DashboardScreenState extends State<DashboardScreen>
         // ─── MAIN MAP FIELD DATA POPUP (tap-position floating box) ────
         if (_showFieldPopup)
           _FloatingFieldPopup(
+            key: ValueKey(
+              'popup_${_popupTapLatLng?.latitude}_${_popupTapLatLng?.longitude}',
+            ),
             tapPos:            _popupTapPos,
             values:            _bgReady ? _bgValues : null,
             isLoading:         _bgFetching || _loadingFieldPopup,
@@ -3570,52 +3691,45 @@ class _WeatherForecastSheetState extends State<_WeatherForecastSheet> {
   bool          _etLoading = true;
   String?       _etError;
 
+  void _applyEt(EtComputeResult result) {
+    _etMmPerDay = result.etMmPerDay;
+    _hourly = result.hourly.map((h) => _EtHour(h.hour, h.etMm)).toList();
+  }
+
   @override
   void initState() {
     super.initState();
-    _fetchEt();
+    final cached = EtComputeApi.peek(widget.plotName);
+    if (cached != null) {
+      _applyEt(cached);
+      _etLoading = false;
+    } else {
+      _fetchEt();
+    }
   }
 
-  Future<void> _fetchEt() async {
+  /// Uses [EtComputeApi] — prefetched on login; refreshes at most every 30 minutes.
+  Future<void> _fetchEt({bool force = false}) async {
     if (!mounted) return;
-    setState(() { _etLoading = true; _etError = null; });
+    if (force || EtComputeApi.peek(widget.plotName) == null) {
+      setState(() {
+        _etLoading = true;
+        _etError = null;
+      });
+    }
     try {
-      final today = DateTime.now().toString().split(' ')[0];
-      final uri = Uri.parse(
-        '${AppEnv.plotLayerBaseUrl}/plots/${widget.plotName}/compute-et/',
-      ).replace(queryParameters: {'start_date': today, 'end_date': today});
-
-      final r = await http.post(uri,
-        headers: const {'Accept': 'application/json'},
-      ).timeout(const Duration(seconds: 30));
-
-      if (r.statusCode == 200) {
-        final j = jsonDecode(r.body) as Map<String, dynamic>;
-        final daily = (j['ET_mean_mm_per_day'] as num?)?.toDouble();
-        final rawHourly = j['hourly_records_et'] as List?;
-        final hours = <_EtHour>[];
-        if (rawHourly != null) {
-          for (final entry in rawHourly) {
-            if (entry is Map) {
-              final timeStr = entry['time'] as String? ?? '';
-              final val = (entry['et0_fao_evapotranspiration'] as num?)?.toDouble() ?? 0.0;
-              final parts = timeStr.split('T');
-              int hour = 0;
-              if (parts.length >= 2) hour = int.tryParse(parts[1].split(':')[0]) ?? 0;
-              hours.add(_EtHour(hour, val));
-            }
-          }
-        }
-        if (mounted) setState(() {
-          _etMmPerDay = daily;
-          _hourly     = hours;
-          _etLoading  = false;
-        });
-      } else {
-        if (mounted) setState(() { _etLoading = false; _etError = 'HTTP ${r.statusCode}'; });
-      }
+      final result = await EtComputeApi.fetch(widget.plotName, force: force);
+      if (!mounted) return;
+      setState(() {
+        _applyEt(result);
+        _etLoading = false;
+      });
     } catch (e) {
-      if (mounted) setState(() { _etLoading = false; _etError = e.toString(); });
+      if (!mounted) return;
+      setState(() {
+        _etLoading = false;
+        _etError = e.toString().replaceFirst('Exception: ', '');
+      });
     }
   }
 
@@ -3771,7 +3885,9 @@ class _WeatherForecastSheetState extends State<_WeatherForecastSheet> {
               child: GestureDetector(
                 onTap: _hourly.isNotEmpty
                     ? () => _openEtChart(context, accent)
-                    : (_etLoading ? null : _fetchEt),
+                    : (_etLoading
+                        ? null
+                        : () => _fetchEt(force: _etError != null)),
                 child: Container(
                   margin: const EdgeInsets.all(4),
                   padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
@@ -4688,6 +4804,7 @@ class _FloatingFieldPopup extends StatefulWidget {
   final String? pixelStatusError;
 
   const _FloatingFieldPopup({
+    super.key,
     required this.tapPos,
     required this.values,
     required this.isLoading,
@@ -4742,12 +4859,17 @@ class _FloatingFieldPopupState extends State<_FloatingFieldPopup>
     super.dispose();
   }
 
+  double _safeClamp(double value, double min, double max) {
+    if (min > max) return min;
+    return value.clamp(min, max);
+  }
+
   Offset _clampedPos(Size screen) {
     double left = widget.tapPos.dx - _cardW / 2;
     double top  = widget.tapPos.dy - _cardH - 14;
     if (top < _margin) top = widget.tapPos.dy + 16;
-    left = left.clamp(_margin, screen.width  - _cardW  - _margin);
-    top  = top .clamp(_margin, screen.height - _cardH  - _margin);
+    left = _safeClamp(left, _margin, screen.width - _cardW - _margin);
+    top = _safeClamp(top, _margin, screen.height - _cardH - _margin);
     return Offset(left, top);
   }
 
@@ -4840,6 +4962,16 @@ class _FloatingFieldPopupState extends State<_FloatingFieldPopup>
   bool get _allMissing =>
       widget.pixelStatus == null && !widget.pixelStatusLoading &&
       (widget.values == null || widget.values!.values.every((v) => v == '--'));
+
+  String _pixelStatusHeadline(PixelStatusResult ps) {
+    final status = ps.status?.trim();
+    if (status != null && status.isNotEmpty) {
+      return status.toUpperCase();
+    }
+    final growth = ps.growthClass?.trim();
+    if (growth != null && growth.isNotEmpty) return growth.toUpperCase();
+    return 'Pixel data';
+  }
 
   /// Returns the per-pixel value string for a given row emoji key.
   /// Pixel-status values take priority over field-wide background values.
@@ -4971,9 +5103,7 @@ class _FloatingFieldPopupState extends State<_FloatingFieldPopup>
                           const Text('📍', style: TextStyle(fontSize: 9)),
                           const SizedBox(width: 4),
                           Expanded(child: Text(
-                            widget.pixelStatus!.status != null
-                                ? '${widget.pixelStatus!.status!.toUpperCase()}'
-                                : 'Pixel data',
+                            _pixelStatusHeadline(widget.pixelStatus!),
                             style: const TextStyle(fontSize: 8.5,
                                 fontWeight: FontWeight.w900,
                                 color: Color(0xFF0288D1),
@@ -5347,6 +5477,8 @@ class _SyncedMiniMap extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (polygon.length < 3) return const SizedBox.shrink();
+
     final pts  = polygon.map((p) => LatLng(p[0], p[1])).toList();
     final lats = polygon.map((p) => p[0]).toList();
     final lngs = polygon.map((p) => p[1]).toList();
@@ -5355,7 +5487,10 @@ class _SyncedMiniMap extends StatelessWidget {
       (lngs.reduce((a, b) => a + b)) / lngs.length,
     );
 
-    return RepaintBoundary(
+    // Block taps from passing through to the main map (was opening field popup
+    // and crashing with setState-during-build on the synced mini-map).
+    return AbsorbPointer(
+      child: RepaintBoundary(
       child: Container(
         width: _w, height: _h,
         decoration: BoxDecoration(
@@ -5465,6 +5600,7 @@ class _SyncedMiniMap extends StatelessWidget {
           ]),
         ),
       ),
+    ),
     );
   }
 }
@@ -5859,8 +5995,8 @@ class _FabItem extends StatelessWidget {
   }
 }
 
-// Shared GEE tile provider — one instance, tile cache survives rebuilds.
-final _geeTileProvider = _ThrottledTileProvider();
+// Shared GEE tile provider — memory cache survives layer toggles / rebuilds.
+final _geeTileProvider = _GeeTileProvider();
 
 // ═══════════════════════════════════════════════════════════════════════════
 //  _ClippedTileLayer — heatmap clipped to field polygon
@@ -5878,31 +6014,49 @@ class _ClippedTileLayer extends StatefulWidget {
 }
 
 class _ClippedTileLayerState extends State<_ClippedTileLayer> {
+  /// GEE map tiles are usually generated for z≈10–18; above that we overzoom.
+  static const int _geeMinNativeZoom = 10;
+  static const int _geeMaxNativeZoom = 18;
+
+  List<Offset> _polygonScreenPoints(MapCamera camera) {
+    final origin =
+        camera.project(camera.center, camera.zoom) - camera.size / 2.0;
+    return widget.polygon.map((ll) {
+      final p = camera.project(ll, camera.zoom);
+      return Offset(
+        (p.x - origin.x).toDouble(),
+        (p.y - origin.y).toDouble(),
+      );
+    }).toList();
+  }
+
   @override
   Widget build(BuildContext context) {
     final camera = MapCamera.of(context);
-    final pixelOrigin =
-        camera.project(camera.center, camera.zoom) - camera.size / 2.0;
 
-    final pts = widget.polygon.map((ll) {
-      final crs = camera.project(ll, camera.zoom);
-      return Offset(
-        (crs.x - pixelOrigin.x).toDouble(),
-        (crs.y - pixelOrigin.y).toDouble(),
-      );
-    }).toList();
+    // Rebuild clip + tiles on every pan/zoom (MapCamera is a Listenable).
+    return ListenableBuilder(
+      listenable: camera,
+      builder: (context, _) {
+        final pts = _polygonScreenPoints(camera);
 
-    return ClipPath(
-      clipper: _PolygonClipper(pts) as CustomClipper<ui.Path>,
-      child: TileLayer(
-        urlTemplate:          widget.urlTemplate,
-        maxZoom:              18,
-        minNativeZoom:        12,
-        maxNativeZoom:        18,
-        userAgentPackageName: 'com.example.cropeye',
-        panBuffer:            0,
-        tileProvider: _ThrottledTileProvider(),
-      ),
+        return ClipPath(
+          clipper: _PolygonClipper(pts),
+          child: TileLayer(
+            urlTemplate:          widget.urlTemplate,
+            maxZoom:              20,
+            minZoom:              8,
+            minNativeZoom:        _geeMinNativeZoom,
+            maxNativeZoom:        _geeMaxNativeZoom,
+            userAgentPackageName: 'com.example.cropo',
+            panBuffer:            1,
+            tileProvider:         _geeTileProvider,
+            // Keep tile grid aligned with current zoom when overzooming.
+            zoomOffset:           0,
+            tileDimension:        256,
+          ),
+        );
+      },
     );
   }
 }
@@ -5920,60 +6074,165 @@ class _PolygonClipper extends CustomClipper<ui.Path> {
     return path..close();
   }
   @override
-  bool shouldReclip(_PolygonClipper old) => true;
+  bool shouldReclip(covariant _PolygonClipper old) {
+    if (old.points.length != points.length) return true;
+    for (var i = 0; i < points.length; i++) {
+      if (old.points[i] != points[i]) return true;
+    }
+    return false;
+  }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-//  _ThrottledTileProvider
-//  Limits concurrent GEE tile requests to avoid HTTP 429 rate-limit errors.
-//  GEE allows ~5 req/s per map ID; this queues requests and drains at a
-//  safe pace with a short inter-request delay.
+//  _GeeTileProvider — cached + concurrent GEE tile fetches
 // ═══════════════════════════════════════════════════════════════════════════
-class _ThrottledTileProvider extends TileProvider {
-  static const int  _maxConcurrent = 2;
-  static const int  _delayMs       = 80;
+class _GeeTileProvider extends TileProvider {
+  static const int _maxConcurrent = 8;
+  static const int _maxCacheEntries = 320;
 
-  final _client = http.Client();
+  final http.Client _client = http.Client();
+  final Map<String, Uint8List> _bytesCache = {};
+  final Map<String, Future<Uint8List>> _inflight = {};
+  final List<String> _cacheOrder = [];
+
   int _active = 0;
-  final _queue = <_TileRequest>[];
+  final List<_TileRequest> _queue = [];
 
   @override
   ImageProvider getImage(TileCoordinates coords, TileLayer options) {
     final url = getTileUrl(coords, options);
-    return _ThrottledImage(url, this);
+    return _GeeTileImage(url, this);
   }
 
-  Future<void> _enqueue(_TileRequest req) async {
+  /// Preload all tiles covering [bounds] at [zoom] (Leaflet fitBounds view).
+  void warmForBounds(String urlTemplate, LatLngBounds bounds, int zoom) {
+    final z = zoom.clamp(10, 18);
+    final n = 1 << z;
+
+    int tileX(double lng) =>
+        ((lng + 180) / 360 * n).floor().clamp(0, n - 1);
+
+    int tileY(double lat) {
+      final latRad = lat * pi / 180;
+      return ((1 -
+                  log(tan(latRad) + 1 / cos(latRad)) / pi) /
+              2 *
+              n)
+          .floor()
+          .clamp(0, n - 1);
+    }
+
+    final x0 = tileX(bounds.west);
+    final x1 = tileX(bounds.east);
+    final y0 = tileY(bounds.north);
+    final y1 = tileY(bounds.south);
+    final minX = min(x0, x1);
+    final maxX = max(x0, x1);
+    final minY = min(y0, y1);
+    final maxY = max(y0, y1);
+
+    for (var x = minX; x <= maxX && x - minX <= 8; x++) {
+      for (var y = minY; y <= maxY && y - minY <= 8; y++) {
+        final url = urlTemplate
+            .replaceAll('{z}', '$z')
+            .replaceAll('{x}', '$x')
+            .replaceAll('{y}', '$y');
+        unawaited(_loadBytes(url));
+      }
+    }
+  }
+
+  /// Preload tiles around [center] so the heatmap appears faster on layer tap.
+  void warmAround(String urlTemplate, LatLng center, int zoom) {
+    final z = zoom.clamp(12, 18);
+    final n = 1 << z;
+    final x = ((center.longitude + 180) / 360 * n).floor().clamp(0, n - 1);
+    final latRad = center.latitude * pi / 180;
+    final y = ((1 -
+                log(tan(latRad) + 1 / cos(latRad)) / pi) /
+            2 *
+            n)
+        .floor()
+        .clamp(0, n - 1);
+    for (var dx = -2; dx <= 2; dx++) {
+      for (var dy = -2; dy <= 2; dy++) {
+        final tx = (x + dx).clamp(0, n - 1);
+        final ty = (y + dy).clamp(0, n - 1);
+        final url = urlTemplate
+            .replaceAll('{z}', '$z')
+            .replaceAll('{x}', '$tx')
+            .replaceAll('{y}', '$ty');
+        unawaited(_loadBytes(url));
+      }
+    }
+  }
+
+  Future<Uint8List> _loadBytes(String url) async {
+    final cached = _bytesCache[url];
+    if (cached != null) return cached;
+
+    final pending = _inflight[url];
+    if (pending != null) return pending;
+
+    final future = _fetchNetwork(url);
+    _inflight[url] = future;
+    try {
+      final bytes = await future;
+      _remember(url, bytes);
+      return bytes;
+    } finally {
+      _inflight.remove(url);
+    }
+  }
+
+  void _remember(String url, Uint8List bytes) {
+    if (_bytesCache.containsKey(url)) return;
+    _bytesCache[url] = bytes;
+    _cacheOrder.add(url);
+    while (_cacheOrder.length > _maxCacheEntries) {
+      final evict = _cacheOrder.removeAt(0);
+      _bytesCache.remove(evict);
+    }
+  }
+
+  Future<Uint8List> _fetchNetwork(String url) async {
+    final req = _TileRequest(url);
     _queue.add(req);
     _drain();
+    return req.completer.future;
   }
 
   void _drain() {
     while (_active < _maxConcurrent && _queue.isNotEmpty) {
       final req = _queue.removeAt(0);
       _active++;
-      _fetch(req).whenComplete(() {
+      _httpGet(req).whenComplete(() {
         _active--;
         _drain();
       });
     }
   }
 
-  Future<void> _fetch(_TileRequest req) async {
-    await Future.delayed(Duration(milliseconds: _delayMs));
+  Future<void> _httpGet(_TileRequest req) async {
     try {
       final response = await _client.get(
         Uri.parse(req.url),
-        headers: {'Accept': 'image/png,image/webp,image/*'},
+        headers: const {'Accept': 'image/png,image/webp,image/*'},
       );
       if (response.statusCode == 429) {
-        await Future.delayed(const Duration(milliseconds: 800));
-        _queue.add(req);
+        await Future.delayed(const Duration(milliseconds: 400));
+        _queue.insert(0, req);
+        return;
+      }
+      if (response.statusCode != 200) {
+        req.completer.completeError(
+          Exception('Tile HTTP ${response.statusCode}'),
+        );
         return;
       }
       req.completer.complete(response.bodyBytes);
     } catch (e) {
-      req.completer.completeError(e);
+      if (!req.completer.isCompleted) req.completer.completeError(e);
     }
   }
 
@@ -5990,22 +6249,20 @@ class _TileRequest {
   _TileRequest(this.url);
 }
 
-class _ThrottledImage extends ImageProvider<_ThrottledImage> {
+class _GeeTileImage extends ImageProvider<_GeeTileImage> {
   final String url;
-  final _ThrottledTileProvider provider;
-  const _ThrottledImage(this.url, this.provider);
+  final _GeeTileProvider provider;
+  const _GeeTileImage(this.url, this.provider);
 
   @override
-  Future<_ThrottledImage> obtainKey(ImageConfiguration conf) =>
+  Future<_GeeTileImage> obtainKey(ImageConfiguration conf) =>
       Future.value(this);
 
   @override
   ImageStreamCompleter loadImage(
-      _ThrottledImage key, ImageDecoderCallback decode) {
-    final req = _TileRequest(url);
-    provider._enqueue(req);
+      _GeeTileImage key, ImageDecoderCallback decode) {
     return MultiFrameImageStreamCompleter(
-      codec: req.completer.future
+      codec: provider._loadBytes(url)
           .then((bytes) => ui.ImmutableBuffer.fromUint8List(bytes))
           .then(decode),
       scale: 1.0,
@@ -6014,7 +6271,7 @@ class _ThrottledImage extends ImageProvider<_ThrottledImage> {
 
   @override
   bool operator ==(Object other) =>
-      other is _ThrottledImage && url == other.url;
+      other is _GeeTileImage && url == other.url;
 
   @override
   int get hashCode => url.hashCode;

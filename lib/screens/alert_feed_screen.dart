@@ -31,8 +31,8 @@ bool _latLngInPolygon(double lat, double lng, List<List<double>> polygon) {
 // ═══════════════════════════════════════════════════════════════════════════
 //  ALERT FEED GENERATOR
 //
-//  Fetches live data for all plots in background after login and builds
-//  ActionableAlert objects that know:
+//  Fetches live API data for the selected plot only (cached until plot switch).
+//  Builds ActionableAlert objects that know:
 //    • What the issue is (pest / water / soil / growth / weather / harvest)
 //    • Which field it belongs to
 //    • The hotspot lat/lng to zoom into
@@ -241,33 +241,79 @@ class AlertFeedGenerator {
     return alerts;
   }
 
-  /// Fetches live API data and generates alerts — call in background after showing local alerts
-  static Future<List<ActionableAlert>> generateAndCache(
-    List<FieldModel> fields,
+  static bool isLiveApiAlert(ActionableAlert a) {
+    if (a.id.contains('local')) return false;
+    const suffixes = [
+      '_pest', '_water', '_soil', '_growth', '_harvest', '_weather', '_market',
+    ];
+    return suffixes.any((s) => a.id.endsWith(s));
+  }
+
+  /// Local alerts for every field + live API alerts for [selectedField] only.
+  static Future<List<ActionableAlert>> generateAndCache({
+    required FieldModel selectedField,
+    required List<FieldModel> allFields,
+    List<ActionableAlert> previousLiveAlerts = const [],
+  }) async {
+    final apiAlerts = await _apiAlertsForField(selectedField);
+    final merged = _mergeAlerts(
+      allFields: allFields,
+      freshApi: apiAlerts,
+      selectedFieldId: selectedField.id,
+      previousLiveAlerts: previousLiveAlerts,
+    );
+
+    await ApiService.saveAlertsCache(merged.map((a) => a.toJson()).toList());
+    return merged;
+  }
+
+  static List<ActionableAlert> _mergeAlerts({
+    required List<FieldModel> allFields,
+    required List<ActionableAlert> freshApi,
+    required String selectedFieldId,
+    List<ActionableAlert> previousLiveAlerts = const [],
+  }) {
+    final local = generateLocalAlerts(allFields);
+    final otherLiveApi = previousLiveAlerts.where((a) =>
+        isLiveApiAlert(a) && a.fieldId != selectedFieldId);
+    final combined = [...local, ...otherLiveApi, ...freshApi];
+    final seen = <String>{};
+    final out = <ActionableAlert>[];
+    for (final a in combined) {
+      if (seen.add(a.id)) out.add(a);
+    }
+    const order = {'critical': 0, 'high': 1, 'medium': 2, 'low': 3};
+    out.sort((a, b) =>
+        (order[a.severity] ?? 4).compareTo(order[b.severity] ?? 4));
+    return out;
+  }
+
+  /// Live API alerts for a single plot (uses PlotLayerApi / SoilMoisture caches).
+  static Future<List<ActionableAlert>> _apiAlertsForField(
+    FieldModel field,
   ) async {
     final alerts = <ActionableAlert>[];
     final now    = DateTime.now();
 
-    for (final field in fields) {
-      final plotName = field.plotNameForAnalysis;
-      if (plotName.isEmpty) continue;
+    final plotName = field.plotNameForAnalysis;
+    if (plotName.isEmpty) return alerts;
 
-      final lat  = field.center[0];
-      final lng  = field.center[1];
-      final poly = field.polygon;
-      final endDate = DateFormat('yyyy-MM-dd').format(now);
+    final lat  = field.center[0];
+    final lng  = field.center[1];
+    final poly = field.polygon;
+    final endDate = DateFormat('yyyy-MM-dd').format(now);
 
-      final lats = poly.map((p) => p[0]).toList();
-      final lngs = poly.map((p) => p[1]).toList();
-      final minLat = poly.isEmpty ? lat - 0.0005 : lats.reduce(min);
-      final maxLat = poly.isEmpty ? lat + 0.0005 : lats.reduce(max);
-      final minLng = poly.isEmpty ? lng - 0.0005 : lngs.reduce(min);
-      final maxLng = poly.isEmpty ? lng + 0.0005 : lngs.reduce(max);
+    final lats = poly.map((p) => p[0]).toList();
+    final lngs = poly.map((p) => p[1]).toList();
+    final minLat = poly.isEmpty ? lat - 0.0005 : lats.reduce(min);
+    final maxLat = poly.isEmpty ? lat + 0.0005 : lats.reduce(max);
+    final minLng = poly.isEmpty ? lng - 0.0005 : lngs.reduce(min);
+    final maxLng = poly.isEmpty ? lng + 0.0005 : lngs.reduce(max);
 
       // ── 1. Pest risk — hotspot from tile pixel analysis ─────────
       try {
         final pest = await PlotLayerApi.fetchPest(plotName, endDate)
-            .timeout(const Duration(seconds: 25));
+            .timeout(const Duration(seconds: 5));
         final ps = pest.pixelSummary;
         if (ps != null) {
           final high   = (ps['high_risk_pct'] as num?)?.toDouble() ?? 0;
@@ -352,7 +398,7 @@ class AlertFeedGenerator {
       // ── 2. Water / irrigation ────────────────────────────────────
       try {
         final water = await PlotLayerApi.fetchWater(plotName)
-            .timeout(const Duration(seconds: 25));
+            .timeout(const Duration(seconds: 5));
         final ps = water.pixelSummary;
         if (ps != null) {
           final low  = (ps['low_pct']  as num?)?.toDouble() ?? 0;
@@ -382,7 +428,7 @@ class AlertFeedGenerator {
       // ── 3. Soil moisture ─────────────────────────────────────────
       try {
         final moisture = await SoilMoistureApi.fetch(plotName)
-            .timeout(const Duration(seconds: 25));
+            .timeout(const Duration(seconds: 5));
         final avg = moisture.avgMoisture;
         if (avg < 40) {
           // SoilMoistureResult returns the plot's lat/lng from the API
@@ -410,7 +456,7 @@ class AlertFeedGenerator {
       // ── 4. Growth / NDVI ─────────────────────────────────────────
       try {
         final growth = await PlotLayerApi.fetchGrowth(plotName)
-            .timeout(const Duration(seconds: 25));
+            .timeout(const Duration(seconds: 5));
         final ps = growth.pixelSummary;
         if (ps != null) {
           final poor = (ps['poor_pct'] as num?)?.toDouble() ?? 0;
@@ -549,16 +595,9 @@ class AlertFeedGenerator {
         }
       } catch (_) {}
 
-    }
-
-    // Sort: critical first, then high, medium, low
     const order = {'critical': 0, 'high': 1, 'medium': 2, 'low': 3};
     alerts.sort((a, b) =>
         (order[a.severity] ?? 4).compareTo(order[b.severity] ?? 4));
-
-    // Save to cache
-    await ApiService.saveAlertsCache(alerts.map((a) => a.toJson()).toList());
-
     return alerts;
   }
 
@@ -581,12 +620,14 @@ class AlertFeedScreen extends StatefulWidget {
   final List<ActionableAlert> alerts;
   final void Function(ActionableAlert alert) onAlertTap;
   final VoidCallback onSkip;
+  final Future<void> Function()? onRefreshAlerts;
 
   const AlertFeedScreen({
     super.key,
     required this.alerts,
     required this.onAlertTap,
     required this.onSkip,
+    this.onRefreshAlerts,
   });
 
   @override
@@ -618,6 +659,14 @@ class _AlertFeedScreenState extends State<AlertFeedScreen>
   }
 
   @override
+  void didUpdateWidget(AlertFeedScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.alerts != widget.alerts) {
+      _liveAlerts = List.from(widget.alerts);
+    }
+  }
+
+  @override
   void dispose() {
     _entryCtrl.dispose();
     super.dispose();
@@ -625,12 +674,18 @@ class _AlertFeedScreenState extends State<AlertFeedScreen>
 
   Future<void> _refresh() async {
     setState(() => _refreshing = true);
-    // Allow a short delay for any pending API calls to resolve
-    await Future.delayed(const Duration(milliseconds: 600));
-    if (mounted) setState(() {
-      _liveAlerts = List.from(widget.alerts);
-      _refreshing = false;
-    });
+    try {
+      if (widget.onRefreshAlerts != null) {
+        await widget.onRefreshAlerts!();
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _liveAlerts = List.from(widget.alerts);
+          _refreshing = false;
+        });
+      }
+    }
   }
 
   List<ActionableAlert> get _filtered {
@@ -671,7 +726,7 @@ class _AlertFeedScreenState extends State<AlertFeedScreen>
     final hasCrit   = filtered.any((a) => a.severity == 'critical' || a.severity == 'high');
 
     return Scaffold(
-      backgroundColor: const Color(0xFF0D1117),
+      backgroundColor: Colors.white,
       body: FadeTransition(
         opacity: _fade,
         child: SafeArea(child: Column(children: [
@@ -682,8 +737,8 @@ class _AlertFeedScreenState extends State<AlertFeedScreen>
             decoration: BoxDecoration(
               gradient: LinearGradient(
                 colors: hasCrit
-                    ? [const Color(0xFF1A0000), const Color(0xFF0D1117)]
-                    : [const Color(0xFF0D1117), const Color(0xFF0D1117)],
+                    ? [const Color(0xFFFFEBEE), Colors.white]
+                    : [Colors.white, Colors.white],
                 begin: Alignment.topCenter, end: Alignment.bottomCenter),
             ),
             child: Row(children: [
@@ -705,34 +760,34 @@ class _AlertFeedScreenState extends State<AlertFeedScreen>
                   const SizedBox(width: 6),
                   Text('${filtered.length} alert${filtered.length == 1 ? "" : "s"}',
                       style: const TextStyle(fontSize: 12,
-                          color: Color(0xFF90A4AE), fontWeight: FontWeight.w600)),
+                          color: Color(0xFF607D8B), fontWeight: FontWeight.w600)),
                 ]),
                 const SizedBox(height: 2),
                 const Text('Farm Intelligence Alerts',
                     style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900,
-                        color: Colors.white)),
+                        color: Color(0xFF1A1A1A))),
               ])),
               // Refresh button
               GestureDetector(
                 onTap: _refreshing ? null : _refresh,
                 child: Container(padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(color: Colors.white.withOpacity(0.06),
+                  decoration: BoxDecoration(color: const Color(0xFFF5F5F5),
                       borderRadius: BorderRadius.circular(10)),
                   child: _refreshing
                       ? const SizedBox(width: 18, height: 18,
                           child: CircularProgressIndicator(strokeWidth: 2,
-                              color: Color(0xFF90A4AE)))
+                              color: Color(0xFF607D8B)))
                       : const Icon(Icons.refresh_rounded,
-                          color: Color(0xFF90A4AE), size: 20))),
+                          color: Color(0xFF607D8B), size: 20))),
               const SizedBox(width: 8),
               // Close
               GestureDetector(
                 onTap: widget.onSkip,
                 child: Container(padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(color: Colors.white.withOpacity(0.06),
+                  decoration: BoxDecoration(color: const Color(0xFFF5F5F5),
                       borderRadius: BorderRadius.circular(10)),
                   child: const Icon(Icons.close_rounded,
-                      color: Color(0xFF90A4AE), size: 20))),
+                      color: Color(0xFF607D8B), size: 20))),
             ]),
           ),
 
@@ -792,15 +847,15 @@ class _AlertFeedScreenState extends State<AlertFeedScreen>
                 Text(_activeCategory == 'All'
                     ? 'No active alerts' : 'No $_activeCategory alerts',
                     style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700,
-                        color: Color(0xFF90A4AE))),
+                        color: Color(0xFF607D8B))),
                 const SizedBox(height: 6),
                 const Text('Your field is looking good!',
-                    style: TextStyle(fontSize: 12, color: Color(0xFF546E7A))),
+                    style: TextStyle(fontSize: 12, color: Color(0xFF90A4AE))),
               ]))
             : RefreshIndicator(
                 onRefresh: _refresh,
                 color: const Color(0xFFFF1744),
-                backgroundColor: const Color(0xFF1A1A2E),
+                backgroundColor: Colors.white,
                 child: ListView.builder(
                   padding: const EdgeInsets.fromLTRB(14, 4, 14, 40),
                   itemCount: filtered.length,
@@ -929,14 +984,13 @@ class _AlertCardState extends State<_AlertCard>
           onTap: widget.onTap,
           child: Container(
             decoration: BoxDecoration(
-              // Dark card with severity tint
               gradient: LinearGradient(
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
                 colors: [
-                  Color.lerp(const Color(0xFF111111),
-                      sevColor, isCritical ? 0.12 : 0.06)!,
-                  const Color(0xFF0D0D0D),
+                  Color.lerp(Colors.white,
+                      sevColor, isCritical ? 0.10 : 0.05)!,
+                  const Color(0xFFFAFAFA),
                 ],
               ),
               borderRadius: BorderRadius.circular(22),
@@ -946,12 +1000,12 @@ class _AlertCardState extends State<_AlertCard>
               ),
               boxShadow: [
                 BoxShadow(
-                  color: sevColor.withOpacity(0.15 + _glow.value * 0.30),
+                  color: sevColor.withOpacity(0.12 + _glow.value * 0.22),
                   blurRadius: 20 + _glow.value * 20,
                   spreadRadius: _glow.value * 3,
                 ),
                 BoxShadow(
-                  color: Colors.black.withOpacity(0.6),
+                  color: Colors.black.withOpacity(0.06),
                   blurRadius: 16,
                   offset: const Offset(0, 6),
                 ),
@@ -998,8 +1052,8 @@ class _AlertCardState extends State<_AlertCard>
                     ),
                     const Spacer(),
                     Text(widget.alert.timeAgo,
-                        style: TextStyle(
-                            fontSize: 10, color: Colors.white38,
+                        style: const TextStyle(
+                            fontSize: 10, color: Color(0xFF90A4AE),
                             fontWeight: FontWeight.w500)),
                     if (isCritical || isHigh) ...[
                       const SizedBox(width: 8),
@@ -1039,15 +1093,15 @@ class _AlertCardState extends State<_AlertCard>
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(widget.alert.fieldName,
-                              style: TextStyle(
-                                  fontSize: 10, color: Colors.white38,
+                              style: const TextStyle(
+                                  fontSize: 10, color: Color(0xFF90A4AE),
                                   fontWeight: FontWeight.w600)),
                           const SizedBox(height: 3),
                           Text(widget.alert.title,
                               style: const TextStyle(
                                   fontSize: 18,
                                   fontWeight: FontWeight.w900,
-                                  color: Colors.white,
+                                  color: Color(0xFF1A1A1A),
                                   letterSpacing: -0.3,
                                   height: 1.1)),
                         ],
@@ -1060,9 +1114,9 @@ class _AlertCardState extends State<_AlertCard>
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
                   child: Text(widget.alert.message,
-                      style: TextStyle(
+                      style: const TextStyle(
                           fontSize: 13,
-                          color: Colors.white.withOpacity(0.72),
+                          color: Color(0xFF546E7A),
                           height: 1.45,
                           fontWeight: FontWeight.w500)),
                 ),
@@ -1081,9 +1135,9 @@ class _AlertCardState extends State<_AlertCard>
                       Text(
                         '${widget.alert.hotspotLat!.toStringAsFixed(4)}, '
                         '${widget.alert.hotspotLng!.toStringAsFixed(4)}',
-                        style: TextStyle(
+                        style: const TextStyle(
                             fontSize: 10,
-                            color: Colors.white.withOpacity(0.35),
+                            color: Color(0xFF90A4AE),
                             fontWeight: FontWeight.w500),
                       ),
                     ],

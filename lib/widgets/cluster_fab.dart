@@ -2,6 +2,7 @@ import 'dart:math';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import '../services/plot_layer_api.dart';
+import '../services/plot_api_prefetch.dart';
 
 // ═══════════════════════════════════════════════════════════════════════════
 //  CLUSTER FAB
@@ -335,8 +336,7 @@ class MapLayerItem {
 typedef PlotAnalysisLayerCallback = void Function(
   String layerLabel,
   bool active,
-  String? tileUrl,
-  Map<String, dynamic>? pixelSummary,
+  PlotLayerResponse? response,
 );
 
 class MapLayersCluster extends StatefulWidget {
@@ -386,6 +386,16 @@ class _MapLayersClusterState extends State<MapLayersCluster>
     _fadeAnim   = CurvedAnimation(parent: _ctrl, curve: Curves.easeOut);
     _rotateAnim = Tween<double>(begin: 0.0, end: 0.5)
         .animate(CurvedAnimation(parent: _ctrl, curve: Curves.easeInOut));
+
+    final plot = widget.plotName.trim();
+    if (plot.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        PlotApiPrefetch.scheduleWarmFarmStatusLayersForPlot(
+          plot,
+          endDate: widget.analysisEndDate,
+        );
+      });
+    }
   }
 
   @override
@@ -400,7 +410,7 @@ class _MapLayersClusterState extends State<MapLayersCluster>
       for (final l in _layers) {
         if (l.active) {
           l.active = false;
-          widget.onAnalysisLayer(l.label, false, null, null);
+          widget.onAnalysisLayer(l.label, false, null);
         }
       }
     }
@@ -421,7 +431,7 @@ class _MapLayersClusterState extends State<MapLayersCluster>
 
     if (layer.active) {
       setState(() => layer.active = false);
-      widget.onAnalysisLayer(layer.label, false, null, null);
+      widget.onAnalysisLayer(layer.label, false, null);
       return;
     }
 
@@ -439,20 +449,18 @@ class _MapLayersClusterState extends State<MapLayersCluster>
           res = await PlotLayerApi.fetchSoil(plot, widget.analysisEndDate);
           break;
         case 'PESTS':
-          // Debug log to see raw API response — remove after fixing hotspot
-          await PlotLayerApi.debugPestResponse(plot, widget.analysisEndDate);
           res = await PlotLayerApi.fetchPest(plot, widget.analysisEndDate);
           break;
         default:
           throw const PlotLayerApiException('Unknown layer');
       }
 
-      final url = res.tileUrl;
+      final url = res.normalizedTileUrl;
       if (url == null || url.isEmpty) {
         throw const PlotLayerApiException('No tile_url in API response');
       }
 
-      if (!mounted) return;
+      if (!mounted || widget.plotName.trim() != plot) return;
       setState(() {
         // ── Auto-deactivate all other layers ──────────────────────
         // Only one layer can be active at a time — clear the rest
@@ -462,7 +470,7 @@ class _MapLayersClusterState extends State<MapLayersCluster>
         }
         _loadingLabel = null;
       });
-      widget.onAnalysisLayer(layer.label, true, url, res.pixelSummary);
+      widget.onAnalysisLayer(layer.label, true, res);
     } catch (e) {
       if (mounted) {
         setState(() => _loadingLabel = null);

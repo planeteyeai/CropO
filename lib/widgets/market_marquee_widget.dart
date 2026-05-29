@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
 import '../config/app_env.dart';
+import '../services/api_response_cache.dart';
 import '../services/api_service.dart';
 
 // ── Data model ────────────────────────────────────────────────────────────────
@@ -59,32 +60,35 @@ class AgmarknetService {
     String? district,
     String? state,
   }) async {
-    final apiKey = AppEnv.agmarknetApiKey;
-    // Use passed params or fall back to stored ApiService values
-    final effectiveDistrict = (district?.isNotEmpty == true ? district : ApiService.farmDistrict) ?? '';
-    final effectiveState    = (state?.isNotEmpty    == true ? state    : ApiService.farmState)    ?? '';
+    final effectiveDistrict =
+        (district?.isNotEmpty == true ? district : ApiService.farmDistrict) ?? '';
+    final effectiveState =
+        (state?.isNotEmpty == true ? state : ApiService.farmState) ?? '';
+    final cacheKey =
+        'agmarknet:${effectiveDistrict.toLowerCase()}|${effectiveState.toLowerCase()}';
 
-    if (apiKey.isNotEmpty) {
-      // Fire all queries in parallel — return the most-specific non-empty result
-      final queries = <Map<String, String>>[];
-      if (effectiveDistrict.isNotEmpty && effectiveState.isNotEmpty) {
-        queries.add({'filters[district]': effectiveDistrict, 'filters[state.keyword]': effectiveState});
+    return ApiResponseCache.getOrFetch(cacheKey, () async {
+      final apiKey = AppEnv.agmarknetApiKey;
+      if (apiKey.isNotEmpty) {
+        final queries = <Map<String, String>>[];
+        if (effectiveDistrict.isNotEmpty && effectiveState.isNotEmpty) {
+          queries.add({
+            'filters[district]': effectiveDistrict,
+            'filters[state.keyword]': effectiveState,
+          });
+        }
+        if (effectiveState.isNotEmpty) {
+          queries.add({'filters[state.keyword]': effectiveState});
+        }
+        queries.add({});
+
+        for (final f in queries) {
+          final r = await _fetch(apiKey: apiKey, filters: f, limit: 100);
+          if (r.isNotEmpty) return r;
+        }
       }
-      if (effectiveState.isNotEmpty) {
-        queries.add({'filters[state.keyword]': effectiveState});
-      }
-      queries.add({}); // no filter — all India fallback
-
-      final futures = queries.map((f) => _fetch(apiKey: apiKey, filters: f, limit: 100)).toList();
-      final allResults = await Future.wait(futures);
-
-      // Return the first (most-specific) non-empty result
-      for (final r in allResults) {
-        if (r.isNotEmpty) return r;
-      }
-    }
-
-    return _fallback(effectiveState);
+      return _fallback(effectiveState);
+    });
   }
 
   static Future<List<CropPrice>> _fetch({
@@ -92,7 +96,13 @@ class AgmarknetService {
     required Map<String, String> filters,
     required int limit,
   }) async {
-    try {
+    final filterKey = filters.entries
+        .map((e) => '${e.key}=${e.value}')
+        .join('&');
+    final cacheKey = 'agmarknet:raw:$filterKey:limit=$limit';
+
+    return ApiResponseCache.getOrFetch(cacheKey, () async {
+      try {
       final params = {
         'api-key': apiKey,
         'format': 'json',
@@ -103,11 +113,11 @@ class AgmarknetService {
       final uri = Uri.parse(_endpoint).replace(queryParameters: params);
       final response = await http.get(uri).timeout(const Duration(seconds: 6));
 
-      if (response.statusCode != 200) return [];
+      if (response.statusCode != 200) return <CropPrice>[];
 
       final data    = json.decode(response.body) as Map<String, dynamic>;
       final records = data['records'] as List? ?? [];
-      if (records.isEmpty) return [];
+      if (records.isEmpty) return <CropPrice>[];
 
       final results = <CropPrice>[];
       // De-duplicate by commodity — keep highest modal_price entry
@@ -154,9 +164,10 @@ class AgmarknetService {
       }
 
       return results;
-    } catch (_) {
-      return [];
-    }
+      } catch (_) {
+        return <CropPrice>[];
+      }
+    });
   }
 
   // Fallback static data keyed by state
@@ -258,6 +269,8 @@ class _MarketMarqueeWidgetState extends State<MarketMarqueeWidget>
   late final Animation<double> _shimmer;
 
   Timer? _refreshTimer;
+  Future<void>? _fetchInFlight;
+  static bool _savedPricesThisSession = false;
 
   @override
   void initState() {
@@ -279,24 +292,46 @@ class _MarketMarqueeWidgetState extends State<MarketMarqueeWidget>
         const Duration(minutes: 15), (_) => _fetchPrices());
   }
 
-  Future<void> _fetchPrices() async {
+  @override
+  void didUpdateWidget(MarketMarqueeWidget oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.district != widget.district ||
+        oldWidget.state != widget.state) {
+      _fetchPrices();
+    }
+  }
+
+  Future<void> _fetchPrices() {
+    if (_fetchInFlight != null) return _fetchInFlight!;
+    _fetchInFlight = _fetchPricesImpl().whenComplete(() {
+      _fetchInFlight = null;
+    });
+    return _fetchInFlight!;
+  }
+
+  Future<void> _fetchPricesImpl() async {
     final data = await AgmarknetService.fetchPrices(
       district: widget.district,
       state: widget.state,
     );
     if (!mounted) return;
 
-    // ── Persist to backend: POST /api/farmers/market/save ─────────────
-    // Fire-and-forget — we never block the UI on this.
-    if (data.isNotEmpty) {
-      final today = DateTime.now().toString().split(' ')[0]; // yyyy-MM-dd
+    // Save mandi prices at most once per app session (failed saves won't retry).
+    if (data.isNotEmpty && !_savedPricesThisSession) {
+      final today = DateTime.now().toString().split(' ')[0];
       final entries = data.map((p) => MarketPriceEntry(
         crop:  p.crop.toLowerCase(),
         date:  p.arrivalDate.isNotEmpty ? p.arrivalDate : today,
         price: p.price,
         mandi: p.market,
       )).toList();
-      try { MarketHistoryService.savePrices(prices: entries, cleanup: true); } catch (_) {}
+      try {
+        final ok = await MarketHistoryService.savePrices(
+          prices: entries,
+          cleanup: true,
+        );
+        if (ok) _savedPricesThisSession = true;
+      } catch (_) {}
     }
 
     // Build location label

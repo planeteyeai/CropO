@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../config/app_env.dart';
+import 'api_response_cache.dart';
 
 class ApiService {
   static String get baseUrl => AppEnv.apiBaseUrl;
@@ -120,6 +121,47 @@ class ApiService {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove(_kPlotsCache);
     } catch (e) { dev.log('clearPlotsCache error: $e'); }
+  }
+
+  // ─────────────────────────────────────────────────────────────────
+  // SELECTED PLOT — last active plot per farmer (dashboard + APIs)
+  // ─────────────────────────────────────────────────────────────────
+  static String _selectedFieldKey() =>
+      'selected_field_id_${farmerId ?? 0}';
+
+  static Future<void> saveSelectedFieldId(String plotId) async {
+    if (plotId.isEmpty) return;
+    try {
+      await restoreFarmerId();
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_selectedFieldKey(), plotId);
+      dev.log('saveSelectedFieldId → $plotId');
+    } catch (e) {
+      dev.log('saveSelectedFieldId error: $e');
+    }
+  }
+
+  static Future<String?> loadSelectedFieldId() async {
+    try {
+      await restoreFarmerId();
+      if (farmerId == null || farmerId! <= 0) return null;
+      final prefs = await SharedPreferences.getInstance();
+      final id = prefs.getString(_selectedFieldKey());
+      return (id != null && id.isNotEmpty) ? id : null;
+    } catch (e) {
+      dev.log('loadSelectedFieldId error: $e');
+      return null;
+    }
+  }
+
+  static Future<void> clearSelectedFieldId() async {
+    try {
+      await restoreFarmerId();
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_selectedFieldKey());
+    } catch (e) {
+      dev.log('clearSelectedFieldId error: $e');
+    }
   }
 
   // ─────────────────────────────────────────────────────────────────
@@ -899,6 +941,11 @@ class MarketHistoryResult {
 class MarketHistoryService {
   static String get _base => AppEnv.apiBaseUrl;
 
+  static String? _lastSaveSignature;
+  static Future<bool>? _saveInflight;
+  /// Payloads we already tried to save this session (stops failed-save loops).
+  static final Set<String> _saveAttempted = {};
+
   static Map<String, String> get _headers => {
     'Content-Type': 'application/json',
     'Accept':       'application/json',
@@ -914,19 +961,42 @@ class MarketHistoryService {
     bool cleanup = true,
   }) async {
     if (prices.isEmpty) return true;
+
+    final signature = jsonEncode({
+      'prices': prices.map((p) => p.toJson()).toList(),
+      'cleanup': cleanup,
+    });
+    if (_lastSaveSignature == signature) return true;
+    if (_saveAttempted.contains(signature)) return false;
+    if (_saveInflight != null) return _saveInflight!;
+
+    _saveAttempted.add(signature);
+
+    _saveInflight = _savePricesUncached(
+      prices: prices,
+      cleanup: cleanup,
+      body: signature,
+    ).then((ok) {
+      if (ok) _lastSaveSignature = signature;
+      return ok;
+    }).whenComplete(() => _saveInflight = null);
+
+    return _saveInflight!;
+  }
+
+  static Future<bool> _savePricesUncached({
+    required List<MarketPriceEntry> prices,
+    required bool cleanup,
+    required String body,
+  }) async {
     try {
       final uri = Uri.parse('$_base/api/farmers/market/save');
-      final body = jsonEncode({
-        'prices':  prices.map((p) => p.toJson()).toList(),
-        'cleanup': cleanup,
-      });
       dev.log('► POST /api/farmers/market/save  (${prices.length} entries)');
       final r = await http
           .post(uri, headers: _headers, body: body)
           .timeout(const Duration(seconds: 20));
       dev.log('◄ ${r.statusCode} /api/farmers/market/save');
 
-      // 401 → try once after token refresh
       if (r.statusCode == 401) {
         await ApiService.refreshAccessToken();
         final r2 = await http
@@ -947,34 +1017,35 @@ class MarketHistoryService {
     required String crop,
     int days = 7,
   }) async {
-    try {
-      final uri = Uri.parse('$_base/api/farmers/market/history')
-          .replace(queryParameters: {
-        'crop': crop.toLowerCase().trim(),
-        'days': days.toString(),
-      });
-      dev.log('► GET /api/farmers/market/history?crop=$crop&days=$days');
-      final r = await http
-          .get(uri, headers: _headers)
-          .timeout(const Duration(seconds: 20));
-      dev.log('◄ ${r.statusCode} /api/farmers/market/history');
-
-      if (r.statusCode == 401) {
-        await ApiService.refreshAccessToken();
-        final r2 = await http
+    final c = crop.toLowerCase().trim();
+    final key = 'market_history:$c:$days';
+    return ApiResponseCache.getOrFetch(key, () async {
+      try {
+        final uri = Uri.parse('$_base/api/farmers/market/history')
+            .replace(queryParameters: {'crop': c, 'days': days.toString()});
+        dev.log('► GET /api/farmers/market/history?crop=$crop&days=$days');
+        final r = await http
             .get(uri, headers: _headers)
             .timeout(const Duration(seconds: 20));
-        if (r2.statusCode != 200) {
-          throw Exception('HTTP ${r2.statusCode}');
+        dev.log('◄ ${r.statusCode} /api/farmers/market/history');
+
+        if (r.statusCode == 401) {
+          await ApiService.refreshAccessToken();
+          final r2 = await http
+              .get(uri, headers: _headers)
+              .timeout(const Duration(seconds: 20));
+          if (r2.statusCode != 200) {
+            throw Exception('HTTP ${r2.statusCode}');
+          }
+          return _parse(crop, days, r2.body);
         }
-        return _parse(crop, days, r2.body);
+        if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}');
+        return _parse(crop, days, r.body);
+      } catch (e) {
+        dev.log('MarketHistoryService.fetchHistory error: $e');
+        rethrow;
       }
-      if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}');
-      return _parse(crop, days, r.body);
-    } catch (e) {
-      dev.log('MarketHistoryService.fetchHistory error: $e');
-      rethrow;
-    }
+    });
   }
 
   static MarketHistoryResult _parse(String crop, int days, String body) {
