@@ -811,13 +811,22 @@ class _DashboardScreenState extends State<DashboardScreen>
   void _onPlotAnalysisLayer(
     String layerLabel,
     bool active,
-    PlotLayerResponse? response,
+    String? tileUrl,
+    Map<String, dynamic>? pixelSummary,
   ) {
-    if (active && response?.tileUrl != null && response!.tileUrl!.isNotEmpty) {
+    final response = (tileUrl != null)
+        ? PlotLayerResponse(
+            tileUrl: tileUrl,
+            pixelSummary: pixelSummary,
+            featureProperties: null,
+            raw: const {},
+          )
+        : null;
+    if (active && tileUrl != null && tileUrl.isNotEmpty) {
       // Step 1 — show polygon overlay immediately (no heavy tile fetch yet)
       setState(() {
         _plotAnalysisTileUrls.clear();
-        _plotAnalysisTileUrls[layerLabel] = response.tileUrl!;
+        _plotAnalysisTileUrls[layerLabel] = tileUrl;
         _activePlotLayerResponse = response;
         _showLayerTiles = false;
       });
