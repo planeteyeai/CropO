@@ -4,6 +4,7 @@ import 'dart:developer' as dev;
 import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
+import 'package:flutter_map/flutter_map.dart';
 import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
 import '../config/app_env.dart';
@@ -726,8 +727,8 @@ class EtComputeApiException implements Exception {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-//  WATER REMAIN API — GET /water-remain?plot_name=...
-//  Returns available water volume for the plot.
+//  WATER REMAIN API — GET /water-remain-per-day?plot_name=...
+//  Returns today's water_remain_liters from the latest time_series entry.
 // ═══════════════════════════════════════════════════════════════════════════
 
 class WaterRemainApi {
@@ -748,7 +749,58 @@ class WaterRemainApi {
     return ApiResponseCache.getOrFetch(_key(p), () => _fetchLitersUncached(p));
   }
 
+  static double? _parseLiters(dynamic v) =>
+      (v is num) ? v.toDouble() : double.tryParse('$v');
+
+  static double? _litersFromTimeSeries(List<dynamic> ts) {
+    Map<String, dynamic>? last;
+    for (int i = ts.length - 1; i >= 0; i--) {
+      final item = ts[i];
+      if (item is Map<String, dynamic>) {
+        last = item;
+        break;
+      }
+    }
+    return _parseLiters(last?['water_remain_liters']);
+  }
+
   static Future<double> _fetchLitersUncached(String p) async {
+    // Preferred: GET /water-remain-per-day?plot_name=29
+    final preferred = Uri.parse('$baseUrl/water-remain-per-day')
+        .replace(queryParameters: {'plot_name': p});
+    try {
+      final r = await http
+          .get(preferred, headers: const {'Accept': 'application/json'})
+          .timeout(const Duration(seconds: 60));
+      if (r.statusCode == 404 || r.statusCode == 405) {
+        return _fetchLegacy(p);
+      }
+      if (r.statusCode != 200) {
+        throw WaterRemainApiException('HTTP ${r.statusCode}: ${r.body}');
+      }
+      final decoded = jsonDecode(r.body);
+      if (decoded is! Map<String, dynamic>) {
+        throw const WaterRemainApiException('Invalid JSON');
+      }
+
+      final ts = decoded['time_series'];
+      if (ts is List && ts.isNotEmpty) {
+        final liters = _litersFromTimeSeries(ts);
+        if (liters != null) return liters;
+      }
+
+      final topLevel = _parseLiters(decoded['total_water_remain_liters'])
+          ?? _parseLiters(decoded['water_remain_liters']);
+      if (topLevel != null) return topLevel;
+
+      throw const WaterRemainApiException('Missing water_remain_liters');
+    } catch (e) {
+      if (e is WaterRemainApiException) rethrow;
+      return _fetchLegacy(p);
+    }
+  }
+
+  static Future<double> _fetchLegacy(String p) async {
     final uri = Uri.parse('$baseUrl/water-remain')
         .replace(queryParameters: {'plot_name': p});
     try {
@@ -1394,8 +1446,8 @@ class PlotLayerResponse {
 
   factory PlotLayerResponse.fromJson(Map<String, dynamic> json) {
     final ps = json['pixel_summary'];
-    String? tile = tileUrlFromGeoJson(json);
-    final aoiBounds = boundsFromGeoJson(json);
+    String? tile = PlotLayerApi.tileUrlFromGeoJson(json);
+    final aoiBounds = PlotLayerApi.boundsFromGeoJson(json);
     double? hotLat, hotLng;
     Map<String, dynamic>? featureProps;
 

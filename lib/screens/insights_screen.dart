@@ -155,12 +155,23 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
         if (mounted) setState(() { _waterError = e.toString(); _waterLoading = false; });
       });
 
-      // Nutrient Uptake → POST /required-n/{plot_name} + /analyze-npk/{plot_name}
+      // Nutrient Uptake → POST /required-n/{plot_name}
       final today = DateTime.now().toString().split(' ')[0];
-      SoilParamApi.fetchNpk(plotName: plot, endDate: today).then((r) {
+      final pDate = widget.field?.plantationDate?.trim();
+      final plantationForApi =
+          (pDate != null && pDate.isNotEmpty) ? pDate : null;
+      SoilParamApi.fetchNpk(
+        plotName: plot,
+        plantationDate: plantationForApi,
+        endDate: today,
+      ).then((r) {
         if (mounted) setState(() { _npkData = r; });
       }).catchError((_) {});
-      SoilParamApi.fetchAnalysis(plotName: plot, date: today).then((r) {
+      SoilParamApi.fetchAnalysis(
+        plotName: plot,
+        plantationDate: plantationForApi,
+        date: today,
+      ).then((r) {
         if (mounted) setState(() { _analysisData = r; _nutrientLoading = false; });
       }).catchError((_) {
         if (mounted) setState(() => _nutrientLoading = false);
@@ -414,10 +425,10 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
         'apiType': 'pest',
       },
       () {
-        // ── Nutrient Uptake — live from Soil Parameter Analysis API ──────
-        final soilN = _npkData?.soilN ?? widget.soilData.nitrogen;
-        final soilP = _npkData?.soilP ?? widget.soilData.phosphorus;
-        final soilK = _npkData?.soilK ?? widget.soilData.potassium;
+        // ── Nutrient Uptake — live from POST /required-n ────────────────
+        final soilN = _npkData?.soilN ?? (_nutrientLoading ? widget.soilData.nitrogen : 0.0);
+        final soilP = _npkData?.soilP ?? (_nutrientLoading ? widget.soilData.phosphorus : 0.0);
+        final soilK = _npkData?.soilK ?? (_nutrientLoading ? widget.soilData.potassium : 0.0);
         final ph    = _analysisData?.ph  ?? widget.soilData.ph;
         final oc    = _analysisData?.oc  ?? widget.soilData.oc;
 

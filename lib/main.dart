@@ -513,18 +513,24 @@ class _AppNavigatorState extends State<AppNavigator> {
     final plotName = field.plotNameForAnalysis;
     if (plotName.isEmpty) return;
 
-    final pDate = field.plantationDate ?? today;
+    final pDate = field.plantationDate?.trim();
+    final plantationForApi =
+        (pDate != null && pDate.isNotEmpty) ? pDate : null;
     SoilNpkResult? npk;
     SoilAnalysisResult? analysis;
 
     try {
       npk = await SoilParamApi.fetchNpk(
-          plotName: plotName, plantationDate: pDate, endDate: today);
+          plotName: plotName,
+          plantationDate: plantationForApi,
+          endDate: today);
     } catch (_) {}
 
     try {
       analysis = await SoilParamApi.fetchAnalysis(
-          plotName: plotName, plantationDate: pDate, date: today);
+          plotName: plotName,
+          plantationDate: plantationForApi,
+          date: today);
     } catch (_) {}
 
     if (!mounted) return;

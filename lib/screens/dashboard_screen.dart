@@ -122,7 +122,7 @@ class _DashboardScreenState extends State<DashboardScreen>
   bool _weatherLoading = true;
   bool _showDebug = false;       // API debug panel
 
-  // ── Water remain badge (GET /water-remain) ───────────────────────
+  // ── Water remain badge (GET /water-remain-per-day) ───────────────
   double? _waterRemainLiters;
   bool _waterRemainLoading = false;
 
@@ -710,8 +710,26 @@ class _DashboardScreenState extends State<DashboardScreen>
       if (!mounted || gen != _waterFetchGen || fieldId != widget.field.id) {
         return;
       }
-      setState(() => _waterRemainLoading = false);
+      setState(() {
+        _waterRemainLiters = null;
+        _waterRemainLoading = false;
+      });
     }
+  }
+
+  /// Compact label for bottom bar — water_remain_liters from API.
+  String get _waterRemainBarLabel {
+    if (_waterRemainLoading) return '...';
+    final v = _waterRemainLiters;
+    if (v == null) return '–– L';
+    final abs = v.abs();
+    if (abs >= 1000000) {
+      return '${(v / 1000000).toStringAsFixed(1)}M L';
+    }
+    if (abs >= 1000) {
+      return '${(v / 1000).toStringAsFixed(0)}K L';
+    }
+    return '${v.toStringAsFixed(0)} L';
   }
 
   @override
@@ -966,7 +984,9 @@ class _DashboardScreenState extends State<DashboardScreen>
     PlotApiPrefetch.schedulePrefetchForField(widget.field);
 
     final today = DateTime.now().toString().split(' ')[0];
-    final pDate = widget.field.plantationDate ?? today;
+    final pDate = widget.field.plantationDate?.trim();
+    final plantationForApi =
+        (pDate != null && pDate.isNotEmpty) ? pDate : null;
 
     String fmtSoil(SoilMoistureResult r) {
       if (r.stack.isNotEmpty) {
@@ -1057,7 +1077,7 @@ class _DashboardScreenState extends State<DashboardScreen>
         try {
           final r = await SoilParamApi.fetchNpk(
             plotName: plot,
-            plantationDate: pDate,
+            plantationDate: plantationForApi,
             endDate: today,
           ).timeout(_bgLayerTimeout);
           npk = 'N${r.soilN.toStringAsFixed(0)} P${r.soilP.toStringAsFixed(0)} '
@@ -1257,9 +1277,12 @@ class _DashboardScreenState extends State<DashboardScreen>
 
     try {
       final today = DateTime.now().toString().split(' ')[0];
+      final pDate = widget.field.plantationDate?.trim();
+      final plantationForApi =
+          (pDate != null && pDate.isNotEmpty) ? pDate : null;
       final r = await SoilParamApi.fetchNpk(
         plotName: plot,
-        plantationDate: widget.field.plantationDate ?? today,
+        plantationDate: plantationForApi,
         endDate: today,
       );
       results['🌾 N-P-K'] =
@@ -2462,7 +2485,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                             size: 18, color: Color(0xFF81C784)),
                         const SizedBox(width: 6),
                         Text(
-                          '–– kg',
+                          _waterRemainBarLabel,
                           style: const TextStyle(
                               fontWeight: FontWeight.w900,
                               fontSize: 14,
@@ -6033,30 +6056,21 @@ class _ClippedTileLayerState extends State<_ClippedTileLayer> {
   @override
   Widget build(BuildContext context) {
     final camera = MapCamera.of(context);
+    final pts = _polygonScreenPoints(camera);
 
-    // Rebuild clip + tiles on every pan/zoom (MapCamera is a Listenable).
-    return ListenableBuilder(
-      listenable: camera,
-      builder: (context, _) {
-        final pts = _polygonScreenPoints(camera);
-
-        return ClipPath(
-          clipper: _PolygonClipper(pts),
-          child: TileLayer(
-            urlTemplate:          widget.urlTemplate,
-            maxZoom:              20,
-            minZoom:              8,
-            minNativeZoom:        _geeMinNativeZoom,
-            maxNativeZoom:        _geeMaxNativeZoom,
-            userAgentPackageName: 'com.example.cropo',
-            panBuffer:            1,
-            tileProvider:         _geeTileProvider,
-            // Keep tile grid aligned with current zoom when overzooming.
-            zoomOffset:           0,
-            tileDimension:        256,
-          ),
-        );
-      },
+    return ClipPath(
+      clipper: _PolygonClipper(pts),
+      child: TileLayer(
+        urlTemplate:          widget.urlTemplate,
+        maxZoom:              20,
+        minZoom:              8,
+        minNativeZoom:        _geeMinNativeZoom,
+        maxNativeZoom:        _geeMaxNativeZoom,
+        userAgentPackageName: 'com.example.cropo',
+        panBuffer:            1,
+        tileProvider:         _geeTileProvider,
+        zoomOffset:           0,
+      ),
     );
   }
 }

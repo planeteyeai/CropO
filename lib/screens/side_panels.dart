@@ -348,14 +348,16 @@ class _SoilPanelState extends State<SoilPanel> {
   Future<void> _fetchAll() async {
     setState(() { _loading = true; _error = null; });
     final today = DateTime.now().toString().split(' ')[0];
-    final pDate = widget.plantationDate ?? today;
+    final pDate = widget.plantationDate?.trim();
+    final plantationForApi =
+        (pDate != null && pDate.isNotEmpty) ? pDate : null;
     bool anySuccess = false;
 
     // 1. NPK — nitrogen, phosphorus, potassium
     try {
       final r = await SoilParamApi.fetchNpk(
         plotName: widget.plotName,
-        plantationDate: pDate,
+        plantationDate: plantationForApi,
         endDate: today,
       );
       if (mounted) setState(() { _npkData = r; anySuccess = true; });
@@ -367,7 +369,7 @@ class _SoilPanelState extends State<SoilPanel> {
     try {
       final r = await SoilParamApi.fetchAnalysis(
         plotName: widget.plotName,
-        plantationDate: pDate,
+        plantationDate: plantationForApi,
         date: today,
       );
       if (mounted) setState(() { _analysisData = r; anySuccess = true; });
@@ -390,13 +392,25 @@ class _SoilPanelState extends State<SoilPanel> {
   }
 
   // ── Resolve values: live API > fallback soilData ────────────────
-  double get _nitrogen    => _npkData?.soilN          ?? widget.soilData.nitrogen;
-  double get _phosphorus  => _npkData?.soilP          ?? widget.soilData.phosphorus;
-  double get _potassium   => _npkData?.soilK          ?? widget.soilData.potassium;
+  // NPK must come from POST /required-n — never show mock N/P/K when API is pending.
+  double get _nitrogen    => _npkData?.soilN          ?? (_loading ? widget.soilData.nitrogen : 0.0);
+  double get _phosphorus  => _npkData?.soilP          ?? (_loading ? widget.soilData.phosphorus : 0.0);
+  double get _potassium   => _npkData?.soilK          ?? (_loading ? widget.soilData.potassium : 0.0);
   double get _ph          => _analysisData?.ph        ?? widget.soilData.ph;
   double get _cec         => _analysisData?.cec       ?? widget.soilData.cec;
   double get _oc          => _analysisData?.oc        ?? widget.soilData.oc;
   double get _moisture    => _moistureData?.avgMoisture ?? widget.soilData.moisture;
+
+  String get _displayPlotNo =>
+      (_npkData?.plotName.isNotEmpty == true ? _npkData!.plotName : widget.plotName.trim());
+
+  String? get _displayPlantationDate {
+    final fromApi = _npkData?.plantationDate;
+    if (fromApi != null && fromApi.isNotEmpty) return fromApi;
+    final fromField = widget.plantationDate?.trim();
+    if (fromField != null && fromField.isNotEmpty) return fromField;
+    return null;
+  }
 
   // Build a live SoilData for the health banner
   SoilData get _liveSoilData => SoilData(
@@ -426,6 +440,41 @@ class _SoilPanelState extends State<SoilPanel> {
 
     return Column(children: [
       _FullScreenHeader(title: 'Soil Nutrients', onClose: widget.onClose, useBackArrow: true),
+
+      if (_displayPlotNo.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+          child: Row(children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+              decoration: BoxDecoration(
+                color: AppColors.primary.withOpacity(0.08),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: AppColors.primary.withOpacity(0.25)),
+              ),
+              child: Text(
+                'Plot № $_displayPlotNo',
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.primary,
+                  letterSpacing: 0.3,
+                ),
+              ),
+            ),
+            if (_displayPlantationDate != null) ...[
+              const SizedBox(width: 8),
+              Text(
+                'Planted: $_displayPlantationDate',
+                style: const TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.textLight,
+                ),
+              ),
+            ],
+          ]),
+        ),
 
       // ── NDVI / NDWI buttons ─────────────────────────────────────
       Padding(
@@ -515,8 +564,8 @@ class _SoilPanelState extends State<SoilPanel> {
               ]),
             ),
             const SizedBox(width: 8),
-            const Text('Data from Soil Parameter Analysis API',
-                style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600,
+            Text('Plot $_displayPlotNo · NPK live',
+                style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600,
                     color: AppColors.textLight)),
             const Spacer(),
             GestureDetector(

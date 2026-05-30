@@ -142,7 +142,9 @@ class PlotApiPrefetch {
   ) async {
     final endDate = _today();
     final today = endDate;
-    final pDate = field.plantationDate ?? today;
+    final pDate = field.plantationDate?.trim();
+    final plantationForApi =
+        (pDate != null && pDate.isNotEmpty) ? pDate : null;
     final lat = field.center[0];
     final lng = field.center[1];
 
@@ -157,7 +159,7 @@ class PlotApiPrefetch {
       _ignore(WeatherService.fetchByCoords(lat, lng)),
       _ignore(SoilParamApi.fetchNpk(
         plotName: plotName,
-        plantationDate: pDate,
+        plantationDate: plantationForApi,
         endDate: today,
       )),
     ]);

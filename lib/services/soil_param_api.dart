@@ -4,21 +4,23 @@ import '../config/app_env.dart';
 import 'api_response_cache.dart';
 
 // ═══════════════════════════════════════════════════════════════════════════
-//  SOIL PARAMETER API  —  Soil Parameter Analysis API with NPK & SAR-Fe
-//  Base URL: http://192.168.42.132:1000
+//  SOIL PARAMETER API  —  NPK & soil analysis
 //
 //  Endpoints used:
-//    POST /required-n/{plot_name}?plantation_date=YYYY-MM-DD&end_date=YYYY-MM-DD
+//    POST {plotLayerBaseUrl}/required-n/{plot_name}?end_date=YYYY-MM-DD
 //      → soilN, soilP, soilK (Nitrogen, Phosphorus, Potassium in mg/kg)
 //
-//    POST /analyze-npk/{plot_name}?plantation_date=YYYY-MM-DD&date=YYYY-MM-DD&fe_days_back=30
+//    POST {soilParamApiUrl}/analyze-npk/{plot_name}?...
 //      → soil_statistics.phh2o (pH), cation_exchange_capacity (CEC),
-//        organic_carbon_stock (OC), potassium, phosphorus
+//        organic_carbon_stock (OC)
 //
-//  Moisture is sourced from SoilMoistureApi (existing, Railway endpoint).
+//  Moisture is sourced from SoilMoistureApi (Railway plot-layer API).
 // ═══════════════════════════════════════════════════════════════════════════
 
 class SoilParamApi {
+  /// NPK lives on the plot-layer Railway host (same as moisture / growth).
+  static String get npkBaseUrl => AppEnv.plotLayerBaseUrl;
+
   static String get baseUrl => AppEnv.soilParamApiUrl;
 
   static void clearCache([String? plotName]) {
@@ -37,20 +39,26 @@ class SoilParamApi {
     String? endDate,
   }) async {
     final today = DateTime.now().toString().split(' ')[0];
-    final pDate = plantationDate ?? today;
     final eDate = endDate ?? today;
     final p = plotName.trim();
-    final cacheKey = 'soil_param:npk:plot:$p:$pDate:$eDate';
+    if (p.isEmpty) {
+      throw const SoilParamException('plot_name is empty');
+    }
+    final pDate = plantationDate?.trim();
+    final cacheKey = 'soil_param:npk:plot:$p:$eDate${pDate != null && pDate.isNotEmpty ? ':$pDate' : ''}';
 
     return ApiResponseCache.getOrFetch(cacheKey, () async {
-      final uri = Uri.parse(
-        '$baseUrl/required-n/$plotName'
-        '?plantation_date=$pDate&end_date=$eDate',
-      );
+      final query = <String, String>{'end_date': eDate};
+      if (pDate != null && pDate.isNotEmpty) {
+        query['plantation_date'] = pDate;
+      }
+
+      final uri = Uri.parse('$npkBaseUrl/required-n/${Uri.encodeComponent(p)}')
+          .replace(queryParameters: query);
 
       final r = await http
           .post(uri, headers: const {'accept': 'application/json'})
-          .timeout(const Duration(seconds: 30));
+          .timeout(const Duration(seconds: 45));
 
       if (r.statusCode != 200) {
         throw SoilParamException(
@@ -109,6 +117,8 @@ class SoilParamApi {
 
 /// From POST /required-n/{plot_name}
 class SoilNpkResult {
+  final String plotName;
+  final String? plantationDate;
   final double soilN;  // Nitrogen mg/kg
   final double soilP;  // Phosphorus mg/kg
   final double soilK;  // Potassium mg/kg
@@ -116,6 +126,8 @@ class SoilNpkResult {
   final int    daysSincePlantation;
 
   const SoilNpkResult({
+    required this.plotName,
+    this.plantationDate,
     required this.soilN,
     required this.soilP,
     required this.soilK,
@@ -124,6 +136,8 @@ class SoilNpkResult {
   });
 
   factory SoilNpkResult.fromJson(Map<String, dynamic> j) => SoilNpkResult(
+    plotName:             (j['plot_name'] as String?)?.trim() ?? '',
+    plantationDate:       (j['plantation_date'] as String?)?.trim(),
     soilN:                (j['soilN']  as num?)?.toDouble() ?? 0.0,
     soilP:                (j['soilP']  as num?)?.toDouble() ?? 0.0,
     soilK:                (j['soilK']  as num?)?.toDouble() ?? 0.0,
