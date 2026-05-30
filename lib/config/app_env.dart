@@ -40,7 +40,7 @@ class AppEnv {
       _trimmed('CHATBOT_URL') ?? 'https://planetdevm-mobile-chatbot.hf.space';
 
   static String get soilParamApiUrl =>
-      _trimmed('SOIL_PARAM_API_URL') ?? 'http://192.168.42.132:1000';
+      _trimmed('SOIL_PARAM_API_URL') ?? 'https://cropoappapis.up.railway.app';
 
   static String get faceAuthUrl =>
       _trimmed('FACE_AUTH_URL') ?? 'http://192.168.42.58:5000';
