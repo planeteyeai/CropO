@@ -32,6 +32,29 @@ class SoilParamApi {
     ApiResponseCache.invalidateWhere((k) => k.contains(':plot:$p:'));
   }
 
+  static String _npkCacheKey({
+    required String plotName,
+    String? plantationDate,
+    String? endDate,
+  }) {
+    final today = DateTime.now().toString().split(' ')[0];
+    final eDate = endDate ?? today;
+    final p = plotName.trim();
+    final pDate = plantationDate?.trim();
+    return 'soil_param:npk:plot:$p:$eDate${pDate != null && pDate.isNotEmpty ? ':$pDate' : ''}';
+  }
+
+  static SoilNpkResult? peekNpk({
+    required String plotName,
+    String? plantationDate,
+    String? endDate,
+  }) =>
+      ApiResponseCache.peek<SoilNpkResult>(_npkCacheKey(
+        plotName: plotName,
+        plantationDate: plantationDate,
+        endDate: endDate,
+      ));
+
   // ── POST /required-n/{plot_name} → N, P, K ─────────────────────────────
   static Future<SoilNpkResult> fetchNpk({
     required String plotName,
@@ -45,7 +68,11 @@ class SoilParamApi {
       throw const SoilParamException('plot_name is empty');
     }
     final pDate = plantationDate?.trim();
-    final cacheKey = 'soil_param:npk:plot:$p:$eDate${pDate != null && pDate.isNotEmpty ? ':$pDate' : ''}';
+    final cacheKey = _npkCacheKey(
+      plotName: plotName,
+      plantationDate: plantationDate,
+      endDate: endDate,
+    );
 
     return ApiResponseCache.getOrFetch(cacheKey, () async {
       final query = <String, String>{'end_date': eDate};

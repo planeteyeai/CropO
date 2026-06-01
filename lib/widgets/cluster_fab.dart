@@ -348,6 +348,7 @@ class MapLayersCluster extends StatefulWidget {
   /// `end_date` for Soil / Pest APIs (`yyyy-MM-dd`). Defaults to today in parent if omitted.
   final String analysisEndDate;
   final PlotAnalysisLayerCallback onAnalysisLayer;
+  final double sizeBox;
 
   const MapLayersCluster({
     super.key,
@@ -356,6 +357,7 @@ class MapLayersCluster extends StatefulWidget {
     required this.plotName,
     required this.analysisEndDate,
     required this.onAnalysisLayer,
+    this.sizeBox = 210,
   });
 
   @override
@@ -388,14 +390,7 @@ class _MapLayersClusterState extends State<MapLayersCluster>
         .animate(CurvedAnimation(parent: _ctrl, curve: Curves.easeInOut));
 
     final plot = widget.plotName.trim();
-    if (plot.isNotEmpty) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        PlotApiPrefetch.scheduleWarmFarmStatusLayersForPlot(
-          plot,
-          endDate: widget.analysisEndDate,
-        );
-      });
-    }
+    // Prefetch is started once from main/dashboard — avoid duplicate GEE calls here.
   }
 
   @override
@@ -405,14 +400,8 @@ class _MapLayersClusterState extends State<MapLayersCluster>
       _ctrl.forward();
     } else if (!widget.isOpen && old.isOpen) {
       _ctrl.reverse();
-      // ── When cluster closes (× tapped), turn off ALL active layers ──
-      // This clears the floating mini-map panel on the dashboard.
-      for (final l in _layers) {
-        if (l.active) {
-          l.active = false;
-          widget.onAnalysisLayer(l.label, false, null);
-        }
-      }
+      // Do not turn off GEE layers when the cluster collapses — user exits by
+      // tapping the same layer button again (keeps pan/zoom analysis mode).
     }
   }
 
@@ -430,8 +419,11 @@ class _MapLayersClusterState extends State<MapLayersCluster>
     }
 
     if (layer.active) {
+      final label = layer.label;
       setState(() => layer.active = false);
-      widget.onAnalysisLayer(layer.label, false, null);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) widget.onAnalysisLayer(label, false, null);
+      });
       return;
     }
 
@@ -461,16 +453,19 @@ class _MapLayersClusterState extends State<MapLayersCluster>
       }
 
       if (!mounted || widget.plotName.trim() != plot) return;
+      final label = layer.label;
       setState(() {
         // ── Auto-deactivate all other layers ──────────────────────
         // Only one layer can be active at a time — clear the rest
         // so the UI shows a single selected state.
         for (final l in _layers) {
-          l.active = l.label == layer.label;
+          l.active = l.label == label;
         }
         _loadingLabel = null;
       });
-      widget.onAnalysisLayer(layer.label, true, res);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) widget.onAnalysisLayer(label, true, res);
+      });
     } catch (e) {
       if (mounted) {
         setState(() => _loadingLabel = null);
@@ -491,10 +486,12 @@ class _MapLayersClusterState extends State<MapLayersCluster>
   Widget build(BuildContext context) {
     const clusterColor = Color(0xFF546E7A);
     final n = _layers.length;
+    final box = widget.sizeBox;
+    final radius = box * 0.48;
 
     return SizedBox(
-      width: 210,
-      height: 210,
+      width: box,
+      height: box,
       child: Stack(
         alignment: Alignment.bottomRight,
         children: [
@@ -503,7 +500,6 @@ class _MapLayersClusterState extends State<MapLayersCluster>
             final endAngle   = 272.0 * (pi / 180.0);
             final angle = startAngle +
                 (endAngle - startAngle) * i / (n - 1);
-            const radius = 100.0;  // even spacing, no overlap
             final dx = cos(angle) * radius;
             final dy = sin(angle) * radius;
             final layer = _layers[i];

@@ -92,7 +92,7 @@ class FarmBubblePopupLayer extends StatelessWidget {
       opacity: config != null ? 1.0 : 0.0,
       duration: const Duration(milliseconds: 300),
       curve: Curves.easeOut,
-      child: FarmBubblePopup(key: ValueKey(config!.id), config: config!),
+      child: FarmBubblePopup(config: config!),
     );
   }
 }

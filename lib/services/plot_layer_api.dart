@@ -204,6 +204,9 @@ class SoilMoistureApi {
   static bool hasCached(String plotName) =>
       ApiResponseCache.contains(_key(plotName));
 
+  static SoilMoistureResult? peek(String plotName) =>
+      ApiResponseCache.peek<SoilMoistureResult>(_key(plotName.trim()));
+
   /// Fetches soil moisture stack for [plotName].
   /// Endpoint (preferred): GET {baseUrl}/irrigation-and-soil-moisture?plot_name={plotName}
   /// Fallback:             GET {baseUrl}/soil-moisture/{plotName}
@@ -469,6 +472,23 @@ class PlotLayerApi {
 
   static String _layerKey(String kind, String plotName) =>
       'plot_layer:$kind:${plotName.trim()}';
+
+  static PlotLayerResponse? peekLayer(String kind, String plotName) =>
+      ApiResponseCache.peek<PlotLayerResponse>(
+        _layerKey(kind, plotName.trim()),
+      );
+
+  static PlotLayerResponse? peekGrowth(String plotName) =>
+      peekLayer('growth', plotName);
+
+  static PlotLayerResponse? peekWater(String plotName) =>
+      peekLayer('water', plotName);
+
+  static PlotLayerResponse? peekSoil(String plotName, String endDate) =>
+      peekLayer('soil:$endDate', plotName);
+
+  static PlotLayerResponse? peekPest(String plotName, String endDate) =>
+      peekLayer('pest:$endDate', plotName);
 
   static Future<PlotLayerResponse> fetchGrowth(String plotName) =>
       _cachedFetch('growth', plotName, () =>

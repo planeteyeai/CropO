@@ -1,5 +1,6 @@
 import 'dart:math';
 import 'dart:ui' as ui;
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_map/flutter_map.dart';
@@ -332,8 +333,6 @@ class _CropFieldLayerState extends State<CropFieldLayer>
   void _acquireClock(CropFamily family) {
     // Detach from old clock if the crop family changed
     if (_clock != null) {
-      _windCtrl.removeListener(_onAnim);
-      _rustleCtrl.removeListener(_onAnim);
       _releaseFamilyClock(widget.fieldId, _family);
       _clock = null;
     }
@@ -341,12 +340,6 @@ class _CropFieldLayerState extends State<CropFieldLayer>
         milliseconds:
             (3500 - widget.windSpeedMs * 120).round().clamp(1800, 7000));
     _clock = _acquireFamilyClock(widget.fieldId, family, this, windDuration);
-    _windCtrl.addListener(_onAnim);
-    _rustleCtrl.addListener(_onAnim);
-  }
-
-  void _onAnim() {
-    if (mounted) setState(() {});
   }
 
   @override
@@ -365,8 +358,6 @@ class _CropFieldLayerState extends State<CropFieldLayer>
   @override
   void dispose() {
     if (_clock != null) {
-      _windCtrl.removeListener(_onAnim);
-      _rustleCtrl.removeListener(_onAnim);
       _releaseFamilyClock(widget.fieldId, _family);
       _clock = null;
     }
@@ -618,23 +609,26 @@ class _CropFieldLayerState extends State<CropFieldLayer>
     return IgnorePointer(
       child: ClipPath(
         clipper: _PolygonClipper(polyPx),
-        child: CustomPaint(
-          painter: _FieldPainter(
-            family:        _family,
-            polygonPx:     polyPx,
-            plants:        px,
-            wind:          _windCtrl.value,
-            rustle:        _rustleCtrl.value,
-            windSpeedMs:   widget.windSpeedMs,
-            windDeg:       widget.windDeg,
-            mpp:           mpp,
-            bitmapImg:     _bitmapImg,
-            customImg:     _customImg,
-            seedlingImg:   _isSeedlingStage ? _seedlingImg : null,
-            grapeRowImg:   _grapeRowImg,
-            heatmapActive: widget.heatmapActive,
+        child: AnimatedBuilder(
+          animation: Listenable.merge([_windCtrl, _rustleCtrl]),
+          builder: (context, _) => CustomPaint(
+            painter: _FieldPainter(
+              family:        _family,
+              polygonPx:     polyPx,
+              plants:        px,
+              wind:          _windCtrl.value,
+              rustle:        _rustleCtrl.value,
+              windSpeedMs:   widget.windSpeedMs,
+              windDeg:       widget.windDeg,
+              mpp:           mpp,
+              bitmapImg:     _bitmapImg,
+              customImg:     _customImg,
+              seedlingImg:   _isSeedlingStage ? _seedlingImg : null,
+              grapeRowImg:   _grapeRowImg,
+              heatmapActive: widget.heatmapActive,
+            ),
+            size: Size.infinite,
           ),
-          size: Size.infinite,
         ),
       ),
     );
@@ -3823,7 +3817,7 @@ List<_Plant> _buildGrid(List<LatLng> poly, double rowM, double colM) {
 
   var latStep = rowM / 111320.0;
   var lngStep = colM / (111320.0 * cos(cLat * pi / 180));
-  const maxP  = 6000;
+  const maxP = kIsWeb ? 6000 : 2200;
 
   for (var iter = 0; iter < 20; iter++) {
     final est = ((maxLat - minLat) / latStep).ceil() *

@@ -5,12 +5,8 @@ import 'plot_layer_api.dart';
 import 'soil_param_api.dart';
 import 'weather_service.dart';
 
-/// Warms plot APIs for the selected field. FARM STATUS uses exactly these four
-/// Railway endpoints (cached until plot or end_date changes):
-///   /analyze_Growth?plot_name=…
-///   /wateruptake?plot_name=…
-///   /SoilMoisture?plot_name=…&end_date=…
-///   /pest-detection?plot_name=…&end_date=…
+/// Background plot API warming. Runs sequentially to avoid freezing the UI /
+/// Railway 502s from parallel GEE cold starts.
 class PlotApiPrefetch {
   PlotApiPrefetch._();
 
@@ -46,7 +42,7 @@ class PlotApiPrefetch {
   static bool isWarmFor(FieldModel field) =>
       _cachedSignature == signatureFor(field);
 
-  /// Non-blocking: starts the 4 FARM STATUS fetches and returns immediately.
+  /// Starts FARM STATUS APIs in background (non-blocking).
   static void scheduleWarmFarmStatusLayers(
     FieldModel field, {
     bool force = false,
@@ -66,7 +62,6 @@ class PlotApiPrefetch {
     _scheduleFarmStatusForPlot(p, endDate ?? _today(), force: force);
   }
 
-  /// Optional await — used only for background refresh, not login UI.
   static Future<void> warmFarmStatusLayers(
     FieldModel field, {
     bool force = false,
@@ -75,6 +70,7 @@ class PlotApiPrefetch {
     return _farmStatusInflight ?? Future.value();
   }
 
+  /// One GEE layer at a time — avoids "app not responding" on login/dashboard.
   static void _scheduleFarmStatusForPlot(
     String plotName,
     String endDate, {
@@ -95,21 +91,12 @@ class PlotApiPrefetch {
       }
     }
 
-    _farmStatusInflight = Future.wait([
-      _ignore(PlotLayerApi.fetchGrowth(p)),
-      _ignore(PlotLayerApi.fetchWater(p)),
-      _ignore(PlotLayerApi.fetchSoil(p, d)),
-      _ignore(PlotLayerApi.fetchPest(p, d)),
-    ]).then((_) {
-      if (PlotLayerApi.hasFarmStatusCache(p, d)) {
-        _farmStatusSignature = farmStatusSignatureFor(p, d);
-      }
-    }).whenComplete(() {
+    _farmStatusInflight = _warmFarmStatusSequential(p, d).whenComplete(() {
       _farmStatusInflight = null;
     });
   }
 
-  /// Non-blocking: other plot APIs in background.
+  /// Non-blocking full prefetch (no pixel-status grid — that is tap-only).
   static void schedulePrefetchForField(
     FieldModel field, {
     bool force = false,
@@ -148,23 +135,42 @@ class PlotApiPrefetch {
     final lat = field.center[0];
     final lng = field.center[1];
 
-    // FARM STATUS runs on its own — do not block other prefetch work.
-    scheduleWarmFarmStatusLayers(field);
+    if (!isFarmStatusWarmFor(plotName, endDate)) {
+      final pending = _farmStatusInflight;
+      if (pending != null) {
+        await pending;
+      } else {
+        await _warmFarmStatusSequential(plotName, endDate);
+      }
+    }
 
-    await Future.wait([
-      _ignore(SoilMoistureApi.fetch(plotName)),
-      _ignore(EtComputeApi.fetch(plotName)),
-      _ignore(WaterRemainApi.fetchLiters(plotName: plotName)),
-      _ignore(PixelStatusApi.warmPlotGrid(plotName: plotName, endDate: endDate)),
-      _ignore(WeatherService.fetchByCoords(lat, lng)),
-      _ignore(SoilParamApi.fetchNpk(
-        plotName: plotName,
-        plantationDate: plantationForApi,
-        endDate: today,
-      )),
-    ]);
+    // Light endpoints only — pixel-status is 60–120s and freezes the app.
+    await _ignore(SoilMoistureApi.fetch(plotName));
+    await _ignore(EtComputeApi.fetch(plotName));
+    await _ignore(WaterRemainApi.fetchLiters(plotName: plotName));
+    await _ignore(WeatherService.fetchByCoords(lat, lng));
+    await _ignore(SoilParamApi.fetchNpk(
+      plotName: plotName,
+      plantationDate: plantationForApi,
+      endDate: today,
+    ));
 
     _cachedSignature = sig;
+  }
+
+  static Future<void> _warmFarmStatusSequential(
+    String plotName,
+    String endDate,
+  ) async {
+    final p = plotName.trim();
+    final d = endDate;
+    await _ignore(PlotLayerApi.fetchGrowth(p));
+    await _ignore(PlotLayerApi.fetchWater(p));
+    await _ignore(PlotLayerApi.fetchSoil(p, d));
+    await _ignore(PlotLayerApi.fetchPest(p, d));
+    if (PlotLayerApi.hasFarmStatusCache(p, d)) {
+      _farmStatusSignature = farmStatusSignatureFor(p, d);
+    }
   }
 
   static void invalidate() {

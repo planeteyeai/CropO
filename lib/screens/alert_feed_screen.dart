@@ -320,48 +320,9 @@ class AlertFeedGenerator {
           final medium = (ps['med_risk_pct']  as num?)?.toDouble() ?? 0;
           if (high > 0 || medium > 0) {
 
-            // ── Tier 1: scan actual tile pixels to find exact hotspot ──
-            // This fetches the real heatmap tiles, decodes each PNG,
-            // finds the pixel with the highest red intensity, and
-            // converts that pixel back to lat/lng — so the pin lands
-            // exactly where the red blob is on the map.
-            double? hotLat, hotLng;
-
-            if (pest.tileUrl != null && pest.tileUrl!.isNotEmpty) {
-              try {
-                final hotspot = await HotspotDetector.findHotspot(
-                  tileUrlTemplate: pest.tileUrl!,
-                  polygon: field.polygon,
-                  zoom: 14,
-                ).timeout(const Duration(seconds: 15));
-
-                if (hotspot != null) {
-                  // Verify the pixel coordinate is inside the polygon
-                  // (heatmap tiles can extend beyond the polygon boundary)
-                  final isInside = _latLngInPolygon(
-                    hotspot.lat, hotspot.lng, field.polygon);
-                  if (isInside) {
-                    hotLat = hotspot.lat;
-                    hotLng = hotspot.lng;
-                    dev.log('HotspotDetector: pest hotspot at '
-                        '${hotLat.toStringAsFixed(5)}, '
-                        '${hotLng.toStringAsFixed(5)} '
-                        '(intensity ${hotspot.intensity.toStringAsFixed(0)})');
-                  } else {
-                    // Pixel is outside polygon — clamp to nearest polygon edge
-                    // by using the GeoJSON centroid as fallback
-                    dev.log('HotspotDetector: pixel outside polygon, '
-                        'using GeoJSON centroid');
-                  }
-                }
-              } catch (e) {
-                dev.log('HotspotDetector error: $e');
-              }
-            }
-
-            // ── Tier 2: GeoJSON feature centroid (from PlotLayerResponse) ──
-            hotLat ??= pest.hotspotLat;
-            hotLng ??= pest.hotspotLng;
+            // Use API centroid only — tile PNG scan freezes the UI on web.
+            double? hotLat = pest.hotspotLat;
+            double? hotLng = pest.hotspotLng;
 
             // ── Tier 3: polygon-relative fallback ──────────────────────
             // Place pin at top-left area of polygon where most pest

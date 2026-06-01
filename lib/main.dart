@@ -32,11 +32,19 @@ Future<void> main() async {
     statusBarIconBrightness: Brightness.light,
   ));
 
-  // Init notifications + register background tasks
-  await NotificationService.instance.init();
-  await NotificationService.instance.registerBackgroundTasks();
-
   runApp(const CropEyeApp());
+
+  // Defer heavy notification setup so first frame paints quickly on mobile.
+  unawaited(_initNotifications());
+}
+
+Future<void> _initNotifications() async {
+  try {
+    await NotificationService.instance.init();
+    await NotificationService.instance.registerBackgroundTasks();
+  } catch (e) {
+    dev.log('Notification init failed: $e');
+  }
 }
 
 class CropEyeApp extends StatelessWidget {
@@ -175,41 +183,28 @@ class _AppNavigatorState extends State<AppNavigator> {
     final field = _currentField;
     if (field == null || _fields.isEmpty) return null;
     try {
-      PlotApiPrefetch.scheduleWarmFarmStatusLayers(field, force: force);
       PlotApiPrefetch.schedulePrefetchForField(field, force: force);
 
-      final fresh = await AlertFeedGenerator.generateAndCache(
-        selectedField: field,
-        allFields: _fields,
-        previousLiveAlerts: _actionableAlerts,
-      );
-      if (!mounted) return null;
-      setState(() => _actionableAlerts = fresh);
-
-      unawaited(_refreshAlertsWhenPrefetchDone(field, force: force));
-      return fresh;
+      // Never block the UI — refresh alerts when API work finishes.
+      unawaited(_loadAlertsInBackground(field));
+      return _actionableAlerts;
     } catch (e) {
       dev.log('_refreshAlertsForSelectedPlot: $e');
       return null;
     }
   }
 
-  Future<void> _refreshAlertsWhenPrefetchDone(
-    FieldModel field, {
-    bool force = false,
-  }) async {
+  Future<void> _loadAlertsInBackground(FieldModel field) async {
     try {
-      await PlotApiPrefetch.prefetchForField(field, force: force);
-      if (!mounted) return;
-      final updated = await AlertFeedGenerator.generateAndCache(
+      final fresh = await AlertFeedGenerator.generateAndCache(
         selectedField: field,
         allFields: _fields,
         previousLiveAlerts: _actionableAlerts,
       );
       if (!mounted) return;
-      setState(() => _actionableAlerts = updated);
+      setState(() => _actionableAlerts = fresh);
     } catch (e) {
-      dev.log('_refreshAlertsWhenPrefetchDone: $e');
+      dev.log('_loadAlertsInBackground: $e');
     }
   }
 
@@ -609,7 +604,6 @@ class _AppNavigatorState extends State<AppNavigator> {
 
     final field = _currentField;
     if (field != null) {
-      PlotApiPrefetch.scheduleWarmFarmStatusLayers(field);
       PlotApiPrefetch.schedulePrefetchForField(field);
     }
 
