@@ -1079,6 +1079,17 @@ class _VegetationIndexScreenState extends State<VegetationIndexScreen>
   String? _ndviTileUrl;            // real GEE tile URL from Growth/Water API
   String? _analysisDateRange;      // e.g. "Apr 09 – Apr 25"
   int _imageCount = 0;
+  List<NdviPixel> _ndviPixels = []; // GET /ndvi-per-pixel grid
+  double _ndviHalfStep = 0.000045;
+  String? _ndviImageDate;
+  int _ndviPixelCount = 0;
+  List<NdmiPixel> _ndmiPixels = []; // GET /ndmi-per-pixel grid (NDWI button)
+  double _ndmiHalfStep = 0.000045;
+  String? _ndmiImageDate;
+  int _ndmiPixelCount = 0;
+  /// 0=Poor/Dry, 1=Moderate, 2=Good/Moist, 3=Excellent/Wet; null = show all
+  int? _tierFilter;
+  static const double _kCellScale = 0.34;
 
   // Animation
   late AnimationController _pulseCtrl;
@@ -1087,6 +1098,41 @@ class _VegetationIndexScreenState extends State<VegetationIndexScreen>
   late Animation<double> _entry;
 
   bool get _isNDVI => widget.indexType == 'NDVI';
+
+  List<LatLng> get _plotPolygon =>
+      widget.polygon.map((p) => LatLng(p[0], p[1])).toList();
+
+  int _tierIndex(double v) {
+    if (_isNDVI) {
+      if (v < 0.15) return 0;
+      if (v < 0.35) return 1;
+      if (v < 0.55) return 2;
+      return 3;
+    }
+    if (v < 0.05) return 0;
+    if (v < 0.10) return 1;
+    if (v < 0.15) return 2;
+    return 3;
+  }
+
+  bool _passesTierFilter(double v) =>
+      _tierFilter == null || _tierIndex(v) == _tierFilter;
+
+  bool _pixelInsidePlot(double lat, double lon) {
+    final poly = _plotPolygon;
+    if (poly.length < 3) return true;
+    return _pointInPolygon(lat, lon, poly);
+  }
+
+  List<NdviPixel> get _visibleNdviPixels => _ndviPixels
+      .where((p) =>
+          _pixelInsidePlot(p.latitude, p.longitude) && _passesTierFilter(p.ndvi))
+      .toList();
+
+  List<NdmiPixel> get _visibleNdmiPixels => _ndmiPixels
+      .where((p) =>
+          _pixelInsidePlot(p.latitude, p.longitude) && _passesTierFilter(p.ndmi))
+      .toList();
 
   @override
   void initState() {
@@ -1118,7 +1164,79 @@ class _VegetationIndexScreenState extends State<VegetationIndexScreen>
   //    1. Open-Meteo soil moisture + radiation proxy
   //    2. Hard-coded soil-data derived value
   Future<void> _fetchIndex() async {
-    setState(() { _loading = true; _error = null; });
+    setState(() {
+      _loading = true;
+      _error = null;
+      _ndviPixels = [];
+      _ndviImageDate = null;
+      _ndviPixelCount = 0;
+      _ndmiPixels = [];
+      _ndmiImageDate = null;
+      _ndmiPixelCount = 0;
+      _tierFilter = null;
+    });
+
+    // ── NDVI: per-pixel grid from /ndvi-per-pixel ─────────────────────
+    if (_isNDVI && widget.plotName.trim().isNotEmpty) {
+      try {
+        final grid = await NdviPerPixelApi.loadPlotGrid(
+          plotName: widget.plotName.trim(),
+        );
+        final mean = grid.meanNdvi;
+        if (mean != null) _indexValue = mean.clamp(-1.0, 1.0);
+        if (mounted) {
+          setState(() {
+            _ndviPixels = grid.pixels;
+            _ndviHalfStep = grid.halfStepDegrees;
+            _ndviPixelCount = grid.pixelCount;
+            _ndviImageDate = grid.imageDate;
+            if (grid.startDate != null && grid.endDate != null) {
+              final s = DateTime.tryParse(grid.startDate!);
+              final e = DateTime.tryParse(grid.endDate!);
+              if (s != null && e != null) {
+                _analysisDateRange = '${_shortDate(s)} – ${_shortDate(e)}';
+              }
+            }
+            if (grid.s2ImageCount != null) _imageCount = grid.s2ImageCount!;
+          });
+        }
+      } catch (e) {
+        if (mounted) {
+          setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
+        }
+      }
+    }
+
+    // ── NDMI: per-pixel grid from /ndmi-per-pixel (NDWI button) ───────
+    if (!_isNDVI && widget.plotName.trim().isNotEmpty) {
+      try {
+        final grid = await NdmiPerPixelApi.loadPlotGrid(
+          plotName: widget.plotName.trim(),
+        );
+        final mean = grid.meanNdmi;
+        if (mean != null) _indexValue = mean.clamp(-1.0, 1.0);
+        if (mounted) {
+          setState(() {
+            _ndmiPixels = grid.pixels;
+            _ndmiHalfStep = grid.halfStepDegrees;
+            _ndmiPixelCount = grid.pixelCount;
+            _ndmiImageDate = grid.imageDate;
+            if (grid.startDate != null && grid.endDate != null) {
+              final s = DateTime.tryParse(grid.startDate!);
+              final e = DateTime.tryParse(grid.endDate!);
+              if (s != null && e != null) {
+                _analysisDateRange = '${_shortDate(s)} – ${_shortDate(e)}';
+              }
+            }
+            if (grid.s2ImageCount != null) _imageCount = grid.s2ImageCount!;
+          });
+        }
+      } catch (e) {
+        if (mounted) {
+          setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
+        }
+      }
+    }
 
     // ── Primary: Farm Status API (Growth / Water Uptake) ──────────────
     // The API returns a Google Earth Engine tile_url — real NDVI/NDWI data
@@ -1378,12 +1496,32 @@ class _VegetationIndexScreenState extends State<VegetationIndexScreen>
       if (v < 0.55) return const Color(0xFF7CB342);  // Fair — light green
       return const Color(0xFF2E7D32);                 // Good — deep green
     } else {
-      // NDWI: <0 = dry/red, 0-0.2 = moderate/orange, >0.2 = wet/blue
-      if (v < 0.0)  return const Color(0xFFD32F2F);  // Dry — red
-      if (v < 0.15) return const Color(0xFFFF8F00);  // Moderate — orange
-      if (v < 0.30) return const Color(0xFF4FC3F7);  // Moist — light blue
-      return const Color(0xFF0277BD);                 // Wet — deep blue
+      // NDMI per-pixel (~0–0.2): dry → wet
+      if (v < 0.05) return const Color(0xFFD32F2F);  // Dry — red
+      if (v < 0.10) return const Color(0xFFFF8F00);  // Low — orange
+      if (v < 0.15) return const Color(0xFF4FC3F7);  // Moderate — light blue
+      return const Color(0xFF0277BD);                 // Moist — deep blue
     }
+  }
+
+  List<LatLng> _ndviCellQuad(NdviPixel p) {
+    final h = _ndviHalfStep * _kCellScale;
+    return [
+      LatLng(p.latitude - h, p.longitude - h),
+      LatLng(p.latitude - h, p.longitude + h),
+      LatLng(p.latitude + h, p.longitude + h),
+      LatLng(p.latitude + h, p.longitude - h),
+    ];
+  }
+
+  List<LatLng> _ndmiCellQuad(NdmiPixel p) {
+    final h = _ndmiHalfStep * _kCellScale;
+    return [
+      LatLng(p.latitude - h, p.longitude - h),
+      LatLng(p.latitude - h, p.longitude + h),
+      LatLng(p.latitude + h, p.longitude + h),
+      LatLng(p.latitude + h, p.longitude - h),
+    ];
   }
 
   String _valueLabel(double v) {
@@ -1444,6 +1582,116 @@ class _VegetationIndexScreenState extends State<VegetationIndexScreen>
                       maxZoom: 22,
                     ),
                   ),
+                ),
+
+              // ── Per-pixel NDVI grid (/ndvi-per-pixel) ───────────
+              if (_isNDVI && _visibleNdviPixels.isNotEmpty)
+                FadeTransition(
+                  opacity: _entry,
+                  child: PolygonLayer(polygons: [
+                    for (final p in _visibleNdviPixels)
+                      Polygon(
+                        points: _ndviCellQuad(p),
+                        color: _valueToColor(p.ndvi).withOpacity(0.78),
+                        borderColor: Colors.white.withOpacity(0.25),
+                        borderStrokeWidth: 0.5,
+                      ),
+                  ]),
+                ),
+              if (_isNDVI && _visibleNdviPixels.isNotEmpty)
+                MarkerLayer(
+                  markers: _visibleNdviPixels.map((p) {
+                    final col = _valueToColor(p.ndvi);
+                    return Marker(
+                      point: LatLng(p.latitude, p.longitude),
+                      width: 38,
+                      height: 18,
+                      child: FadeTransition(
+                        opacity: _entry,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 3),
+                          decoration: BoxDecoration(
+                            color: col.withOpacity(0.92),
+                            borderRadius: BorderRadius.circular(5),
+                            border: Border.all(
+                              color: Colors.white.withOpacity(0.5),
+                              width: 0.8,
+                            ),
+                            boxShadow: const [
+                              BoxShadow(color: Colors.black26, blurRadius: 3),
+                            ],
+                          ),
+                          alignment: Alignment.center,
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              p.ndvi.toStringAsFixed(4),
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 7,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
+
+              // ── Per-pixel NDMI grid (/ndmi-per-pixel) ───────────
+              if (!_isNDVI && _visibleNdmiPixels.isNotEmpty)
+                FadeTransition(
+                  opacity: _entry,
+                  child: PolygonLayer(polygons: [
+                    for (final p in _visibleNdmiPixels)
+                      Polygon(
+                        points: _ndmiCellQuad(p),
+                        color: _valueToColor(p.ndmi).withOpacity(0.78),
+                        borderColor: Colors.white.withOpacity(0.25),
+                        borderStrokeWidth: 0.5,
+                      ),
+                  ]),
+                ),
+              if (!_isNDVI && _visibleNdmiPixels.isNotEmpty)
+                MarkerLayer(
+                  markers: _visibleNdmiPixels.map((p) {
+                    final col = _valueToColor(p.ndmi);
+                    return Marker(
+                      point: LatLng(p.latitude, p.longitude),
+                      width: 38,
+                      height: 18,
+                      child: FadeTransition(
+                        opacity: _entry,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 3),
+                          decoration: BoxDecoration(
+                            color: col.withOpacity(0.92),
+                            borderRadius: BorderRadius.circular(5),
+                            border: Border.all(
+                              color: Colors.white.withOpacity(0.5),
+                              width: 0.8,
+                            ),
+                            boxShadow: const [
+                              BoxShadow(color: Colors.black26, blurRadius: 3),
+                            ],
+                          ),
+                          alignment: Alignment.center,
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              p.ndmi.toStringAsFixed(4),
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 7,
+                                fontWeight: FontWeight.w900,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  }).toList(),
                 ),
 
               // ── Fallback fake zones (only if no tile URL) ────────
@@ -1527,8 +1775,10 @@ class _VegetationIndexScreenState extends State<VegetationIndexScreen>
           ),
         ),
 
-        // ── Farm-status layer badge (bottom-left, shown when tile is live) ──
-        if (_ndviTileUrl != null)
+        // ── Farm-status / per-pixel NDVI badge (bottom-left) ───────────────
+        if (_ndviTileUrl != null ||
+            (_isNDVI && _ndviPixels.isNotEmpty) ||
+            (!_isNDVI && _ndmiPixels.isNotEmpty))
           Positioned(
             bottom: 100, left: 12,
             child: FadeTransition(
@@ -1548,7 +1798,11 @@ class _VegetationIndexScreenState extends State<VegetationIndexScreen>
                       style: const TextStyle(fontSize: 13)),
                   const SizedBox(width: 5),
                   Text(
-                    _isNDVI ? 'GROWTH' : 'WATER UPTAKE',
+                    _isNDVI && _ndviPixels.isNotEmpty
+                        ? 'NDVI · $_ndviPixelCount px'
+                        : (!_isNDVI && _ndmiPixels.isNotEmpty)
+                            ? 'NDMI · $_ndmiPixelCount px'
+                            : (_isNDVI ? 'GROWTH' : 'WATER UPTAKE'),
                     style: const TextStyle(
                       fontSize: 10,
                       fontWeight: FontWeight.w900,
@@ -1556,6 +1810,28 @@ class _VegetationIndexScreenState extends State<VegetationIndexScreen>
                       letterSpacing: 0.5,
                     ),
                   ),
+                  if (_isNDVI && _ndviImageDate != null) ...[
+                    const SizedBox(width: 6),
+                    Text(
+                      _ndviImageDate!,
+                      style: const TextStyle(
+                        fontSize: 9,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.white70,
+                      ),
+                    ),
+                  ],
+                  if (!_isNDVI && _ndmiImageDate != null) ...[
+                    const SizedBox(width: 6),
+                    Text(
+                      _ndmiImageDate!,
+                      style: const TextStyle(
+                        fontSize: 9,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.white70,
+                      ),
+                    ),
+                  ],
                 ]),
               ),
             ),
@@ -1687,19 +1963,43 @@ class _VegetationIndexScreenState extends State<VegetationIndexScreen>
                           style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900,
                               color: _valueToColor(_indexValue))),
                       const SizedBox(height: 2),
-                      Text('Field ${widget.indexType} Index — ${_isNDVI ? "NDVI > 0.4 is healthy" : "NDWI > 0.2 indicates water"}',
-                          style: const TextStyle(fontSize: 10, color: AppColors.textLight, height: 1.4)),
+                      Text(
+                        _tierFilter != null
+                            ? 'Showing ${_tierFilterLabel(_tierFilter!)} pixels only · tap refresh for all'
+                            : 'Field ${widget.indexType} Index — ${_isNDVI ? "NDVI > 0.4 is healthy" : "NDMI > 0.15 indicates moisture"}',
+                        style: const TextStyle(fontSize: 10, color: AppColors.textLight, height: 1.4),
+                      ),
                     ])),
+                    GestureDetector(
+                      onTap: () => setState(() => _tierFilter = null),
+                      child: Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: accentColor.withOpacity(0.10),
+                          border: Border.all(color: accentColor.withOpacity(0.35)),
+                        ),
+                        child: Icon(Icons.refresh_rounded,
+                            size: 22, color: accentColor),
+                      ),
+                    ),
                   ]),
                   const SizedBox(height: 16),
-                  // Colour legend
+                  // Colour legend — tap to filter pixels on map
                   Row(children: [
-                    _legendItem(const Color(0xFFD32F2F), _isNDVI ? 'Poor' : 'Dry'),
-                    _legendItem(const Color(0xFFFF8F00), 'Moderate'),
-                    _legendItem(_isNDVI ? const Color(0xFF7CB342) : const Color(0xFF4FC3F7),
-                        _isNDVI ? 'Good' : 'Moist'),
-                    _legendItem(_isNDVI ? const Color(0xFF2E7D32) : const Color(0xFF0277BD),
-                        _isNDVI ? 'Excellent' : 'Wet'),
+                    _legendItem(const Color(0xFFD32F2F), _isNDVI ? 'Poor' : 'Dry', 0, accentColor),
+                    _legendItem(const Color(0xFFFF8F00), 'Moderate', 1, accentColor),
+                    _legendItem(
+                        _isNDVI ? const Color(0xFF7CB342) : const Color(0xFF4FC3F7),
+                        _isNDVI ? 'Good' : 'Moist',
+                        2,
+                        accentColor),
+                    _legendItem(
+                        _isNDVI ? const Color(0xFF2E7D32) : const Color(0xFF0277BD),
+                        _isNDVI ? 'Excellent' : 'Wet',
+                        3,
+                        accentColor),
                   ]),
                 ]),
               ),
@@ -1709,15 +2009,54 @@ class _VegetationIndexScreenState extends State<VegetationIndexScreen>
     );
   }
 
-  Widget _legendItem(Color color, String label) => Expanded(
-    child: Column(children: [
-      Container(height: 8, margin: const EdgeInsets.symmetric(horizontal: 2),
-        decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(4))),
-      const SizedBox(height: 4),
-      Text(label, style: const TextStyle(fontSize: 8, fontWeight: FontWeight.w700, color: AppColors.textLight),
-          textAlign: TextAlign.center),
-    ]),
-  );
+  String _tierFilterLabel(int tier) {
+    if (_isNDVI) {
+      return const ['Poor', 'Moderate', 'Good', 'Excellent'][tier];
+    }
+    return const ['Dry', 'Moderate', 'Moist', 'Wet'][tier];
+  }
+
+  Widget _legendItem(Color color, String label, int tier, Color accent) {
+    final selected = _tierFilter == tier;
+    return Expanded(
+      child: GestureDetector(
+        onTap: () => setState(() {
+          _tierFilter = selected ? null : tier;
+        }),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
+          decoration: BoxDecoration(
+            color: selected ? color.withOpacity(0.18) : Colors.transparent,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(
+              color: selected ? accent : Colors.transparent,
+              width: selected ? 1.5 : 0,
+            ),
+          ),
+          child: Column(children: [
+            Container(
+              height: 8,
+              margin: const EdgeInsets.symmetric(horizontal: 2),
+              decoration: BoxDecoration(
+                color: color,
+                borderRadius: BorderRadius.circular(4),
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 8,
+                fontWeight: selected ? FontWeight.w900 : FontWeight.w700,
+                color: selected ? accent : AppColors.textLight,
+              ),
+              textAlign: TextAlign.center,
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
 
   Color _darken(Color c, double amount) {
     final hsl = HSLColor.fromColor(c);

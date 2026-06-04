@@ -1338,6 +1338,372 @@ class PixelStatusResult {
   }
 }
 
+// ═══════════════════════════════════════════════════════════════════════════
+//  NDVI PER PIXEL API  — GET /ndvi-per-pixel?plot_name=
+// ═══════════════════════════════════════════════════════════════════════════
+
+class NdviPerPixelApi {
+  static String get baseUrl => AppEnv.plotLayerBaseUrl;
+
+  static String _cacheKey(String plotName) => 'ndvi_per_pixel:plot:${plotName.trim()}';
+
+  static void clearCache([String? plotName]) {
+    if (plotName == null) {
+      ApiResponseCache.invalidatePrefix('ndvi_per_pixel:');
+      return;
+    }
+    ApiResponseCache.invalidate(_cacheKey(plotName));
+  }
+
+  /// Full plot grid — GET /ndvi-per-pixel?plot_name= only.
+  static Future<NdviPerPixelResponse> loadPlotGrid({
+    required String plotName,
+  }) =>
+      ApiResponseCache.getOrFetch(
+        _cacheKey(plotName),
+        () => _fetchUncached(plotName: plotName),
+      );
+
+  static Future<NdviPerPixelResponse> _fetchUncached({
+    required String plotName,
+  }) async {
+    final uri = Uri.parse('$baseUrl/ndvi-per-pixel').replace(
+      queryParameters: {'plot_name': plotName.trim()},
+    );
+    const timeout = Duration(seconds: 120);
+    Object? lastError;
+    for (var attempt = 0; attempt < 2; attempt++) {
+      if (attempt > 0) await Future.delayed(const Duration(seconds: 8));
+      try {
+        final r = await http
+            .get(uri, headers: const {'Accept': 'application/json'})
+            .timeout(timeout);
+        if (r.statusCode == 502 || r.statusCode == 503 || r.statusCode == 504) {
+          lastError = NdviPerPixelApiException(
+            'Server busy (HTTP ${r.statusCode}). NDVI data is still loading…',
+          );
+          continue;
+        }
+        if (r.statusCode != 200) {
+          throw NdviPerPixelApiException('HTTP ${r.statusCode}: ${r.body}');
+        }
+        final decoded = jsonDecode(r.body);
+        if (decoded is! Map<String, dynamic>) {
+          throw const NdviPerPixelApiException('Invalid JSON');
+        }
+        final resp = NdviPerPixelResponse.fromJson(decoded);
+        if (resp.pixels.length < 2) {
+          throw const NdviPerPixelApiException(
+            'NDVI grid not ready yet (incomplete response). Try again in a minute.',
+          );
+        }
+        return resp;
+      } on TimeoutException {
+        lastError = const NdviPerPixelApiException(
+          'NDVI analysis timed out. First load can take 1–2 minutes — tap again.',
+        );
+      } catch (e) {
+        if (e is NdviPerPixelApiException) {
+          lastError = e;
+        } else {
+          lastError = NdviPerPixelApiException('Network error: $e');
+        }
+      }
+    }
+    throw lastError is NdviPerPixelApiException
+        ? lastError
+        : NdviPerPixelApiException('Request failed: $lastError');
+  }
+}
+
+class NdviPerPixelApiException implements Exception {
+  final String message;
+  const NdviPerPixelApiException(this.message);
+  @override
+  String toString() => message;
+}
+
+class NdviPixel {
+  final double latitude;
+  final double longitude;
+  final double ndvi;
+
+  const NdviPixel({
+    required this.latitude,
+    required this.longitude,
+    required this.ndvi,
+  });
+
+  factory NdviPixel.fromJson(Map<String, dynamic> j) => NdviPixel(
+        latitude: (j['latitude'] as num).toDouble(),
+        longitude: (j['longitude'] as num).toDouble(),
+        ndvi: (j['ndvi'] as num).toDouble(),
+      );
+}
+
+class NdviPerPixelResponse {
+  final String plotName;
+  final String? startDate;
+  final String? endDate;
+  final String? sensor;
+  final String? imageDate;
+  final int? s2ImageCount;
+  final int pixelCount;
+  final List<NdviPixel> pixels;
+  final Map<String, dynamic> raw;
+
+  const NdviPerPixelResponse({
+    required this.plotName,
+    this.startDate,
+    this.endDate,
+    this.sensor,
+    this.imageDate,
+    this.s2ImageCount,
+    required this.pixelCount,
+    required this.pixels,
+    required this.raw,
+  });
+
+  factory NdviPerPixelResponse.fromJson(Map<String, dynamic> j) {
+    final list = j['pixels'];
+    final pixels = <NdviPixel>[];
+    if (list is List) {
+      for (final item in list) {
+        if (item is Map<String, dynamic>) {
+          pixels.add(NdviPixel.fromJson(item));
+        } else if (item is Map) {
+          pixels.add(NdviPixel.fromJson(Map<String, dynamic>.from(item)));
+        }
+      }
+    }
+    final explicit = j['pixel_count'];
+    final count = explicit is num ? explicit.toInt() : pixels.length;
+    return NdviPerPixelResponse(
+      plotName: j['plot_name']?.toString() ?? '',
+      startDate: j['start_date']?.toString(),
+      endDate: j['end_date']?.toString(),
+      sensor: j['sensor']?.toString(),
+      imageDate: j['image_date']?.toString(),
+      s2ImageCount: (j['s2_image_count'] as num?)?.toInt(),
+      pixelCount: count,
+      pixels: pixels,
+      raw: j,
+    );
+  }
+
+  /// Half-width of each grid cell in degrees (from min lat/lon spacing).
+  double get halfStepDegrees => _computeHalfStep(pixels);
+
+  static double _computeHalfStep(List<NdviPixel> pixels) {
+    if (pixels.length < 2) return 0.000045;
+    final lats = pixels.map((p) => p.latitude).toSet().toList()..sort();
+    final lons = pixels.map((p) => p.longitude).toSet().toList()..sort();
+    var minDLat = 1.0;
+    var minDLon = 1.0;
+    for (var i = 1; i < lats.length; i++) {
+      final d = (lats[i] - lats[i - 1]).abs();
+      if (d > 1e-9 && d < minDLat) minDLat = d;
+    }
+    for (var i = 1; i < lons.length; i++) {
+      final d = (lons[i] - lons[i - 1]).abs();
+      if (d > 1e-9 && d < minDLon) minDLon = d;
+    }
+    final step = minDLat < 1.0 && minDLon < 1.0
+        ? (minDLat < minDLon ? minDLat : minDLon)
+        : 0.00009;
+    return step * 0.48;
+  }
+
+  double? get meanNdvi {
+    if (pixels.isEmpty) return null;
+    var sum = 0.0;
+    for (final p in pixels) sum += p.ndvi;
+    return sum / pixels.length;
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  NDMI PER PIXEL API  — GET /ndmi-per-pixel?plot_name=
+// ═══════════════════════════════════════════════════════════════════════════
+
+class NdmiPerPixelApi {
+  static String get baseUrl => AppEnv.plotLayerBaseUrl;
+
+  static String _cacheKey(String plotName) => 'ndmi_per_pixel:plot:${plotName.trim()}';
+
+  static void clearCache([String? plotName]) {
+    if (plotName == null) {
+      ApiResponseCache.invalidatePrefix('ndmi_per_pixel:');
+      return;
+    }
+    ApiResponseCache.invalidate(_cacheKey(plotName));
+  }
+
+  static Future<NdmiPerPixelResponse> loadPlotGrid({
+    required String plotName,
+  }) =>
+      ApiResponseCache.getOrFetch(
+        _cacheKey(plotName),
+        () => _fetchUncached(plotName: plotName),
+      );
+
+  static Future<NdmiPerPixelResponse> _fetchUncached({
+    required String plotName,
+  }) async {
+    final uri = Uri.parse('$baseUrl/ndmi-per-pixel').replace(
+      queryParameters: {'plot_name': plotName.trim()},
+    );
+    const timeout = Duration(seconds: 120);
+    Object? lastError;
+    for (var attempt = 0; attempt < 2; attempt++) {
+      if (attempt > 0) await Future.delayed(const Duration(seconds: 8));
+      try {
+        final r = await http
+            .get(uri, headers: const {'Accept': 'application/json'})
+            .timeout(timeout);
+        if (r.statusCode == 502 || r.statusCode == 503 || r.statusCode == 504) {
+          lastError = NdmiPerPixelApiException(
+            'Server busy (HTTP ${r.statusCode}). NDMI data is still loading…',
+          );
+          continue;
+        }
+        if (r.statusCode != 200) {
+          throw NdmiPerPixelApiException('HTTP ${r.statusCode}: ${r.body}');
+        }
+        final decoded = jsonDecode(r.body);
+        if (decoded is! Map<String, dynamic>) {
+          throw const NdmiPerPixelApiException('Invalid JSON');
+        }
+        final resp = NdmiPerPixelResponse.fromJson(decoded);
+        if (resp.pixels.length < 2) {
+          throw const NdmiPerPixelApiException(
+            'NDMI grid not ready yet (incomplete response). Try again in a minute.',
+          );
+        }
+        return resp;
+      } on TimeoutException {
+        lastError = const NdmiPerPixelApiException(
+          'NDMI analysis timed out. First load can take 1–2 minutes — tap again.',
+        );
+      } catch (e) {
+        if (e is NdmiPerPixelApiException) {
+          lastError = e;
+        } else {
+          lastError = NdmiPerPixelApiException('Network error: $e');
+        }
+      }
+    }
+    throw lastError is NdmiPerPixelApiException
+        ? lastError
+        : NdmiPerPixelApiException('Request failed: $lastError');
+  }
+}
+
+class NdmiPerPixelApiException implements Exception {
+  final String message;
+  const NdmiPerPixelApiException(this.message);
+  @override
+  String toString() => message;
+}
+
+class NdmiPixel {
+  final double latitude;
+  final double longitude;
+  final double ndmi;
+
+  const NdmiPixel({
+    required this.latitude,
+    required this.longitude,
+    required this.ndmi,
+  });
+
+  factory NdmiPixel.fromJson(Map<String, dynamic> j) => NdmiPixel(
+        latitude: (j['latitude'] as num).toDouble(),
+        longitude: (j['longitude'] as num).toDouble(),
+        ndmi: (j['ndmi'] as num).toDouble(),
+      );
+}
+
+class NdmiPerPixelResponse {
+  final String plotName;
+  final String? startDate;
+  final String? endDate;
+  final String? sensor;
+  final String? imageDate;
+  final int? s2ImageCount;
+  final int pixelCount;
+  final List<NdmiPixel> pixels;
+  final Map<String, dynamic> raw;
+
+  const NdmiPerPixelResponse({
+    required this.plotName,
+    this.startDate,
+    this.endDate,
+    this.sensor,
+    this.imageDate,
+    this.s2ImageCount,
+    required this.pixelCount,
+    required this.pixels,
+    required this.raw,
+  });
+
+  factory NdmiPerPixelResponse.fromJson(Map<String, dynamic> j) {
+    final list = j['pixels'];
+    final pixels = <NdmiPixel>[];
+    if (list is List) {
+      for (final item in list) {
+        if (item is Map<String, dynamic>) {
+          pixels.add(NdmiPixel.fromJson(item));
+        } else if (item is Map) {
+          pixels.add(NdmiPixel.fromJson(Map<String, dynamic>.from(item)));
+        }
+      }
+    }
+    final explicit = j['pixel_count'];
+    final count = explicit is num ? explicit.toInt() : pixels.length;
+    return NdmiPerPixelResponse(
+      plotName: j['plot_name']?.toString() ?? '',
+      startDate: j['start_date']?.toString(),
+      endDate: j['end_date']?.toString(),
+      sensor: j['sensor']?.toString(),
+      imageDate: j['image_date']?.toString(),
+      s2ImageCount: (j['s2_image_count'] as num?)?.toInt(),
+      pixelCount: count,
+      pixels: pixels,
+      raw: j,
+    );
+  }
+
+  double get halfStepDegrees => _computeHalfStep(pixels);
+
+  static double _computeHalfStep(List<NdmiPixel> pixels) {
+    if (pixels.length < 2) return 0.000045;
+    final lats = pixels.map((p) => p.latitude).toSet().toList()..sort();
+    final lons = pixels.map((p) => p.longitude).toSet().toList()..sort();
+    var minDLat = 1.0;
+    var minDLon = 1.0;
+    for (var i = 1; i < lats.length; i++) {
+      final d = (lats[i] - lats[i - 1]).abs();
+      if (d > 1e-9 && d < minDLat) minDLat = d;
+    }
+    for (var i = 1; i < lons.length; i++) {
+      final d = (lons[i] - lons[i - 1]).abs();
+      if (d > 1e-9 && d < minDLon) minDLon = d;
+    }
+    final step = minDLat < 1.0 && minDLon < 1.0
+        ? (minDLat < minDLon ? minDLat : minDLon)
+        : 0.00009;
+    return step * 0.48;
+  }
+
+  double? get meanNdmi {
+    if (pixels.isEmpty) return null;
+    var sum = 0.0;
+    for (final p in pixels) sum += p.ndmi;
+    return sum / pixels.length;
+  }
+}
+
 class PlotLayerResponse {
   final String? tileUrl;
   final Map<String, dynamic>? pixelSummary;
