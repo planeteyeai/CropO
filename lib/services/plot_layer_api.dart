@@ -890,8 +890,26 @@ class PixelStatusApi {
   static String get baseUrl => AppEnv.plotLayerBaseUrl;
 
   static String _plotKey(String plotName, String? endDate) {
-    final d = endDate ?? DateTime.now().toIso8601String().split('T').first;
-    return 'pixel_status:plot:${plotName.trim()}:$d';
+    final p = plotName.trim();
+    if (endDate == null || endDate.isEmpty) {
+      return 'pixel_status:plot:$p:grid';
+    }
+    return 'pixel_status:plot:$p:$endDate';
+  }
+
+  static int _gridPixelCount(Map<String, dynamic> decoded) {
+    final explicit = decoded['pixel_count'];
+    if (explicit is num) return explicit.toInt();
+    final pixels = decoded['pixels'];
+    if (pixels is List) return pixels.length;
+    return explicit == null ? 0 : 1;
+  }
+
+  static void _ensureFullGrid(Map<String, dynamic> decoded) {
+    if (_gridPixelCount(decoded) >= 2) return;
+    throw const PixelStatusApiException(
+      'Pixel grid not ready yet (incomplete response). Wait 1–2 min and try again.',
+    );
   }
 
   static String _pointKey(double lat, double lon, String? endDate) {
@@ -918,12 +936,30 @@ class PixelStatusApi {
         () => _fetchPlotGridUncached(plotName: plotName, endDate: endDate),
       );
 
+  /// Load full plot pixel grid — GET /pixel-status?plot_name= only (no lat/lon/end_date).
+  static Future<Map<String, dynamic>> loadPlotGrid({
+    required String plotName,
+    String? endDate,
+  }) async {
+    final decoded = await _fetchPlotGrid(plotName: plotName, endDate: endDate);
+    _ensureFullGrid(decoded);
+    return decoded;
+  }
+
+  /// Nearest pixel from an in-memory grid (no HTTP).
+  static PixelStatusResult pickNearest({
+    required Map<String, dynamic> grid,
+    required double lat,
+    required double lon,
+  }) =>
+      PixelStatusResult.fromNearestPixelGrid(grid, lat: lat, lon: lon);
+
   /// Prefetch full pixel grid for a plot (used on field select / login).
   static Future<void> warmPlotGrid({
     required String plotName,
     String? endDate,
   }) async {
-    await _fetchPlotGrid(plotName: plotName, endDate: endDate);
+    await loadPlotGrid(plotName: plotName, endDate: endDate);
   }
 
   static bool hasPlotGridCached(String plotName, [String? endDate]) =>
@@ -1031,6 +1067,7 @@ class PixelStatusApi {
         if (decoded is! Map<String, dynamic>) {
           throw const PixelStatusApiException('Invalid JSON');
         }
+        _ensureFullGrid(decoded);
         return decoded;
       } on TimeoutException {
         lastError = const PixelStatusApiException(

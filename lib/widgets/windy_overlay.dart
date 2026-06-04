@@ -103,6 +103,154 @@ class WindyInfoBadge extends StatelessWidget {
   }
 }
 
+// ═══════════════════════════════════════════════════════════════════════════
+//  LIVE WEATHER FLIP BADGE — front: "Live Weather" pill · back: "Click here"
+//  Each side shows 2s; tap opens the full weather forecast sheet.
+// ═══════════════════════════════════════════════════════════════════════════
+class LiveWeatherFlipBadge extends StatefulWidget {
+  final WeatherData? weather;
+  final bool isLoading;
+  final VoidCallback? onTap;
+
+  const LiveWeatherFlipBadge({
+    super.key,
+    required this.weather,
+    this.isLoading = false,
+    this.onTap,
+  });
+
+  @override
+  State<LiveWeatherFlipBadge> createState() => _LiveWeatherFlipBadgeState();
+}
+
+class _LiveWeatherFlipBadgeState extends State<LiveWeatherFlipBadge>
+    with SingleTickerProviderStateMixin {
+  late AnimationController _flipCtrl;
+
+  static const Color _pillBg = Color(0xFFE8ECF8);
+  static const Color _pillText = Color(0xFF1E3A5F);
+  static const double _cardW = 124;
+  static const double _cardH = 36;
+
+  static const TextStyle _labelStyle = TextStyle(
+    fontSize: 11.5,
+    fontWeight: FontWeight.w800,
+    color: _pillText,
+    letterSpacing: 0.15,
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    // 4s cycle → 2s "Live Weather", 2s "Click here"
+    _flipCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 4),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _flipCtrl.dispose();
+    super.dispose();
+  }
+
+  String _conditionIcon(WeatherCondition c) {
+    switch (c) {
+      case WeatherCondition.clearDay:          return '☀️';
+      case WeatherCondition.clearNight:        return '🌙';
+      case WeatherCondition.partlyCloudyDay:   return '⛅';
+      case WeatherCondition.partlyCloudyNight: return '🌤';
+      case WeatherCondition.cloudy:            return '☁️';
+      case WeatherCondition.rain:              return '🌧️';
+      case WeatherCondition.thunderstorm:      return '⛈️';
+      case WeatherCondition.snow:              return '❄️';
+      case WeatherCondition.foggy:             return '🌫️';
+    }
+  }
+
+  Widget _pill({required Widget child}) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+      decoration: BoxDecoration(
+        color: _pillBg,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: child,
+    );
+  }
+
+  Widget _frontFace() {
+    if (widget.isLoading) {
+      return _pill(
+        child: const SizedBox(
+          width: 14,
+          height: 14,
+          child: CircularProgressIndicator(
+            strokeWidth: 1.8,
+            color: _pillText,
+          ),
+        ),
+      );
+    }
+    final emoji = widget.weather != null
+        ? _conditionIcon(widget.weather!.condition)
+        : '⛅';
+    return _pill(
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(emoji, style: const TextStyle(fontSize: 14)),
+          const SizedBox(width: 5),
+          const Text('Live Weather', style: _labelStyle),
+        ],
+      ),
+    );
+  }
+
+  Widget _backFace() {
+    return _pill(
+      child: const Text('Click here', style: _labelStyle),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: widget.onTap,
+      child: SizedBox(
+        width: _cardW,
+        height: _cardH,
+        child: AnimatedBuilder(
+          animation: _flipCtrl,
+          builder: (context, _) {
+            final t = _flipCtrl.value;
+            final angle = t * pi;
+            final showFront = t < 0.5;
+
+            return Center(
+              child: Transform(
+                alignment: Alignment.center,
+                transform: Matrix4.identity()
+                  ..setEntry(3, 2, 0.002)
+                  ..rotateY(angle),
+                child: showFront
+                    ? _frontFace()
+                    : Transform(
+                        alignment: Alignment.center,
+                        transform: Matrix4.rotationY(pi),
+                        child: _backFace(),
+                      ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
 
 // ═══════════════════════════════════════════════════════════════════════════
 //  WALKING MAN MARKER  –  Google Maps-style animated person on the map
