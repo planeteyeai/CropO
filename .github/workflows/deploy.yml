@@ -3,10 +3,10 @@ name: Build & Deploy to Google Play
 on:
   push:
     branches:
-      - main          # triggers on every push to main
+      - main
     tags:
-      - 'v*'          # also triggers on version tags like v1.0.1
-  workflow_dispatch:  # allows manual trigger from GitHub UI
+      - 'v*'
+  workflow_dispatch:
 
 jobs:
   build_and_deploy:
@@ -39,10 +39,24 @@ jobs:
           mkdir -p $GITHUB_WORKSPACE/android
           echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 --decode > $GITHUB_WORKSPACE/android/keystore.jks
 
-      # ── 5. Inject secrets into .env ──────────────────────────────────────────
-      - name: Inject API keys into .env
+      # ── 5. Inject API keys into assets/.env ──────────────────────────────────
+      - name: Inject API keys into assets/.env
+        env:
+          GEMINI_KEY:   ${{ secrets.GEMINI_API_KEY }}
+          WEATHER_KEY:  ${{ secrets.OPENWEATHER_API_KEY }}
         run: |
-          sed -i "s/GEMINI_API_KEY=.*/GEMINI_API_KEY=${{ secrets.GEMINI_API_KEY }}/" $GITHUB_WORKSPACE/assets/.env
+          printf "GEMINI_API_KEY=%s\n"          "$GEMINI_KEY"                                          >  $GITHUB_WORKSPACE/assets/.env
+          printf "OPENWEATHER_API_KEY=%s\n"     "$WEATHER_KEY"                                         >> $GITHUB_WORKSPACE/assets/.env
+          printf "API_BASE_URL=%s\n"            "https://cropeye-mobilebackend-production.up.railway.app" >> $GITHUB_WORKSPACE/assets/.env
+          printf "PLOT_LAYER_BASE_URL=%s\n"     "https://cropoappapis.up.railway.app"                  >> $GITHUB_WORKSPACE/assets/.env
+          printf "AGMARKNET_API_KEY=%s\n"       "579b464db66ec23bdd000001cdd3946e44ce4aad7209ff7b23ac571b" >> $GITHUB_WORKSPACE/assets/.env
+          printf "GOOGLE_PLACES_API_KEY=%s\n"   "AIzaSyB2PQz5VYlloUGJEQBAw0hXhBLxO51EIrE"             >> $GITHUB_WORKSPACE/assets/.env
+          printf "HF_SCANNER_BASE_URL=%s\n"     "https://sarveshaiml-fruit-grape-counter.hf.space"     >> $GITHUB_WORKSPACE/assets/.env
+          printf "CHATBOT_URL=%s\n"             "https://planetdevm-mobile-chatbot.hf.space"            >> $GITHUB_WORKSPACE/assets/.env
+          printf "SOIL_PARAM_API_URL=%s\n"      "https://cropoappapis.up.railway.app"                  >> $GITHUB_WORKSPACE/assets/.env
+          printf "FACE_AUTH_URL=%s\n"           "http://192.168.42.58:5000"                            >> $GITHUB_WORKSPACE/assets/.env
+          echo "✅ assets/.env written — keys injected:"
+          cat $GITHUB_WORKSPACE/assets/.env | sed 's/=.*/=***/'
 
       # ── 6. Install dependencies ───────────────────────────────────────────────
       - name: Flutter pub get
@@ -51,13 +65,13 @@ jobs:
       # ── 7. Build release AAB ─────────────────────────────────────────────────
       - name: Build App Bundle (AAB)
         env:
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEY_ALIAS:      ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD:   ${{ secrets.KEY_PASSWORD }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
-          KEYSTORE_PATH: ${{ github.workspace }}/android/keystore.jks
+          KEYSTORE_PATH:  ${{ github.workspace }}/android/keystore.jks
         run: flutter build appbundle --release --build-number=${{ github.run_number }}
 
-      # ── 8. Upload AAB as artifact (useful for manual review) ─────────────────
+      # ── 8. Upload AAB as artifact ─────────────────────────────────────────────
       - name: Upload AAB artifact
         uses: actions/upload-artifact@v4
         with:
@@ -65,13 +79,13 @@ jobs:
           path: build/app/outputs/bundle/release/app-release.aab
           retention-days: 7
 
-      # ── 9. Deploy to Google Play (Internal track) ─────────────────────────────
+      # ── 9. Deploy to Google Play (alpha track) ────────────────────────────────
       - name: Deploy to Google Play
         uses: r0adkll/upload-google-play@v1
         with:
           serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
           packageName: com.cropeye.app
           releaseFiles: build/app/outputs/bundle/release/app-release.aab
-          track: alpha             # closed testing track
+          track: alpha
           status: completed
           inAppUpdatePriority: 2
