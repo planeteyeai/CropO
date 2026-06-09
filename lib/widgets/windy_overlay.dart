@@ -104,8 +104,7 @@ class WindyInfoBadge extends StatelessWidget {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
-//  LIVE WEATHER FLIP BADGE — front: "Live Weather" pill · back: "Click here"
-//  Each side shows 2s; tap opens the full weather forecast sheet.
+//  LIVE WEATHER BADGE — pill with continuous blink; tap opens forecast sheet.
 // ═══════════════════════════════════════════════════════════════════════════
 class LiveWeatherFlipBadge extends StatefulWidget {
   final WeatherData? weather;
@@ -125,33 +124,34 @@ class LiveWeatherFlipBadge extends StatefulWidget {
 
 class _LiveWeatherFlipBadgeState extends State<LiveWeatherFlipBadge>
     with SingleTickerProviderStateMixin {
-  late AnimationController _flipCtrl;
+  late AnimationController _blinkCtrl;
+  late Animation<double> _blink;
 
-  static const Color _pillBg = Color(0xFFE8ECF8);
+  static const Color _yellowBg = Color(0xFFFFF176);
+  static const Color _blueBg = Color(0xFF90CAF9);
   static const Color _pillText = Color(0xFF1E3A5F);
-  static const double _cardW = 124;
-  static const double _cardH = 36;
+  static const double _cardH = 42;
 
   static const TextStyle _labelStyle = TextStyle(
-    fontSize: 11.5,
+    fontSize: 15,
     fontWeight: FontWeight.w800,
-    color: _pillText,
-    letterSpacing: 0.15,
+    color: Colors.white,
+    letterSpacing: 0.2,
   );
 
   @override
   void initState() {
     super.initState();
-    // 4s cycle → 2s "Live Weather", 2s "Click here"
-    _flipCtrl = AnimationController(
+    _blinkCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(seconds: 4),
+      duration: const Duration(seconds: 2),
     )..repeat();
+    _blink = CurvedAnimation(parent: _blinkCtrl, curve: Curves.linear);
   }
 
   @override
   void dispose() {
-    _flipCtrl.dispose();
+    _blinkCtrl.dispose();
     super.dispose();
   }
 
@@ -169,20 +169,25 @@ class _LiveWeatherFlipBadgeState extends State<LiveWeatherFlipBadge>
     }
   }
 
-  Widget _pill({required Widget child}) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+  Widget _pill({required Widget child, required Color bg}) {
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 280),
+      curve: Curves.easeInOut,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
       decoration: BoxDecoration(
-        color: _pillBg,
+        color: bg,
         borderRadius: BorderRadius.circular(20),
       ),
       child: child,
     );
   }
 
-  Widget _frontFace() {
+  Color _bgForPhase(double t) => t < 0.5 ? _yellowBg : _blueBg;
+
+  Widget _frontFace(Color bg) {
     if (widget.isLoading) {
       return _pill(
+        bg: bg,
         child: const SizedBox(
           width: 14,
           height: 14,
@@ -197,20 +202,15 @@ class _LiveWeatherFlipBadgeState extends State<LiveWeatherFlipBadge>
         ? _conditionIcon(widget.weather!.condition)
         : '⛅';
     return _pill(
+      bg: bg,
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(emoji, style: const TextStyle(fontSize: 14)),
-          const SizedBox(width: 5),
-          const Text('Live Weather', style: _labelStyle),
+          Text(emoji, style: const TextStyle(fontSize: 20)),
+          const SizedBox(width: 6),
+          const Text('Live', style: _labelStyle),
         ],
       ),
-    );
-  }
-
-  Widget _backFace() {
-    return _pill(
-      child: const Text('Click here', style: _labelStyle),
     );
   }
 
@@ -220,31 +220,10 @@ class _LiveWeatherFlipBadgeState extends State<LiveWeatherFlipBadge>
       behavior: HitTestBehavior.opaque,
       onTap: widget.onTap,
       child: SizedBox(
-        width: _cardW,
         height: _cardH,
         child: AnimatedBuilder(
-          animation: _flipCtrl,
-          builder: (context, _) {
-            final t = _flipCtrl.value;
-            final angle = t * pi;
-            final showFront = t < 0.5;
-
-            return Center(
-              child: Transform(
-                alignment: Alignment.center,
-                transform: Matrix4.identity()
-                  ..setEntry(3, 2, 0.002)
-                  ..rotateY(angle),
-                child: showFront
-                    ? _frontFace()
-                    : Transform(
-                        alignment: Alignment.center,
-                        transform: Matrix4.rotationY(pi),
-                        child: _backFace(),
-                      ),
-              ),
-            );
-          },
+          animation: _blink,
+          builder: (context, _) => _frontFace(_bgForPhase(_blink.value)),
         ),
       ),
     );

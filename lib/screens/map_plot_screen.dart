@@ -9,6 +9,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:geolocator/geolocator.dart';
 import '../config/app_env.dart';
 import '../constants/app_constants.dart';
+import '../utils/map_tile_provider.dart';
 
 // ── Field Boundary Detector API ──────────────────────────────────────────
 class _FieldBoundaryService {
@@ -825,6 +826,7 @@ class _MapPlotScreenState extends State<MapPlotScreen>
             TileLayer(
               urlTemplate:
                   'http://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}',
+              tileProvider: cropoMapTileProvider(),
               maxZoom: 22,
               panBuffer: 2,
             ),

@@ -24,6 +24,7 @@ import '../constants/app_constants.dart';
 import '../services/weather_service.dart';
 import '../services/plot_layer_api.dart';
 import '../services/soil_param_api.dart';
+import '../utils/map_tile_provider.dart';
 import '../widgets/weather_widgets.dart';
 
 // ═══════════════════════════════════════════════════════════════════
@@ -412,6 +413,42 @@ class _SoilPanelState extends State<SoilPanel> {
     return null;
   }
 
+  /// 3-month trend from required-n / analyze-npk `months[]`.
+  List<double>? _trendFor(String label) {
+    switch (label) {
+      case 'PH':
+        return _analysisData?.phTrend;
+      case 'NITROGEN':
+        return _npkData?.nitrogenTrend;
+      case 'PHOSPHORUS':
+        return _npkData?.phosphorusTrend;
+      case 'POTASSIUM':
+        return _npkData?.potassiumTrend;
+      case 'CEC':
+        return _analysisData?.cecTrend;
+      case 'OC':
+        return _analysisData?.ocTrend;
+      default:
+        return null;
+    }
+  }
+
+  /// 3-month trend dates aligned with [_trendFor].
+  List<String>? _trendDatesFor(String label) {
+    switch (label) {
+      case 'PH':
+      case 'CEC':
+      case 'OC':
+        return _analysisData?.trendDates;
+      case 'NITROGEN':
+      case 'PHOSPHORUS':
+      case 'POTASSIUM':
+        return _npkData?.trendDates;
+      default:
+        return null;
+    }
+  }
+
   // Build a live SoilData for the health banner
   SoilData get _liveSoilData => SoilData(
     ph:         _ph,
@@ -433,7 +470,6 @@ class _SoilPanelState extends State<SoilPanel> {
       {'label': 'NITROGEN',   'value': _nitrogen,   'max': 500.0, 'icon': '🔋'},
       {'label': 'PHOSPHORUS', 'value': _phosphorus, 'max': 200.0, 'icon': '💎'},
       {'label': 'POTASSIUM',  'value': _potassium,  'max': 400.0, 'icon': '⚡'},
-      {'label': 'MOISTURE',   'value': _moisture,   'max': 100.0, 'icon': '💧'},
       {'label': 'CEC',        'value': _cec,        'max': 60.0,  'icon': '🧲'},
       {'label': 'OC',         'value': _oc,         'max': 20.0,  'icon': '🍂'},
     ];
@@ -469,6 +505,18 @@ class _SoilPanelState extends State<SoilPanel> {
                 style: const TextStyle(
                   fontSize: 10,
                   fontWeight: FontWeight.w600,
+                  color: AppColors.textLight,
+                ),
+              ),
+            ],
+            if ((_analysisData?.date?.isNotEmpty == true) ||
+                (_npkData?.date?.isNotEmpty == true)) ...[
+              const Spacer(),
+              Text(
+                'Soil date: ${(_analysisData?.date?.isNotEmpty == true) ? _analysisData!.date : _npkData!.date}',
+                style: const TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w700,
                   color: AppColors.textLight,
                 ),
               ),
@@ -580,31 +628,177 @@ class _SoilPanelState extends State<SoilPanel> {
 
       Expanded(child: ListView(
         controller: _scrollCtrl,
-        padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
+        padding: const EdgeInsets.fromLTRB(14, 14, 14, 32),
         children: [
           _SoilHealthBanner(soilData: _liveSoilData),
           const SizedBox(height: 14),
-          GridView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 2,
-              crossAxisSpacing: 12,
-              mainAxisSpacing: 12,
-              childAspectRatio: 0.78,
-            ),
-            itemCount: entries.length,
-            itemBuilder: (_, i) => _NutrientCard(
-              label: entries[i]['label'] as String,
-              value: entries[i]['value'] as double,
-              max:   entries[i]['max']   as double,
-              icon:  entries[i]['icon']  as String,
-              isLive: _hasLiveData && !_loading,
-            ),
-          ),
+          ...List.generate(entries.length, (i) {
+            final label = entries[i]['label'] as String;
+            return Padding(
+              padding: EdgeInsets.only(bottom: i < entries.length - 1 ? 14 : 0),
+              child: SizedBox(
+                height: 192,
+                child: _NutrientCard(
+                  label: label,
+                  value: entries[i]['value'] as double,
+                  max: entries[i]['max'] as double,
+                  icon: entries[i]['icon'] as String,
+                  isLive: _hasLiveData && !_loading,
+                  trend: _trendFor(label),
+                  trendDates: _trendDatesFor(label),
+                ),
+              ),
+            );
+          }),
         ],
       )),
     ]);
+  }
+}
+
+/// Mini 3-point sparkline for nutrient cards (required-n / analyze-npk months).
+class _NutrientTrendSparkline extends StatefulWidget {
+  final List<double> values;
+  final List<String> dates;
+  final String label;
+  final Color color;
+
+  const _NutrientTrendSparkline({
+    required this.values,
+    this.dates = const [],
+    required this.label,
+    required this.color,
+  });
+
+  @override
+  State<_NutrientTrendSparkline> createState() =>
+      _NutrientTrendSparklineState();
+}
+
+class _NutrientTrendSparklineState extends State<_NutrientTrendSparkline> {
+  int? _touchedIndex;
+
+  String _formatValue(double v) {
+    switch (widget.label) {
+      case 'PH':
+        return v.toStringAsFixed(2);
+      case 'NITROGEN':
+      case 'PHOSPHORUS':
+      case 'POTASSIUM':
+        return '${v.toStringAsFixed(v >= 100 ? 1 : 2)} mg/kg';
+      default:
+        return v.toStringAsFixed(2);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.values.length < 2) return const SizedBox.shrink();
+
+    var minV = widget.values.first;
+    var maxV = widget.values.first;
+    for (final v in widget.values) {
+      if (v < minV) minV = v;
+      if (v > maxV) maxV = v;
+    }
+    final range = (maxV - minV).abs();
+    final pad = range < 0.01 ? (maxV.abs() * 0.05 + 0.5) : range * 0.2;
+    const xEdgePad = 0.4;
+    final maxX = (widget.values.length - 1).toDouble();
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      child: SizedBox(
+        height: double.infinity,
+        width: double.infinity,
+        child: LineChart(
+          LineChartData(
+            minX: -xEdgePad,
+            maxX: maxX + xEdgePad,
+            minY: minV - pad,
+            maxY: maxV + pad,
+            gridData: const FlGridData(show: false),
+            titlesData: const FlTitlesData(show: false),
+            borderData: FlBorderData(show: false),
+            clipData: const FlClipData(
+              top: false,
+              bottom: true,
+              left: false,
+              right: false,
+            ),
+          lineTouchData: LineTouchData(
+            enabled: true,
+            handleBuiltInTouches: true,
+            touchSpotThreshold: 22,
+            touchCallback: (event, response) {
+              if (!event.isInterestedForInteractions) {
+                if (_touchedIndex != null) {
+                  setState(() => _touchedIndex = null);
+                }
+                return;
+              }
+              final idx = response?.lineBarSpots?.isNotEmpty == true
+                  ? response!.lineBarSpots!.first.spotIndex
+                  : null;
+              if (idx != _touchedIndex) {
+                setState(() => _touchedIndex = idx);
+              }
+            },
+            touchTooltipData: LineTouchTooltipData(
+              getTooltipColor: (_) => const Color(0xFF1E293B),
+              tooltipRoundedRadius: 8,
+              tooltipPadding:
+                  const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+              getTooltipItems: (spots) => spots.map((s) {
+                final idx = s.spotIndex;
+                final date = idx >= 0 && idx < widget.dates.length
+                    ? widget.dates[idx]
+                    : '';
+                final val = _formatValue(s.y);
+                return LineTooltipItem(
+                  date.isNotEmpty ? '$val\n$date' : val,
+                  const TextStyle(
+                    color: Colors.white,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                    height: 1.35,
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+          lineBarsData: [
+            LineChartBarData(
+              spots: List.generate(
+                widget.values.length,
+                (i) => FlSpot(i.toDouble(), widget.values[i]),
+              ),
+              isCurved: true,
+              curveSmoothness: 0.35,
+              color: widget.color,
+              barWidth: 2,
+              dotData: FlDotData(
+                show: true,
+                getDotPainter: (spot, percent, bar, index) {
+                  final touched = index == _touchedIndex;
+                  return FlDotCirclePainter(
+                    radius: touched ? 4.5 : 3,
+                    color: widget.color,
+                    strokeWidth: touched ? 2 : 1.5,
+                    strokeColor: Colors.white,
+                  );
+                },
+              ),
+              belowBarData: BarAreaData(
+                show: true,
+                color: widget.color.withOpacity(0.14),
+              ),
+            ),
+          ],
+        ),
+      ),
+      ),
+    );
   }
 }
 
@@ -733,30 +927,13 @@ class _SoilHealthBanner extends StatelessWidget {
                   height: 1.45)),
         ])),
         const SizedBox(width: 16),
-        // Score badge
-        Container(
-          width: 64,
-          height: 64,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: Colors.white.withOpacity(0.18),
-            border: Border.all(color: Colors.white.withOpacity(0.4), width: 2),
-          ),
-          child: Center(
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Text('$score%',
-                  style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w900,
-                      color: Colors.white,
-                      height: 1)),
-              const Text('SCORE',
-                  style: TextStyle(
-                      fontSize: 7,
-                      fontWeight: FontWeight.w800,
-                      color: Colors.white70,
-                      letterSpacing: 0.5)),
-            ]),
+        Text(
+          '$score%',
+          style: const TextStyle(
+            fontSize: 32,
+            fontWeight: FontWeight.w900,
+            color: Colors.white,
+            height: 1,
           ),
         ),
       ]),
@@ -771,12 +948,16 @@ class _NutrientCard extends StatefulWidget {
   final String label, icon;
   final double value, max;
   final bool isLive;
+  final List<double>? trend;
+  final List<String>? trendDates;
   const _NutrientCard({
     required this.label,
     required this.value,
     required this.max,
     required this.icon,
     this.isLive = false,
+    this.trend,
+    this.trendDates,
   });
   @override
   State<_NutrientCard> createState() => _NutrientCardState();
@@ -796,6 +977,19 @@ class _NutrientCardState extends State<_NutrientCard>
     _fillAnim = Tween<double>(begin: 0, end: pct)
         .animate(CurvedAnimation(parent: _ctrl, curve: Curves.easeOutCubic));
     _ctrl.forward();
+  }
+
+  @override
+  void didUpdateWidget(covariant _NutrientCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.value != widget.value || oldWidget.max != widget.max) {
+      final pct = (widget.value / widget.max).clamp(0.0, 1.0);
+      _fillAnim = Tween<double>(begin: _fillAnim.value, end: pct)
+          .animate(CurvedAnimation(parent: _ctrl, curve: Curves.easeOutCubic));
+      _ctrl
+        ..reset()
+        ..forward();
+    }
   }
 
   @override
@@ -824,11 +1018,23 @@ class _NutrientCardState extends State<_NutrientCard>
     return 'DOWN';
   }
 
+  bool get _showMgKg {
+    switch (widget.label) {
+      case 'NITROGEN':
+      case 'PHOSPHORUS':
+      case 'POTASSIUM':
+      case 'MOISTURE':
+        return true;
+      default:
+        return false;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final isPH = widget.label == 'PH';
     final valStr = isPH
-        ? widget.value.toStringAsFixed(1)
+        ? widget.value.toStringAsFixed(2)
         : widget.value.toStringAsFixed(widget.value >= 100 ? 1 : 2);
 
     return Container(
@@ -845,24 +1051,22 @@ class _NutrientCardState extends State<_NutrientCard>
         ],
       ),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 14, 10, 14),
+        padding: const EdgeInsets.fromLTRB(16, 16, 12, 16),
         child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Left: info column
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // Icon row
                   Row(children: [
-                    Text(widget.icon, style: const TextStyle(fontSize: 18)),
-                    const SizedBox(width: 6),
+                    Text(widget.icon, style: const TextStyle(fontSize: 20)),
+                    const SizedBox(width: 8),
                     Flexible(
                       child: Text(
                         widget.label,
                         style: const TextStyle(
-                          fontSize: 9,
+                          fontSize: 10,
                           fontWeight: FontWeight.w800,
                           color: AppColors.textLight,
                           letterSpacing: 0.8,
@@ -873,7 +1077,8 @@ class _NutrientCardState extends State<_NutrientCard>
                     if (widget.isLive) ...[
                       const SizedBox(width: 4),
                       Container(
-                        width: 6, height: 6,
+                        width: 6,
+                        height: 6,
                         decoration: const BoxDecoration(
                           color: AppColors.primary,
                           shape: BoxShape.circle,
@@ -881,8 +1086,7 @@ class _NutrientCardState extends State<_NutrientCard>
                       ),
                     ],
                   ]),
-                  const SizedBox(height: 10),
-                  // Value
+                  const SizedBox(height: 12),
                   FittedBox(
                     fit: BoxFit.scaleDown,
                     alignment: Alignment.centerLeft,
@@ -893,18 +1097,18 @@ class _NutrientCardState extends State<_NutrientCard>
                         Text(
                           valStr,
                           style: const TextStyle(
-                            fontSize: 24,
+                            fontSize: 28,
                             fontWeight: FontWeight.w900,
                             color: AppColors.textDark,
                             height: 1,
                           ),
                         ),
-                        if (!isPH) ...[
+                        if (_showMgKg) ...[
                           const SizedBox(width: 2),
                           const Text(
                             'mg/kg',
                             style: TextStyle(
-                              fontSize: 8,
+                              fontSize: 9,
                               fontWeight: FontWeight.w600,
                               color: AppColors.textLight,
                             ),
@@ -913,10 +1117,22 @@ class _NutrientCardState extends State<_NutrientCard>
                       ],
                     ),
                   ),
-                  const Spacer(),
-                  // Status chip
+                  const SizedBox(height: 22),
+                  if (widget.trend != null && widget.trend!.length >= 2)
+                    Expanded(
+                      child: _NutrientTrendSparkline(
+                        values: widget.trend!,
+                        dates: widget.trendDates ?? const [],
+                        label: widget.label,
+                        color: _levelColor,
+                      ),
+                    )
+                  else
+                    const Spacer(),
+                  const SizedBox(height: 10),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 5),
                     decoration: BoxDecoration(
                       color: _chipBg,
                       borderRadius: BorderRadius.circular(20),
@@ -924,7 +1140,7 @@ class _NutrientCardState extends State<_NutrientCard>
                     child: Text(
                       _chipLabel,
                       style: TextStyle(
-                        fontSize: 9,
+                        fontSize: 10,
                         fontWeight: FontWeight.w900,
                         color: _levelColor,
                         letterSpacing: 1,
@@ -934,15 +1150,14 @@ class _NutrientCardState extends State<_NutrientCard>
                 ],
               ),
             ),
-            const SizedBox(width: 8),
-            // Right: tube indicator (fixed size, no overflow)
+            const SizedBox(width: 10),
             SizedBox(
-              width: 22,
-              height: double.infinity,
+              width: 28,
               child: AnimatedBuilder(
                 animation: _fillAnim,
                 builder: (_, __) => CustomPaint(
-                  painter: _TubePainter(fill: _fillAnim.value, color: _levelColor),
+                  painter:
+                      _TubePainter(fill: _fillAnim.value, color: _levelColor),
                 ),
               ),
             ),
@@ -961,8 +1176,8 @@ class _TubePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final cx = size.width / 2;
-    const bulbR = 9.0;
-    const tubeR = 5.0;
+    const bulbR = 11.0;
+    const tubeR = 6.0;
     const tubeTop = 0.0;
     final tubeBottom = size.height - bulbR * 2 - 4;
     final bulbCy = size.height - bulbR;
@@ -1025,7 +1240,7 @@ class _TubePainter extends CustomPainter {
       text: TextSpan(
         text: pctStr,
         style: TextStyle(
-          fontSize: 6.5,
+          fontSize: 8,
           fontWeight: FontWeight.w900,
           color: fill > 0.25 ? Colors.white : color,
         ),
@@ -1040,6 +1255,97 @@ class _TubePainter extends CustomPainter {
       old.fill != fill || old.color != color;
 }
 
+
+// NDVI / NDMI classification palettes (matches backend GEE layers).
+class _VegetationPalette {
+  static const ndviLabels = ['weak', 'stress', 'moderate', 'healthy'];
+  static const ndviColors = [
+    Color(0xFFBC1E29),
+    Color(0xFF58CF54),
+    Color(0xFF28AE31),
+    Color(0xFF056C3E),
+  ];
+
+  static const ndmiLabels = [
+    'less',
+    'adequate',
+    'excellent',
+    'excess',
+    'shallow_water',
+  ];
+  static const ndmiColors = [
+    Color(0xFF2FC0D3),
+    Color(0xFF4365D4),
+    Color(0xFF473CDF),
+    Color(0xFF2116BF),
+    Color(0xFF000475),
+  ];
+
+  static int ndviTier(double v) {
+    if (v < 0.15) return 0;
+    if (v < 0.35) return 1;
+    if (v < 0.55) return 2;
+    return 3;
+  }
+
+  static int ndmiTier(double v) {
+    if (v < 0.06) return 0;
+    if (v < 0.09) return 1;
+    if (v < 0.12) return 2;
+    if (v < 0.15) return 3;
+    return 4;
+  }
+
+  static int tierFor(bool isNdvi, double v) =>
+      isNdvi ? ndviTier(v) : ndmiTier(v);
+
+  static Color colorFor(bool isNdvi, double v) {
+    final t = tierFor(isNdvi, v);
+    return isNdvi ? ndviColors[t] : ndmiColors[t];
+  }
+
+  static String tierLabel(bool isNdvi, int tier) {
+    final labels = isNdvi ? ndviLabels : ndmiLabels;
+    if (tier < 0 || tier >= labels.length) return '';
+    final raw = labels[tier];
+    if (raw == 'shallow_water') return 'Shallow Water';
+    return raw[0].toUpperCase() + raw.substring(1);
+  }
+
+  static String valueLabel(bool isNdvi, double v) {
+    final t = tierFor(isNdvi, v);
+    if (isNdvi) {
+      switch (t) {
+        case 0:
+          return 'Weak Vegetation';
+        case 1:
+          return 'Stress Vegetation';
+        case 2:
+          return 'Moderate Vegetation';
+        default:
+          return 'Healthy Vegetation';
+      }
+    }
+    switch (t) {
+      case 0:
+        return 'Less Moisture';
+      case 1:
+        return 'Adequate Moisture';
+      case 2:
+        return 'Excellent Moisture';
+      case 3:
+        return 'Excess Moisture';
+      default:
+        return 'Shallow Water';
+    }
+  }
+
+  static List<Color> colors(bool isNdvi) =>
+      isNdvi ? ndviColors : ndmiColors;
+
+  static List<String> labels(bool isNdvi) =>
+      isNdvi ? ndviLabels : ndmiLabels;
+}
 
 // ═══════════════════════════════════════════════════════════════════
 // VEGETATION INDEX SCREEN  (NDVI / NDWI)
@@ -1087,7 +1393,7 @@ class _VegetationIndexScreenState extends State<VegetationIndexScreen>
   double _ndmiHalfStep = 0.000045;
   String? _ndmiImageDate;
   int _ndmiPixelCount = 0;
-  /// 0=Poor/Dry, 1=Moderate, 2=Good/Moist, 3=Excellent/Wet; null = show all
+  /// NDVI: weak/stress/moderate/healthy · NDMI: less→shallow_water; null = all
   int? _tierFilter;
   static const double _kCellScale = 0.34;
 
@@ -1102,18 +1408,7 @@ class _VegetationIndexScreenState extends State<VegetationIndexScreen>
   List<LatLng> get _plotPolygon =>
       widget.polygon.map((p) => LatLng(p[0], p[1])).toList();
 
-  int _tierIndex(double v) {
-    if (_isNDVI) {
-      if (v < 0.15) return 0;
-      if (v < 0.35) return 1;
-      if (v < 0.55) return 2;
-      return 3;
-    }
-    if (v < 0.05) return 0;
-    if (v < 0.10) return 1;
-    if (v < 0.15) return 2;
-    return 3;
-  }
+  int _tierIndex(double v) => _VegetationPalette.tierFor(_isNDVI, v);
 
   bool _passesTierFilter(double v) =>
       _tierFilter == null || _tierIndex(v) == _tierFilter;
@@ -1488,21 +1783,7 @@ class _VegetationIndexScreenState extends State<VegetationIndexScreen>
     return crossings.isOdd;
   }
 
-  Color _valueToColor(double v) {
-    if (_isNDVI) {
-      // NDVI: <0.2 = bare/red, 0.2-0.4 = sparse/orange, >0.4 = healthy/green
-      if (v < 0.15) return const Color(0xFFD32F2F);  // Bad — red
-      if (v < 0.35) return const Color(0xFFFF8F00);  // Moderate — orange
-      if (v < 0.55) return const Color(0xFF7CB342);  // Fair — light green
-      return const Color(0xFF2E7D32);                 // Good — deep green
-    } else {
-      // NDMI per-pixel (~0–0.2): dry → wet
-      if (v < 0.05) return const Color(0xFFD32F2F);  // Dry — red
-      if (v < 0.10) return const Color(0xFFFF8F00);  // Low — orange
-      if (v < 0.15) return const Color(0xFF4FC3F7);  // Moderate — light blue
-      return const Color(0xFF0277BD);                 // Moist — deep blue
-    }
-  }
+  Color _valueToColor(double v) => _VegetationPalette.colorFor(_isNDVI, v);
 
   List<LatLng> _ndviCellQuad(NdviPixel p) {
     final h = _ndviHalfStep * _kCellScale;
@@ -1524,25 +1805,16 @@ class _VegetationIndexScreenState extends State<VegetationIndexScreen>
     ];
   }
 
-  String _valueLabel(double v) {
-    if (_isNDVI) {
-      if (v < 0.15) return 'Poor Vegetation';
-      if (v < 0.35) return 'Moderate Vegetation';
-      if (v < 0.55) return 'Good Vegetation';
-      return 'Excellent Vegetation';
-    } else {
-      if (v < 0.0)  return 'Dry Soil';
-      if (v < 0.15) return 'Moderate Moisture';
-      if (v < 0.30) return 'Good Water Content';
-      return 'High Water Content';
-    }
-  }
+  String _valueLabel(double v) =>
+      _VegetationPalette.valueLabel(_isNDVI, v);
 
   @override
   Widget build(BuildContext context) {
     final pts = widget.polygon.map((p) => LatLng(p[0], p[1])).toList();
     final mapCenter = LatLng(widget.center[0], widget.center[1]);
-    final accentColor = _isNDVI ? const Color(0xFF2E7D32) : const Color(0xFF0277BD);
+    final accentColor = _isNDVI
+        ? _VegetationPalette.ndviColors.last
+        : _VegetationPalette.ndmiColors[1];
 
     return Scaffold(
       body: Stack(children: [
@@ -1567,6 +1839,7 @@ class _VegetationIndexScreenState extends State<VegetationIndexScreen>
             children: [
               TileLayer(
                 urlTemplate: 'http://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}',
+                tileProvider: cropoMapTileProvider(),
                 maxZoom: 22,
                 panBuffer: 2,
               ),
@@ -1579,6 +1852,7 @@ class _VegetationIndexScreenState extends State<VegetationIndexScreen>
                     opacity: 0.85,
                     child: TileLayer(
                       urlTemplate: _ndviTileUrl!,
+                      tileProvider: cropoMapTileProvider(),
                       maxZoom: 22,
                     ),
                   ),
@@ -1966,7 +2240,7 @@ class _VegetationIndexScreenState extends State<VegetationIndexScreen>
                       Text(
                         _tierFilter != null
                             ? 'Showing ${_tierFilterLabel(_tierFilter!)} pixels only · tap refresh for all'
-                            : 'Field ${widget.indexType} Index — ${_isNDVI ? "NDVI > 0.4 is healthy" : "NDMI > 0.15 indicates moisture"}',
+                            : 'Field ${widget.indexType} Index — ${_isNDVI ? "healthy ≥ 0.55 NDVI" : "adequate ≥ 0.09 NDMI"}',
                         style: const TextStyle(fontSize: 10, color: AppColors.textLight, height: 1.4),
                       ),
                     ])),
@@ -1987,20 +2261,17 @@ class _VegetationIndexScreenState extends State<VegetationIndexScreen>
                   ]),
                   const SizedBox(height: 16),
                   // Colour legend — tap to filter pixels on map
-                  Row(children: [
-                    _legendItem(const Color(0xFFD32F2F), _isNDVI ? 'Poor' : 'Dry', 0, accentColor),
-                    _legendItem(const Color(0xFFFF8F00), 'Moderate', 1, accentColor),
-                    _legendItem(
-                        _isNDVI ? const Color(0xFF7CB342) : const Color(0xFF4FC3F7),
-                        _isNDVI ? 'Good' : 'Moist',
-                        2,
-                        accentColor),
-                    _legendItem(
-                        _isNDVI ? const Color(0xFF2E7D32) : const Color(0xFF0277BD),
-                        _isNDVI ? 'Excellent' : 'Wet',
-                        3,
-                        accentColor),
-                  ]),
+                  Row(
+                    children: List.generate(
+                      _VegetationPalette.labels(_isNDVI).length,
+                      (i) => _legendItem(
+                        _VegetationPalette.colors(_isNDVI)[i],
+                        _VegetationPalette.labels(_isNDVI)[i],
+                        i,
+                        accentColor,
+                      ),
+                    ),
+                  ),
                 ]),
               ),
             ),
@@ -2009,12 +2280,8 @@ class _VegetationIndexScreenState extends State<VegetationIndexScreen>
     );
   }
 
-  String _tierFilterLabel(int tier) {
-    if (_isNDVI) {
-      return const ['Poor', 'Moderate', 'Good', 'Excellent'][tier];
-    }
-    return const ['Dry', 'Moderate', 'Moist', 'Wet'][tier];
-  }
+  String _tierFilterLabel(int tier) =>
+      _VegetationPalette.tierLabel(_isNDVI, tier);
 
   Widget _legendItem(Color color, String label, int tier, Color accent) {
     final selected = _tierFilter == tier;
@@ -2044,13 +2311,15 @@ class _VegetationIndexScreenState extends State<VegetationIndexScreen>
             ),
             const SizedBox(height: 4),
             Text(
-              label,
+              label == 'shallow_water' ? 'shallow' : label,
               style: TextStyle(
-                fontSize: 8,
+                fontSize: _isNDVI ? 8 : 7,
                 fontWeight: selected ? FontWeight.w900 : FontWeight.w700,
                 color: selected ? accent : AppColors.textLight,
               ),
               textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
             ),
           ]),
         ),

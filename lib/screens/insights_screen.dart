@@ -1857,6 +1857,37 @@ class _FieldDetailScreenState extends State<_FieldDetailScreen>
 
   // ── Build historical rows from API response ───────────────────────────
   List<Map<String, String>> _buildHistoricalRows(String apiType) {
+    // Nutrient (required-n + analyze-npk) — show last 3 months
+    if (apiType == 'nutrient') {
+      final npk = widget.npkData;
+      final an  = widget.analysisData;
+      if (npk != null && npk.trendDates.isNotEmpty) {
+        final lenN = npk.trendDates.length;
+        final lenA = an?.trendDates.length ?? 0;
+        final len = lenA > 0 ? (lenN < lenA ? lenN : lenA) : lenN;
+        if (len <= 0) return [];
+
+        return List.generate(len, (i) {
+          final dateLabel = npk.trendDates[i];
+          final n = i < npk.nitrogenTrend.length ? npk.nitrogenTrend[i] : 0.0;
+          final p = i < npk.phosphorusTrend.length ? npk.phosphorusTrend[i] : 0.0;
+          final k = i < npk.potassiumTrend.length ? npk.potassiumTrend[i] : 0.0;
+
+          final ph = an != null && i < an.phTrend.length ? an.phTrend[i] : null;
+          final cec = an != null && i < an.cecTrend.length ? an.cecTrend[i] : null;
+          final oc = an != null && i < an.ocTrend.length ? an.ocTrend[i] : null;
+
+          final val = 'N ${n.toStringAsFixed(0)} · P ${p.toStringAsFixed(1)} · K ${k.toStringAsFixed(1)}';
+          final delta = ph == null
+              ? 'pH/CEC/OC unavailable'
+              : 'pH ${ph.toStringAsFixed(1)} · CEC ${cec?.toStringAsFixed(1)} · OC ${oc?.toStringAsFixed(2)}';
+
+          return {'date': dateLabel, 'val': val, 'delta': delta};
+        });
+      }
+      return [];
+    }
+
     // ── Water: show pixel zone breakdown as the "historical" table ─────
     if (apiType == 'water' && widget.waterData != null) {
       final ps = widget.waterData!.pixelSummary;
@@ -1968,6 +1999,31 @@ class _FieldDetailScreenState extends State<_FieldDetailScreen>
         ? _buildWeatherHistory()
         : _buildHistoricalRows(apiType);
 
+    // Nutrient trend (last 3 months) — from required-n/{plot_name}
+    final npk = widget.npkData;
+    final List<FlSpot> nSpots = (apiType == 'nutrient' &&
+            npk != null &&
+            npk.nitrogenTrend.isNotEmpty)
+        ? List.generate(npk.nitrogenTrend.length,
+            (i) => FlSpot(i.toDouble(), npk.nitrogenTrend[i]))
+        : const <FlSpot>[];
+    final List<FlSpot> pSpots = (apiType == 'nutrient' &&
+            npk != null &&
+            npk.phosphorusTrend.isNotEmpty)
+        ? List.generate(npk.phosphorusTrend.length,
+            (i) => FlSpot(i.toDouble(), npk.phosphorusTrend[i]))
+        : const <FlSpot>[];
+    final List<FlSpot> kSpots = (apiType == 'nutrient' &&
+            npk != null &&
+            npk.potassiumTrend.isNotEmpty)
+        ? List.generate(npk.potassiumTrend.length,
+            (i) => FlSpot(i.toDouble(), npk.potassiumTrend[i]))
+        : const <FlSpot>[];
+
+    final bool hasChartData = apiType == 'nutrient'
+        ? (nSpots.isNotEmpty || pSpots.isNotEmpty || kSpots.isNotEmpty)
+        : trendSpots.isNotEmpty;
+
     return Scaffold(
       backgroundColor: const Color(0xFFF0F4F0),
       body: FadeTransition(
@@ -2054,9 +2110,13 @@ class _FieldDetailScreenState extends State<_FieldDetailScreen>
               // 7-Day Trend chart
               _sectionCard(
                 header: Text(
-                  apiType == 'water' ? 'Field Moisture Distribution' : '7-Day Trend',
+                  apiType == 'nutrient'
+                      ? 'N-P-K Trend (3 months)'
+                      : apiType == 'water'
+                          ? 'Field Moisture Distribution'
+                          : '7-Day Trend',
                   style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: color)),
-                child: trendSpots.isEmpty
+                child: !hasChartData
                   ? Container(
                       height: 80,
                       alignment: Alignment.center,
@@ -2084,19 +2144,123 @@ class _FieldDetailScreenState extends State<_FieldDetailScreen>
                       rightTitles:  AxisTitles(sideTitles: SideTitles(showTitles: false)),
                     ),
                     borderData: FlBorderData(show: false),
-                    lineBarsData: [LineChartBarData(
-                      spots: trendSpots,
-                      isCurved: true, curveSmoothness: 0.45,
-                      color: color, barWidth: 2.5,
-                      belowBarData: BarAreaData(show: true,
-                          gradient: LinearGradient(
-                              begin: Alignment.topCenter, end: Alignment.bottomCenter,
-                              colors: [color.withOpacity(0.20), color.withOpacity(0.0)])),
-                      dotData: FlDotData(show: true,
-                          getDotPainter: (_, __, ___, ____) => FlDotCirclePainter(
-                              radius: 3.5, color: color,
-                              strokeWidth: 2, strokeColor: Colors.white)),
-                    )],
+                    lineBarsData: apiType == 'nutrient'
+                        ? [
+                            LineChartBarData(
+                              spots: nSpots,
+                              isCurved: true,
+                              curveSmoothness: 0.45,
+                              color: const Color(0xFF2E7D32), // N
+                              barWidth: 2.5,
+                              belowBarData: BarAreaData(
+                                show: true,
+                                gradient: LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [
+                                    const Color(0xFF2E7D32).withOpacity(0.20),
+                                    const Color(0xFF2E7D32).withOpacity(0.0),
+                                  ],
+                                ),
+                              ),
+                              dotData: FlDotData(
+                                show: true,
+                                getDotPainter: (_, __, ___, ____) =>
+                                    FlDotCirclePainter(
+                                  radius: 3.5,
+                                  color: const Color(0xFF2E7D32),
+                                  strokeWidth: 2,
+                                  strokeColor: Colors.white,
+                                ),
+                              ),
+                            ),
+                            LineChartBarData(
+                              spots: pSpots,
+                              isCurved: true,
+                              curveSmoothness: 0.45,
+                              color: const Color(0xFF1565C0), // P
+                              barWidth: 2.5,
+                              belowBarData: BarAreaData(
+                                show: true,
+                                gradient: LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [
+                                    const Color(0xFF1565C0).withOpacity(0.20),
+                                    const Color(0xFF1565C0).withOpacity(0.0),
+                                  ],
+                                ),
+                              ),
+                              dotData: FlDotData(
+                                show: true,
+                                getDotPainter: (_, __, ___, ____) =>
+                                    FlDotCirclePainter(
+                                  radius: 3.5,
+                                  color: const Color(0xFF1565C0),
+                                  strokeWidth: 2,
+                                  strokeColor: Colors.white,
+                                ),
+                              ),
+                            ),
+                            LineChartBarData(
+                              spots: kSpots,
+                              isCurved: true,
+                              curveSmoothness: 0.45,
+                              color: const Color(0xFFF59E0B), // K
+                              barWidth: 2.5,
+                              belowBarData: BarAreaData(
+                                show: true,
+                                gradient: LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [
+                                    const Color(0xFFF59E0B).withOpacity(0.20),
+                                    const Color(0xFFF59E0B).withOpacity(0.0),
+                                  ],
+                                ),
+                              ),
+                              dotData: FlDotData(
+                                show: true,
+                                getDotPainter: (_, __, ___, ____) =>
+                                    FlDotCirclePainter(
+                                  radius: 3.5,
+                                  color: const Color(0xFFF59E0B),
+                                  strokeWidth: 2,
+                                  strokeColor: Colors.white,
+                                ),
+                              ),
+                            ),
+                          ]
+                        : [
+                            LineChartBarData(
+                              spots: trendSpots,
+                              isCurved: true,
+                              curveSmoothness: 0.45,
+                              color: color,
+                              barWidth: 2.5,
+                              belowBarData: BarAreaData(
+                                show: true,
+                                gradient: LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [
+                                    color.withOpacity(0.20),
+                                    color.withOpacity(0.0)
+                                  ],
+                                ),
+                              ),
+                              dotData: FlDotData(
+                                show: true,
+                                getDotPainter: (_, __, ___, ____) =>
+                                    FlDotCirclePainter(
+                                  radius: 3.5,
+                                  color: color,
+                                  strokeWidth: 2,
+                                  strokeColor: Colors.white,
+                                ),
+                              ),
+                            ),
+                          ],
                   )),
                 ),
               ),

@@ -26,6 +26,7 @@ import '../services/weather_service.dart';
 import '../services/plot_layer_api.dart';
 import '../services/plot_api_prefetch.dart';
 import '../services/soil_param_api.dart';
+import '../utils/map_tile_provider.dart';
 import 'side_panels.dart';
 import 'face_auth_screen.dart';
 import 'chatbot_screen.dart';
@@ -1623,6 +1624,7 @@ class _DashboardScreenState extends State<DashboardScreen>
             children: [
               TileLayer(
                 urlTemplate: _tileUrl,
+                tileProvider: cropoMapTileProvider(),
                 maxZoom: 22,
                 panBuffer: 2,     // pre-loads adjacent tiles for smooth panning
               ),
@@ -5739,6 +5741,7 @@ class _SyncedMiniMap extends StatelessWidget {
                         TileLayer(
                           urlTemplate:
                               'http://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}',
+                          tileProvider: cropoMapTileProvider(),
                           userAgentPackageName: 'com.example.cropo',
                           maxZoom: 22,
                           panBuffer: 0,
@@ -6298,6 +6301,7 @@ class _FieldGeeTileOverlayState extends State<_FieldGeeTileOverlay> {
           clipper: _FieldPolygonClipper(_polygonScreenPoints(camera)),
           child: TileLayer(
             urlTemplate: widget.urlTemplate,
+            tileProvider: cropoMapTileProvider(),
             maxZoom: 20,
             minZoom: 8,
             minNativeZoom: _geeMinNativeZoom,
