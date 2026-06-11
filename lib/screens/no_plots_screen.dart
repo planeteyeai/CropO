@@ -4,11 +4,13 @@ import '../constants/app_constants.dart';
 class NoPlotsScreen extends StatelessWidget {
   final VoidCallback onAddPlot;
   final VoidCallback onLogout;
+  final VoidCallback? onRefresh;
 
   const NoPlotsScreen({
     super.key,
     required this.onAddPlot,
     required this.onLogout,
+    this.onRefresh,
   });
 
   @override
@@ -22,39 +24,62 @@ class NoPlotsScreen extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               const Spacer(),
-
-              // Illustration
               Container(
                 width: 120, height: 120,
-                decoration: BoxDecoration(
-                  color: AppColors.greenLight,
-                  shape: BoxShape.circle,
-                ),
+                decoration: const BoxDecoration(
+                  color: AppColors.greenLight, shape: BoxShape.circle),
                 child: const Icon(Icons.add_location_alt_outlined,
                     color: AppColors.primary, size: 56),
               ),
               const SizedBox(height: 28),
-
               const Text('No Plots Yet',
-                  style: TextStyle(
-                      fontSize: 28,
-                      fontWeight: FontWeight.w900,
-                      color: AppColors.textDark,
-                      letterSpacing: -0.5)),
+                  style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900,
+                      color: AppColors.textDark, letterSpacing: -0.5)),
               const SizedBox(height: 12),
               const Text(
                 "You're logged in! Add your first plot\nto start monitoring your fields.",
                 textAlign: TextAlign.center,
-                style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.textMedium,
-                    height: 1.5),
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600,
+                    color: AppColors.textMedium, height: 1.5),
               ),
-
+              const SizedBox(height: 16),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: BoxDecoration(
+                  color: AppColors.greenLight,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(Icons.info_outline, color: AppColors.primary, size: 16),
+                  SizedBox(width: 8),
+                  Flexible(child: Text(
+                    'Just registered? Tap Refresh — your plot may still be loading.',
+                    style: TextStyle(fontSize: 12, color: AppColors.primary,
+                        fontWeight: FontWeight.w600),
+                    textAlign: TextAlign.center,
+                  )),
+                ]),
+              ),
               const Spacer(),
-
-              // Add plot button
+              if (onRefresh != null) ...[
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: onRefresh,
+                    icon: const Icon(Icons.refresh_rounded, size: 20),
+                    label: const Text('Refresh Plots',
+                        style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.primary,
+                      side: const BorderSide(color: AppColors.primary, width: 2),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(40)),
+                      padding: const EdgeInsets.symmetric(vertical: 18),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
               SizedBox(
                 width: double.infinity,
                 child: ElevatedButton(
@@ -67,20 +92,17 @@ class NoPlotsScreen extends StatelessWidget {
                     padding: const EdgeInsets.symmetric(vertical: 20),
                     elevation: 8,
                   ),
-                  child: Row(
+                  child: const Row(
                       mainAxisAlignment: MainAxisAlignment.center,
-                      children: const [
+                      children: [
                         Text('Add My First Plot',
-                            style: TextStyle(
-                                fontWeight: FontWeight.w900, fontSize: 17)),
+                            style: TextStyle(fontWeight: FontWeight.w900, fontSize: 17)),
                         SizedBox(width: 10),
                         Icon(Icons.add_location_alt_outlined, size: 22),
                       ]),
                 ),
               ),
               const SizedBox(height: 16),
-
-              // Logout
               SizedBox(
                 width: double.infinity,
                 child: OutlinedButton(
@@ -92,14 +114,13 @@ class NoPlotsScreen extends StatelessWidget {
                         borderRadius: BorderRadius.circular(40)),
                     padding: const EdgeInsets.symmetric(vertical: 18),
                   ),
-                  child: Row(
+                  child: const Row(
                       mainAxisAlignment: MainAxisAlignment.center,
-                      children: const [
+                      children: [
                         Icon(Icons.logout, size: 18),
                         SizedBox(width: 8),
                         Text('Sign Out',
-                            style: TextStyle(
-                                fontWeight: FontWeight.w700, fontSize: 15)),
+                            style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
                       ]),
                 ),
               ),

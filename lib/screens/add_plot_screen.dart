@@ -111,7 +111,7 @@ class _AddPlotScreenState extends State<AddPlotScreen> {
     } catch (e) {
       setState(() {
         _loading = false;
-        _error = e.toString().replaceFirst('Exception: ', '');
+        _error = ApiService.friendlyError(e);
         _showMap = false;
       });
     }

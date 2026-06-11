@@ -184,7 +184,7 @@ class _WSRegisterViewState extends State<_WSRegisterView> {
       }
     } catch (e) {
       setState(() { _loading = false;
-        _error = e.toString().replaceAll(RegExp(r'^[A-Za-z]+Exception:\s*'), ''); });
+        _error = ApiService.friendlyError(e); });
     }
   }
 
@@ -344,7 +344,7 @@ class _WSLoginViewState extends State<_WSLoginView> {
       }
     } catch (e) {
       setState(() { _loading = false;
-        _error = e.toString().replaceAll(RegExp(r'^[A-Za-z]+Exception:\s*'), ''); });
+        _error = ApiService.friendlyError(e); });
     }
   }
 

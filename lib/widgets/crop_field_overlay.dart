@@ -89,6 +89,20 @@ enum CropFamily {
   tuber,      // potato, onion, carrot — ground-level foliage
   tree,       // orange, coconut, banana, guava — generic tree canopy
   mango,      // mango orchard — dedicated large-canopy screen-space renderer
+  pomegranate, // pomegranate orchard — bitmap tree image tiled across field
+  strawberry,  // strawberry field — bitmap plant tiled in dense rows
+  watermelon,  // watermelon / melon — bitmap vine tiled across field
+  lychee,      // lychee orchard — bitmap tree tiled across field
+  kiwi,        // kiwi orchard — bitmap tree tiled across field
+  okra,        // okra / bhindi — bitmap plant tiled in rows
+  sweetlime,   // sweet lime / mosambi — bitmap tree tiled across field
+  cottonBitmap, // cotton — dedicated bitmap plant replacing generic cotton
+  bambooBitmap, // bamboo — bitmap grove tiled across field
+  teaBitmap,    // tea — bitmap leaf sprig tiled in dense rows
+  cabbageBitmap,     // cabbage/kale/broccoli — bitmap head tiled in rows
+  cauliflowerBitmap, // cauliflower/gobhi — dedicated bitmap head
+  wheatBitmap,       // wheat/bajra/barley — bitmap stalk tiled in dense rows
+  sugarcaneBitmap,   // sugarcane — bitmap stalk tiled in dense rows
   apple,      // apple orchard — bitmap tree image tiled across field
   banana,     // banana plantation — bitmap tree image tiled across field
   coconut,    // coconut palm plantation — bitmap tree image tiled across field
@@ -105,8 +119,9 @@ CropFamily _classify(String cropType, [String? fieldName]) {
 
   if (s.contains('wheat') || s.contains('gehu') || s.contains('barley') ||
       s.contains('oat')   || s.contains('rye')  || s.contains('millet') ||
-      s.contains('bajra') || s.contains('jowar') || s.contains('sorghum'))
-    return CropFamily.wheat;
+      s.contains('bajra') || s.contains('jowar') || s.contains('sorghum') ||
+      s.contains('ragi')  || s.contains('nachni'))
+    return CropFamily.wheatBitmap;
 
   if (s.contains('rice') || s.contains('paddy') || s.contains('dhan'))
     return CropFamily.rice;
@@ -115,8 +130,9 @@ CropFamily _classify(String cropType, [String? fieldName]) {
       s.contains('bhutta') || s.contains('maka'))
     return CropFamily.corn;
 
-  if (s.contains('sugarcane') || s.contains('ganna'))
-    return CropFamily.sugarcane;
+  if (s.contains('sugarcane') || s.contains('ganna') ||
+      s.contains('ikshu')      || s.contains('uks'))
+    return CropFamily.sugarcaneBitmap;
 
   if (s.contains('cotton') || s.contains('kapas'))
     return CropFamily.cotton;
@@ -128,81 +144,219 @@ CropFamily _classify(String cropType, [String? fieldName]) {
       s.contains('rapeseed') || s.contains('safflower'))
     return CropFamily.mustard;
 
-  if (s.contains('bean')     || s.contains('pea')       || s.contains('chickpea') ||
-      s.contains('soybean')  || s.contains('lentil')    || s.contains('groundnut') ||
-      s.contains('peanut')   || s.contains('dal')       || s.contains('chana') ||
-      s.contains('moong')    || s.contains('tur')       || s.contains('urad'))
-    return CropFamily.legume;
-
-  // Cabbage must be checked before veggie to prevent fallthrough
-  if (s.contains('cabbage')  || s.contains('cauliflower') || s.contains('bandgobhi') ||
-      s.contains('gobhi')    || s.contains('patta')       || s.contains('kale') ||
-      s.contains('broccoli') || s.contains('brussels'))
-    return CropFamily.cabbage;
-
-  // Tomato gets its own dedicated renderer
-  if (s.contains('tomato'))
-    return CropFamily.tomato;
-
-  if (s.contains('brinjal') || s.contains('eggplant') || s.contains('baingan') ||
-      s.contains('aubergine') || s.contains('begun'))
-    return CropFamily.brinjal;
-
-  if (s.contains('capsicum') || s.contains('pepper') ||
-      s.contains('shimla')   || s.contains('bell pepper') ||
-      s.contains('chilli')   || s.contains('mirch'))
-    return CropFamily.pepper;
-
-  if (s.contains('spinach') || s.contains('palak'))
-    return CropFamily.veggie;
-
-  if (s.contains('potato')   || s.contains('onion')  || s.contains('carrot') ||
-      s.contains('radish')   || s.contains('beet')   || s.contains('turnip') ||
-      s.contains('garlic')   || s.contains('ginger') || s.contains('yam')    ||
-      s.contains('tapioca'))
-    return CropFamily.tuber;
-
-  if (s.contains('grape') || s.contains('grapes') || s.contains('vineyard') ||
-      s.contains('vine')  || s.contains('angur')  || s.contains('draksha'))
-    return CropFamily.grape;
-
-  // Mango gets its own dedicated orchard renderer
+  // Mango — check early before generic "tree" fallback
   if (s.contains('mango') || s.contains('aam') || s.contains('kesar') ||
       s.contains('alphonso') || s.contains('dasheri') || s.contains('langra'))
     return CropFamily.mango;
 
-  if (s.contains('apple') || s.contains('seb') || s.contains('kashmiri apple') ||
-      s.contains('fuji') || s.contains('shimla'))
+  // Grape — check before generic vine/fruit words
+  if (s.contains('grape') || s.contains('grapes') || s.contains('vineyard') ||
+      s.contains('angur') || s.contains('draksha'))
+    return CropFamily.grape;
+
+  // Apple — FIX: check apple BEFORE pepper so "shimla apple" → apple not pepper
+  // Also catches pineapple (contains "apple") correctly as tree below
+  if ((s.contains('apple') && !s.contains('pineapple') && !s.contains('custard')) ||
+      s.contains(' seb') || s.contains('fuji') ||
+      s.contains('shimla apple') || s.contains('kashmiri apple'))
     return CropFamily.apple;
 
+  // Banana
   if (s.contains('banana') || s.contains('kela') || s.contains('plantain') ||
       s.contains('keli') || s.contains('balehannu'))
     return CropFamily.banana;
 
+  // Coconut
   if (s.contains('coconut') || s.contains('nariyal') || s.contains('naral') ||
       s.contains('tengai') || s.contains('thengai') || s.contains('copra'))
     return CropFamily.coconut;
 
-  if (s.contains('orange')  || s.contains('lemon') ||
-      s.contains('banana')   || s.contains('coconut') || s.contains('papaya') ||
-      s.contains('guava')    || s.contains('pomegranate') || s.contains('apple') ||
-      s.contains('grape')    || s.contains('anjeer')  || s.contains('amrud') ||
-      s.contains('horticulture') || s.contains('orchard') || s.contains('fruit'))
+  // Cabbage family — before veggie fallback
+  // Cauliflower — dedicated (split from cabbage)
+  if (s.contains('cauliflower') || s.contains('phool gobhi') ||
+      s.contains('phulgobhi')   || s.contains('fulkopi')     ||
+      (s.contains('gobhi') && !s.contains('bandgobhi')))
+    return CropFamily.cauliflowerBitmap;
+
+  if (s.contains('cabbage')  || s.contains('bandgobhi') ||
+      s.contains('patta')    || s.contains('kale')       ||
+      s.contains('broccoli') || s.contains('brussels'))
+    return CropFamily.cabbageBitmap;
+
+  // Tomato — dedicated renderer
+  if (s.contains('tomato'))
+    return CropFamily.tomato;
+
+  // Brinjal
+  if (s.contains('brinjal') || s.contains('eggplant') || s.contains('baingan') ||
+      s.contains('aubergine') || s.contains('begun'))
+    return CropFamily.brinjal;
+
+  // Pepper — FIX: removed shimla (now handled by apple check above)
+  if (s.contains('capsicum') || s.contains('pepper')      || s.contains('bell pepper') ||
+      s.contains('shimla mirch') || s.contains('chilli') ||
+      s.contains('mirch') || (s.contains('shimla') && !s.contains('apple')))
+    return CropFamily.pepper;
+
+  // Veggie — generic leafy
+  if (s.contains('spinach') || s.contains('palak') ||
+
+      s.contains('cucumber') || s.contains('kakdi') ||
+      s.contains('pumpkin') || s.contains('kaddu') ||
+      s.contains('gourd')   || s.contains('lauki') || s.contains('tinda') ||
+      s.contains('zucchini') || s.contains('celery') ||
+      s.contains('lettuce') || s.contains('leek') ||
+      s.contains('parsley') || s.contains('drumstick') ||
+      s.contains('moringa') || s.contains('ivy'))
+    return CropFamily.veggie;
+
+  // Tuber — root vegetables
+  // FIX: removed 'tur' (was catching turmeric, Arhar/tur dal incorrectly)
+  // Underground/root crops — use tea leaf animation (leafy tops above ground)
+  if (s.contains('onion')   || s.contains('carrot')      ||
+      s.contains('radish')  || s.contains('beetroot')    || s.contains('turnip') ||
+      s.contains('garlic')  || s.contains('ginger')      || s.contains('yam')    ||
+      s.contains('tapioca') || s.contains('cassava')     || s.contains('taro')   ||
+      s.contains('arvi')    || s.contains('sweet potato')|| s.contains('kanda')  ||
+      s.contains('pyaz')    || s.contains('lehsun')      || s.contains('adrak'))
+    return CropFamily.teaBitmap;
+
+  // Legume — FIX: removed 'tur' and 'pea' standalone to avoid Peach/Pear/Turmeric conflicts
+  // Use more specific matches
+  if (s.contains('bean')      || s.contains(' pea ')     || s.contains('pea)') ||
+      s.startsWith('pea ')  || s == 'pea' ||
+      s.contains('chickpea')  || s.contains('soybean')  || s.contains('lentil') ||
+      s.contains('groundnut') || s.contains('peanut')   || s.contains(' dal') ||
+      s.contains('chana')     || s.contains('moong')    || s.contains('pigeon pea') ||
+      s.contains('arhar')     || s.contains('urad')     || s.contains('cowpea') ||
+      s.contains('horsegram') || s.contains('horse gram') || s.contains('moth bean'))
+    return CropFamily.legume;
+
+  // Groundnut/peanut — grows underground
+  if (s.contains('groundnut') || s.contains('peanut') ||
+      s.contains('moongphali') || s.contains('shengdana'))
+    return CropFamily.teaBitmap;
+
+  // Tea — dedicated bitmap leaf renderer
+  if (s.contains('tea')    || s.contains('chai')   ||
+      s.contains('chaha')  || s.contains('camellia') ||
+      s.contains('potato') || s.contains('aloo')    ||
+      s.contains('batata') || s.contains('alu'))
+    return CropFamily.teaBitmap;
+
+  // Bamboo — dedicated bitmap grove renderer
+  if (s.contains('bamboo') || s.contains('baans') ||
+      s.contains('baas')   || s.contains('vansha'))
+    return CropFamily.bambooBitmap;
+
+  // Cotton — dedicated bitmap plant renderer
+  if (s.contains('cotton') || s.contains('kapas') ||
+      s.contains('karpas') || s.contains('narma'))
+    return CropFamily.cottonBitmap;
+
+  // Sweet Lime / Mosambi — dedicated tree renderer
+  if (s.contains('sweet lime') || s.contains('sweetlime') ||
+      s.contains('mosambi')    || s.contains('musambi')   ||
+      s.contains('mosumbi')    || s.contains('mausambi'))
+    return CropFamily.sweetlime;
+
+  // Okra / Bhindi — dedicated plant renderer
+  if (s.contains('okra')   || s.contains('bhindi') ||
+      s.contains('lady finger') || s.contains('ladyfinger') ||
+      s.contains('bendakaya')   || s.contains('vendakkai'))
+    return CropFamily.okra;
+
+  // Kiwi — dedicated orchard renderer
+  if (s.contains('kiwi') || s.contains('kiwifruit') ||
+      s.contains('chinese gooseberry'))
+    return CropFamily.kiwi;
+
+  // Lychee — dedicated orchard renderer
+  if (s.contains('lychee') || s.contains('litchi') ||
+      s.contains('lichi')  || s.contains('lichu')  ||
+      s.contains('leechi') || s.contains('lichee')  ||
+      s.contains('leechy'))
+    return CropFamily.lychee;
+
+  // Watermelon / Melon — dedicated vine renderer
+  if (s.contains('watermelon') || s.contains('tarbuj')    ||
+      s.contains('melon')      || s.contains('kharbooja') ||
+      s.contains('tarbooj')    || s.contains('muskmelon') ||
+      s.contains('honeydew')   || s.contains('cantaloupe'))
+    return CropFamily.watermelon;
+
+  // Strawberry — dedicated field renderer
+  if (s.contains('strawberr')  || s.contains('strawbery')    ||
+      s.contains('fragaria')  || s.contains('jahori'))
+    return CropFamily.strawberry;
+
+  // Pomegranate — dedicated orchard renderer
+  if (s.contains('pomegran') || s.contains('anar') || s.contains('dalimb') ||
+      s.contains('dalim')   || s.contains('anaar') || s.contains('pomegrate') ||
+      s.contains('anardan'))
+    return CropFamily.pomegranate;
+
+  // Tree fruits — broad catch for remaining fruit trees
+  // FIX: added missing fruits: strawberry, watermelon, melon, lychee, kiwi, etc
+  if (s.contains('orange')      || s.contains('lemon')       || s.contains('lime') ||
+      s.contains('papaya')      || s.contains('guava')       || s.contains('amrud') ||
+      s.contains('anjeer')       || s.contains('anjir') ||
+      s.contains('jackfruit')   || s.contains('kathal')      ||
+      s.contains('custard apple')|| s.contains('sitaphal')   ||
+      s.contains('pineapple')   || s.contains('ananas')      ||
+      s.contains('tamarind')    || s.contains('imli')        ||
+
+      s.contains('avocado')     ||
+      s.contains('apricot')     || s.contains('khubani')     ||
+      s.contains('plum')        || s.contains('aloo bukhara')||
+      s.contains('peach')       || s.contains('aadu')        ||
+      s.contains('pear')        || s.contains('nashpati')    ||
+      s.contains('fig')         || s.contains('anjeer')      ||
+      s.contains('date palm')   || s.contains('khajur')      ||
+      s.contains('sapota')      || s.contains('chikoo')      ||
+      s.contains('mulberry')    || s.contains('shahtoot')    ||
+      s.contains('blueberry')   || s.contains('raspberry')   ||
+
+
+      s.contains('pomelo')      ||
+
+      s.contains('passion fruit')|| s.contains('ber ')       ||
+      s.contains('jujube')      ||
+      s.contains('horticulture')|| s.contains('orchard')     || s.contains('fruit') ||
+      s.contains('amla')        || s.contains('gooseberry')  || s.contains('aavla'))
     return CropFamily.tree;
 
+  // Marigold
   if (s.contains('marigold') || s.contains('genda')   || s.contains('zendu') ||
       s.contains('tagetes')  || s.contains('calendula'))
     return CropFamily.marigold;
 
+  // Sesame
   if (s.contains('sesame')  || s.contains('til')     || s.contains('teel') ||
-      s.contains('gingelly') || s.contains('sesamum') || s.contains('sim sim'))
+      s.contains('gingelly') || s.contains('sesamum'))
     return CropFamily.sesame;
 
-  if (s.contains('mint')     || s.contains('basil')     || s.contains('coriander') ||
-      s.contains('turmeric') || s.contains('fennel')    || s.contains('fenugreek') ||
-      s.contains('methi')    || s.contains('dhaniya')   || s.contains('jeera') ||
-      s.contains('herb'))
+  // Herb / Spice
+  if (s.contains('mint')      || s.contains('basil')     || s.contains('coriander') ||
+      s.contains('turmeric')  || s.contains('haldi')     || s.contains('fennel') ||
+      s.contains('fenugreek') || s.contains('methi')     || s.contains('dhaniya') ||
+      s.contains('jeera')     || s.contains('cumin')     || s.contains('ajwain') ||
+      s.contains('cardamom')  || s.contains('elaichi')   || s.contains('saffron') ||
+      s.contains('kesar')     || s.contains('herb')      || s.contains('lavender') ||
+      s.contains('dill')      || s.contains('thyme')     || s.contains('parsley'))
     return CropFamily.herb;
+
+  // Tree-like plantation crops with no dedicated animation → tree canopy
+  if (s.contains('neem')    || s.contains('arecanut')  || s.contains('areca') ||
+      s.contains('rubber')    || s.contains('coffee') || s.contains('cacao') ||
+      s.contains('tobacco')   ||
+      s.contains('nutmeg')  || s.contains('clove'))
+    return CropFamily.tree;
+
+  // Fibre / industrial crops → veggie (row crop appearance)
+  if (s.contains('jute') || s.contains('hemp') || s.contains('flax') ||
+      s.contains('linseed') || s.contains('castor'))
+    return CropFamily.veggie;
 
   return CropFamily.grass;
 }
@@ -450,6 +604,132 @@ class _CropFieldLayerState extends State<CropFieldLayer>
       return;
     }
 
+    // Sugarcane — tall dense stalks
+    if (_family == CropFamily.sugarcaneBitmap) {
+      _plants = _buildGrid(widget.polygon, 0.50, 0.40);
+      _ImgCache.get('assets/crops/sugarcane_plant.png')
+          .then((img) { if (mounted) setState(() => _bitmapImg = img); });
+      if (mounted) setState(() {});
+      return;
+    }
+
+    // Wheat / cereals — tall stalk, dense row spacing
+    if (_family == CropFamily.wheatBitmap) {
+      _plants = _buildGrid(widget.polygon, 0.20, 0.15);
+      _ImgCache.get('assets/crops/wheat_stalk.png')
+          .then((img) { if (mounted) setState(() => _bitmapImg = img); });
+      if (mounted) setState(() {});
+      return;
+    }
+
+    // Cauliflower — white head, dense rows
+    if (_family == CropFamily.cauliflowerBitmap) {
+      _plants = _buildGrid(widget.polygon, 0.60, 0.50);
+      _ImgCache.get('assets/crops/cauliflower_plant.png')
+          .then((img) { if (mounted) setState(() => _bitmapImg = img); });
+      if (mounted) setState(() {});
+      return;
+    }
+
+    // Cabbage — ground-level head, dense rows
+    if (_family == CropFamily.cabbageBitmap) {
+      _plants = _buildGrid(widget.polygon, 0.60, 0.45);
+      _ImgCache.get('assets/crops/cabbage_plant.png')
+          .then((img) { if (mounted) setState(() => _bitmapImg = img); });
+      if (mounted) setState(() {});
+      return;
+    }
+
+    // Tea plantation — very dense row spacing
+    if (_family == CropFamily.teaBitmap) {
+      _plants = _buildGrid(widget.polygon, 1.2, 1.0);
+      _ImgCache.get('assets/crops/tea_plant.png')
+          .then((img) { if (mounted) setState(() => _bitmapImg = img); });
+      if (mounted) setState(() {});
+      return;
+    }
+
+    // Bamboo grove — dense tall cluster spacing
+    if (_family == CropFamily.bambooBitmap) {
+      _plants = _buildGrid(widget.polygon, 1.5, 1.5);
+      _ImgCache.get('assets/crops/bamboo_grove.png')
+          .then((img) { if (mounted) setState(() => _bitmapImg = img); });
+      if (mounted) setState(() {});
+      return;
+    }
+
+    // Cotton plant — medium row spacing
+    if (_family == CropFamily.cottonBitmap) {
+      _plants = _buildGrid(widget.polygon, 0.90, 0.60);
+      _ImgCache.get('assets/crops/cotton_plant.png')
+          .then((img) { if (mounted) setState(() => _bitmapImg = img); });
+      if (mounted) setState(() {});
+      return;
+    }
+
+    // Sweet Lime orchard — medium citrus tree spacing
+    if (_family == CropFamily.sweetlime) {
+      _plants = _buildGrid(widget.polygon, 5.5, 5.0);
+      _ImgCache.get('assets/crops/sweetlime_tree.png')
+          .then((img) { if (mounted) setState(() => _bitmapImg = img); });
+      if (mounted) setState(() {});
+      return;
+    }
+
+    // Okra — upright plant, dense row spacing
+    if (_family == CropFamily.okra) {
+      _plants = _buildGrid(widget.polygon, 0.45, 0.30);
+      _ImgCache.get('assets/crops/okra_plant.png')
+          .then((img) { if (mounted) setState(() => _bitmapImg = img); });
+      if (mounted) setState(() {});
+      return;
+    }
+
+    // Kiwi orchard — medium tree, moderate spacing
+    if (_family == CropFamily.kiwi) {
+      _plants = _buildGrid(widget.polygon, 4.5, 3.5);
+      _ImgCache.get('assets/crops/kiwi_tree.png')
+          .then((img) { if (mounted) setState(() => _bitmapImg = img); });
+      if (mounted) setState(() {});
+      return;
+    }
+
+    // Lychee orchard — medium tree, moderate spacing
+    if (_family == CropFamily.lychee) {
+      _plants = _buildGrid(widget.polygon, 5.0, 5.0);
+      _ImgCache.get('assets/crops/lychee_tree.png')
+          .then((img) { if (mounted) setState(() => _bitmapImg = img); });
+      if (mounted) setState(() {});
+      return;
+    }
+
+    // Watermelon / Melon — vine plant, wide spacing
+    if (_family == CropFamily.watermelon) {
+      _plants = _buildGrid(widget.polygon, 2.0, 1.5);
+      _ImgCache.get('assets/crops/watermelon_vine.png')
+          .then((img) { if (mounted) setState(() => _bitmapImg = img); });
+      if (mounted) setState(() {});
+      return;
+    }
+
+    // Strawberry field — dense bitmap rows, small spacing
+    if (_family == CropFamily.strawberry) {
+      _plants = _buildGrid(widget.polygon, 0.50, 0.35);
+      _ImgCache.get('assets/crops/strawberry_tree.png')
+          .then((img) { if (mounted) setState(() => _bitmapImg = img); });
+      if (mounted) setState(() {});
+      return;
+    }
+
+    // Pomegranate orchard — same bitmap approach as mango
+    if (_family == CropFamily.pomegranate) {
+      _plants = _buildGrid(widget.polygon, 4.5, 4.5);
+      _ImgCache.get('assets/crops/pomegranate_tree.png')
+          .then((img) { if (mounted) setState(() => _bitmapImg = img); });
+      if (mounted) setState(() {});
+      return;
+    }
+
     // Apple orchard — same bitmap approach as mango
     if (_family == CropFamily.apple) {
       _plants = _buildGrid(widget.polygon, 5.0, 5.0);
@@ -531,6 +811,20 @@ class _CropFieldLayerState extends State<CropFieldLayer>
       case CropFamily.tuber:     return (0.30, 0.28);
       case CropFamily.tree:      return (4.00, 4.00);
       case CropFamily.mango:     return (6.00, 6.00);
+      case CropFamily.pomegranate: return (4.50, 4.50);
+      case CropFamily.strawberry:  return (0.50, 0.35);
+      case CropFamily.watermelon:  return (2.00, 1.50);
+      case CropFamily.lychee:       return (5.00, 5.00);
+      case CropFamily.kiwi:         return (4.50, 3.50);
+      case CropFamily.okra:         return (0.45, 0.30);
+      case CropFamily.sweetlime:    return (5.50, 5.00);
+      case CropFamily.cottonBitmap: return (0.90, 0.60);
+      case CropFamily.bambooBitmap: return (1.50, 1.50);
+      case CropFamily.teaBitmap:    return (1.20, 1.00);
+      case CropFamily.cabbageBitmap:     return (0.60, 0.45);
+      case CropFamily.cauliflowerBitmap: return (0.60, 0.50);
+      case CropFamily.wheatBitmap:       return (0.20, 0.15);
+      case CropFamily.sugarcaneBitmap:   return (0.50, 0.40);
       case CropFamily.apple:     return (5.00, 5.00);
       case CropFamily.banana:    return (3.00, 2.50);
       case CropFamily.coconut:   return (7.00, 7.00);
@@ -551,7 +845,12 @@ class _CropFieldLayerState extends State<CropFieldLayer>
     // Screen-space renderers (grape, cabbage, etc.) don't use the plant grid.
     const screenSpace = {
       CropFamily.cabbage, CropFamily.marigold,
-      CropFamily.sesame, CropFamily.mango,
+      CropFamily.sesame, CropFamily.mango, CropFamily.pomegranate,
+      CropFamily.strawberry, CropFamily.watermelon, CropFamily.lychee,
+      CropFamily.kiwi, CropFamily.okra, CropFamily.sweetlime,
+      CropFamily.cottonBitmap, CropFamily.bambooBitmap, CropFamily.teaBitmap,
+      CropFamily.cabbageBitmap, CropFamily.cauliflowerBitmap,
+      CropFamily.wheatBitmap, CropFamily.sugarcaneBitmap,
       CropFamily.apple, CropFamily.banana, CropFamily.coconut,
     };
     if (_plants.isEmpty && !screenSpace.contains(_family)) {
@@ -570,7 +869,20 @@ class _CropFieldLayerState extends State<CropFieldLayer>
     } else if (_usesBitmap && widget.imagePath == null && _bitmapImg == null &&
         _family != CropFamily.cabbage  &&
         _family != CropFamily.marigold && _family != CropFamily.sesame  &&
-        _family != CropFamily.mango   &&
+        _family != CropFamily.mango   && _family != CropFamily.pomegranate &&
+        _family != CropFamily.strawberry &&
+        _family != CropFamily.watermelon &&
+        _family != CropFamily.lychee       &&
+        _family != CropFamily.kiwi         &&
+        _family != CropFamily.okra         &&
+        _family != CropFamily.sweetlime    &&
+        _family != CropFamily.cottonBitmap &&
+        _family != CropFamily.bambooBitmap &&
+        _family != CropFamily.teaBitmap    &&
+        _family != CropFamily.cabbageBitmap     &&
+        _family != CropFamily.cauliflowerBitmap &&
+        _family != CropFamily.wheatBitmap       &&
+        _family != CropFamily.sugarcaneBitmap   &&
         _family != CropFamily.apple    && _family != CropFamily.banana   &&
         _family != CropFamily.coconut) {
       return const SizedBox.shrink();
@@ -768,7 +1080,20 @@ class _FieldPainter extends CustomPainter {
     if (plants.isEmpty &&
         family != CropFamily.cabbage  &&
         family != CropFamily.marigold && family != CropFamily.sesame  &&
-        family != CropFamily.mango   &&
+        family != CropFamily.mango   && family != CropFamily.pomegranate &&
+        family != CropFamily.strawberry &&
+        family != CropFamily.watermelon &&
+        family != CropFamily.lychee       &&
+        family != CropFamily.kiwi         &&
+        family != CropFamily.okra         &&
+        family != CropFamily.sweetlime    &&
+        family != CropFamily.cottonBitmap &&
+        family != CropFamily.bambooBitmap &&
+        family != CropFamily.teaBitmap    &&
+        family != CropFamily.cabbageBitmap     &&
+        family != CropFamily.cauliflowerBitmap &&
+        family != CropFamily.wheatBitmap       &&
+        family != CropFamily.sugarcaneBitmap   &&
         family != CropFamily.apple    && family != CropFamily.banana   &&
         family != CropFamily.coconut) return;
 
@@ -869,6 +1194,216 @@ class _FieldPainter extends CustomPainter {
       }
       canvas.drawPath(clip, Paint()
         ..color = const Color(0xFF76FF03).withOpacity(0.40)
+        ..strokeWidth = 1.6
+        ..style = PaintingStyle.stroke);
+      return;
+    }
+
+    // ── Sugarcane — tall dense bitmap stalks ────────────────────────────
+    if (family == CropFamily.sugarcaneBitmap) {
+      if (bitmapImg != null) {
+        canvas.save();
+        canvas.clipPath(clip);
+        _drawMangoBitmapOrchard(canvas, bounds, clip);
+        canvas.restore();
+      }
+      canvas.drawPath(clip, Paint()
+        ..color = const Color(0xFF8BC34A).withOpacity(0.42)
+        ..strokeWidth = 1.6
+        ..style = PaintingStyle.stroke);
+      return;
+    }
+
+    // ── Wheat / Cereals — dense bitmap stalks ───────────────────────────
+    if (family == CropFamily.wheatBitmap) {
+      if (bitmapImg != null) {
+        canvas.save();
+        canvas.clipPath(clip);
+        _drawMangoBitmapOrchard(canvas, bounds, clip);
+        canvas.restore();
+      }
+      canvas.drawPath(clip, Paint()
+        ..color = const Color(0xFFD4A017).withOpacity(0.40)
+        ..strokeWidth = 1.6
+        ..style = PaintingStyle.stroke);
+      return;
+    }
+
+    // ── Cauliflower / Gobhi — dedicated bitmap head ─────────────────────
+    if (family == CropFamily.cauliflowerBitmap) {
+      if (bitmapImg != null) {
+        canvas.save();
+        canvas.clipPath(clip);
+        _drawMangoBitmapOrchard(canvas, bounds, clip);
+        canvas.restore();
+      }
+      canvas.drawPath(clip, Paint()
+        ..color = const Color(0xFFF5F5DC).withOpacity(0.45)
+        ..strokeWidth = 1.6
+        ..style = PaintingStyle.stroke);
+      return;
+    }
+
+    // ── Cabbage / Kale — bitmap heads in rows ────────────────────────────
+    if (family == CropFamily.cabbageBitmap) {
+      if (bitmapImg != null) {
+        canvas.save();
+        canvas.clipPath(clip);
+        _drawMangoBitmapOrchard(canvas, bounds, clip);
+        canvas.restore();
+      }
+      canvas.drawPath(clip, Paint()
+        ..color = const Color(0xFF558B2F).withOpacity(0.42)
+        ..strokeWidth = 1.6
+        ..style = PaintingStyle.stroke);
+      return;
+    }
+
+    // ── Tea plantation — dense leaf sprigs ──────────────────────────────
+    if (family == CropFamily.teaBitmap) {
+      if (bitmapImg != null) {
+        canvas.save();
+        canvas.clipPath(clip);
+        _drawMangoBitmapOrchard(canvas, bounds, clip);
+        canvas.restore();
+      }
+      canvas.drawPath(clip, Paint()
+        ..color = const Color(0xFF1B5E20).withOpacity(0.45)
+        ..strokeWidth = 1.6
+        ..style = PaintingStyle.stroke);
+      return;
+    }
+
+    // ── Bamboo grove — dense bitmap clusters ────────────────────────────
+    if (family == CropFamily.bambooBitmap) {
+      if (bitmapImg != null) {
+        canvas.save();
+        canvas.clipPath(clip);
+        _drawMangoBitmapOrchard(canvas, bounds, clip);
+        canvas.restore();
+      }
+      canvas.drawPath(clip, Paint()
+        ..color = const Color(0xFF76FF03).withOpacity(0.40)
+        ..strokeWidth = 1.6
+        ..style = PaintingStyle.stroke);
+      return;
+    }
+
+    // ── Cotton plant — bitmap tiled in rows ─────────────────────────────
+    if (family == CropFamily.cottonBitmap) {
+      if (bitmapImg != null) {
+        canvas.save();
+        canvas.clipPath(clip);
+        _drawMangoBitmapOrchard(canvas, bounds, clip);
+        canvas.restore();
+      }
+      canvas.drawPath(clip, Paint()
+        ..color = const Color(0xFFF5F5F5).withOpacity(0.50)
+        ..strokeWidth = 1.6
+        ..style = PaintingStyle.stroke);
+      return;
+    }
+
+    // ── Sweet Lime / Mosambi orchard ────────────────────────────────────
+    if (family == CropFamily.sweetlime) {
+      if (bitmapImg != null) {
+        canvas.save();
+        canvas.clipPath(clip);
+        _drawMangoBitmapOrchard(canvas, bounds, clip);
+        canvas.restore();
+      }
+      canvas.drawPath(clip, Paint()
+        ..color = const Color(0xFF8BC34A).withOpacity(0.42)
+        ..strokeWidth = 1.6
+        ..style = PaintingStyle.stroke);
+      return;
+    }
+
+    // ── Okra / Bhindi — bitmap plant tiled in dense rows ───────────────
+    if (family == CropFamily.okra) {
+      if (bitmapImg != null) {
+        canvas.save();
+        canvas.clipPath(clip);
+        _drawMangoBitmapOrchard(canvas, bounds, clip);
+        canvas.restore();
+      }
+      canvas.drawPath(clip, Paint()
+        ..color = const Color(0xFF33691E).withOpacity(0.45)
+        ..strokeWidth = 1.6
+        ..style = PaintingStyle.stroke);
+      return;
+    }
+
+    // ── Kiwi orchard — bitmap tree tiled across field ──────────────────
+    if (family == CropFamily.kiwi) {
+      if (bitmapImg != null) {
+        canvas.save();
+        canvas.clipPath(clip);
+        _drawMangoBitmapOrchard(canvas, bounds, clip);
+        canvas.restore();
+      }
+      canvas.drawPath(clip, Paint()
+        ..color = const Color(0xFF558B2F).withOpacity(0.42)
+        ..strokeWidth = 1.6
+        ..style = PaintingStyle.stroke);
+      return;
+    }
+
+    // ── Lychee orchard — bitmap tree tiled across field ────────────────
+    if (family == CropFamily.lychee) {
+      if (bitmapImg != null) {
+        canvas.save();
+        canvas.clipPath(clip);
+        _drawMangoBitmapOrchard(canvas, bounds, clip);
+        canvas.restore();
+      }
+      canvas.drawPath(clip, Paint()
+        ..color = const Color(0xFFE91E63).withOpacity(0.38)
+        ..strokeWidth = 1.6
+        ..style = PaintingStyle.stroke);
+      return;
+    }
+
+    // ── Watermelon / Melon — bitmap vine tiled across field ─────────────
+    if (family == CropFamily.watermelon) {
+      if (bitmapImg != null) {
+        canvas.save();
+        canvas.clipPath(clip);
+        _drawMangoBitmapOrchard(canvas, bounds, clip);
+        canvas.restore();
+      }
+      canvas.drawPath(clip, Paint()
+        ..color = const Color(0xFF00C853).withOpacity(0.45)
+        ..strokeWidth = 1.6
+        ..style = PaintingStyle.stroke);
+      return;
+    }
+
+    // ── Strawberry field — bitmap plant tiled in dense rows ────────────
+    if (family == CropFamily.strawberry) {
+      if (bitmapImg != null) {
+        canvas.save();
+        canvas.clipPath(clip);
+        _drawMangoBitmapOrchard(canvas, bounds, clip);
+        canvas.restore();
+      }
+      canvas.drawPath(clip, Paint()
+        ..color = const Color(0xFFFF4081).withOpacity(0.40)
+        ..strokeWidth = 1.6
+        ..style = PaintingStyle.stroke);
+      return;
+    }
+
+    // ── Pomegranate orchard — bitmap tree tiled across field ───────────
+    if (family == CropFamily.pomegranate) {
+      if (bitmapImg != null) {
+        canvas.save();
+        canvas.clipPath(clip);
+        _drawMangoBitmapOrchard(canvas, bounds, clip);
+        canvas.restore();
+      }
+      canvas.drawPath(clip, Paint()
+        ..color = const Color(0xFFFF1744).withOpacity(0.35)
         ..strokeWidth = 1.6
         ..style = PaintingStyle.stroke);
       return;
@@ -2975,6 +3510,48 @@ class _FieldPainter extends CustomPainter {
       case CropFamily.mango:
         // Mango orchard — deep red-brown laterite soil
         c1 = const Color(0xFF4E2A10); c2 = const Color(0xFF7A4A25); break;
+      case CropFamily.pomegranate:
+        // Pomegranate orchard — dry red-brown rocky soil (dryland fruit)
+        c1 = const Color(0xFF5C2A1A); c2 = const Color(0xFF8C4A35); break;
+      case CropFamily.strawberry:
+        // Strawberry field — rich dark loamy mulched soil
+        c1 = const Color(0xFF3A1A0A); c2 = const Color(0xFF6A3A20); break;
+      case CropFamily.watermelon:
+        // Watermelon / Melon — sandy loam warm soil
+        c1 = const Color(0xFF5A4010); c2 = const Color(0xFF8A6830); break;
+      case CropFamily.lychee:
+        // Lychee orchard — rich tropical red loam soil
+        c1 = const Color(0xFF4A2A1A); c2 = const Color(0xFF7A4A30); break;
+      case CropFamily.kiwi:
+        // Kiwi orchard — moist dark volcanic/loamy soil
+        c1 = const Color(0xFF2A3A1A); c2 = const Color(0xFF4A5A2A); break;
+      case CropFamily.okra:
+        // Okra — warm fertile black cotton soil
+        c1 = const Color(0xFF1A2A0A); c2 = const Color(0xFF3A4A1A); break;
+      case CropFamily.sweetlime:
+        // Sweet Lime — well-drained sandy loam citrus soil
+        c1 = const Color(0xFF3A4A10); c2 = const Color(0xFF6A7A30); break;
+      case CropFamily.cottonBitmap:
+        // Cotton — deep black cotton soil (vertisol)
+        c1 = const Color(0xFF1A1A1A); c2 = const Color(0xFF3A3A2A); break;
+      case CropFamily.bambooBitmap:
+        // Bamboo — moist rich tropical loam
+        c1 = const Color(0xFF1A3A0A); c2 = const Color(0xFF3A5A1A); break;
+      case CropFamily.teaBitmap:
+        // Tea — acidic red laterite hill soil
+        c1 = const Color(0xFF4A1A0A); c2 = const Color(0xFF7A3A1A); break;
+      case CropFamily.cabbageBitmap:
+        // Cabbage — moist fertile loam
+        c1 = const Color(0xFF1A3A10); c2 = const Color(0xFF3A5A20); break;
+      case CropFamily.cauliflowerBitmap:
+        // Cauliflower — rich moist sandy loam
+        c1 = const Color(0xFF2A3A15); c2 = const Color(0xFF4A5A25); break;
+      case CropFamily.wheatBitmap:
+        // Wheat — dry alluvial golden soil
+        c1 = const Color(0xFF5A4A20); c2 = const Color(0xFF8A7A40); break;
+      case CropFamily.sugarcaneBitmap:
+        // Sugarcane — deep moist tropical alluvial soil
+        c1 = const Color(0xFF2A1A0A); c2 = const Color(0xFF5A3A1A); break;
       case CropFamily.apple:
         // Apple orchard — rich dark mountain soil
         c1 = const Color(0xFF3B2A1A); c2 = const Color(0xFF6B4A2A); break;
@@ -3163,6 +3740,20 @@ class _FieldPainter extends CustomPainter {
       case CropFamily.sugarcane: return 48.0;
       case CropFamily.tree:      return 44.0;
       case CropFamily.mango:     return 50.0;
+      case CropFamily.pomegranate: return 44.0;
+      case CropFamily.strawberry:  return 18.0;
+      case CropFamily.watermelon:  return 22.0;
+      case CropFamily.lychee:       return 46.0;
+      case CropFamily.kiwi:         return 42.0;
+      case CropFamily.okra:         return 20.0;
+      case CropFamily.sweetlime:    return 45.0;
+      case CropFamily.cottonBitmap: return 28.0;
+      case CropFamily.bambooBitmap: return 60.0;
+      case CropFamily.teaBitmap:    return 24.0;
+      case CropFamily.cabbageBitmap:     return 16.0;
+      case CropFamily.cauliflowerBitmap: return 18.0;
+      case CropFamily.wheatBitmap:       return 32.0;
+      case CropFamily.sugarcaneBitmap:   return 55.0;
       case CropFamily.apple:     return 48.0;
       case CropFamily.banana:    return 52.0;
       case CropFamily.coconut:   return 58.0;
@@ -3193,7 +3784,21 @@ class _FieldPainter extends CustomPainter {
       case CropFamily.tomato:   _veggie(canvas, x, y, s, sw, rw, pp.p); break; // handled by _drawTomatoField
       case CropFamily.tuber:    _tuber(canvas, x, y, s, sw, rw, pp.p); break;
       case CropFamily.tree:     _tree(canvas, x, y, s, sw, rw, pp.p); break;
-      case CropFamily.mango:    break; // handled by _drawMangoBitmapOrchard
+      case CropFamily.mango:       break; // handled by _drawMangoBitmapOrchard
+      case CropFamily.pomegranate:  break; // handled by _drawMangoBitmapOrchard
+      case CropFamily.strawberry:   break; // handled by _drawMangoBitmapOrchard
+      case CropFamily.watermelon:   break; // handled by _drawMangoBitmapOrchard
+      case CropFamily.lychee:        break; // handled by _drawMangoBitmapOrchard
+      case CropFamily.kiwi:          break; // handled by _drawMangoBitmapOrchard
+      case CropFamily.okra:          break; // handled by _drawMangoBitmapOrchard
+      case CropFamily.sweetlime:     break; // handled by _drawMangoBitmapOrchard
+      case CropFamily.cottonBitmap:  break; // handled by _drawMangoBitmapOrchard
+      case CropFamily.bambooBitmap:  break; // handled by _drawMangoBitmapOrchard
+      case CropFamily.teaBitmap:     break; // handled by _drawMangoBitmapOrchard
+      case CropFamily.cabbageBitmap:     break; // handled by _drawMangoBitmapOrchard
+      case CropFamily.cauliflowerBitmap: break; // handled by _drawMangoBitmapOrchard
+      case CropFamily.wheatBitmap:       break; // handled by _drawMangoBitmapOrchard
+      case CropFamily.sugarcaneBitmap:   break; // handled by _drawMangoBitmapOrchard
       case CropFamily.apple:    break; // handled by _drawMangoBitmapOrchard
       case CropFamily.banana:   break; // handled by _drawMangoBitmapOrchard
       case CropFamily.coconut:  break; // handled by _drawMangoBitmapOrchard

@@ -113,7 +113,7 @@ class _RegisterViewState extends State<_RegisterView> {
       }
     } catch (e) {
       setState(() { _loading = false;
-        _error = e.toString().replaceAll(RegExp(r'^[A-Za-z]+Exception:\s*'), ''); });
+        _error = ApiService.friendlyError(e); });
     }
   }
 
@@ -280,7 +280,7 @@ class _LoginViewState extends State<_LoginView> {
       }
     } catch (e) {
       setState(() { _loading = false;
-        _error = e.toString().replaceAll(RegExp(r'^[A-Za-z]+Exception:\s*'), ''); });
+        _error = ApiService.friendlyError(e); });
     }
   }
 

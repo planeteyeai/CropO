@@ -160,7 +160,7 @@ class _WMRegisterViewState extends State<_WMRegisterView> {
       }
     } catch (e) {
       setState(() { _loading = false;
-        _error = e.toString().replaceAll(RegExp(r'^[A-Za-z]+Exception:\s*'), ''); });
+        _error = ApiService.friendlyError(e); });
     }
   }
 
@@ -311,7 +311,7 @@ class _WMLoginViewState extends State<_WMLoginView> {
       }
     } catch (e) {
       setState(() { _loading = false;
-        _error = e.toString().replaceAll(RegExp(r'^[A-Za-z]+Exception:\s*'), ''); });
+        _error = ApiService.friendlyError(e); });
     }
   }
 
@@ -414,7 +414,7 @@ class _WMDashboardState extends State<_WMDashboard> {
       if (mounted) setState(() { _farmers = list; _loading = false; });
     } catch (e) {
       if (mounted) setState(() {
-        _error = e.toString().replaceAll(RegExp(r'^[A-Za-z]+Exception:\s*'), '');
+        _error = ApiService.friendlyError(e);
         _loading = false;
       });
     }

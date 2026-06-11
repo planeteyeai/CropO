@@ -12,12 +12,14 @@ import '../services/plot_api_prefetch.dart';
 
 class ClusterFabItem {
   final IconData icon;
+  final String? iconImage;   // optional asset path — overrides icon when set
   final String label;
   final Color color;
   final VoidCallback onTap;
 
   const ClusterFabItem({
     required this.icon,
+    this.iconImage,
     required this.label,
     required this.color,
     required this.onTap,
@@ -234,14 +236,16 @@ class _ClusterChild extends StatelessWidget {
             height: 44,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              gradient: LinearGradient(
+              // Only show gradient background when using a plain icon.
+              // When iconImage is set the image fills the circle — no bg needed.
+              gradient: item.iconImage == null ? LinearGradient(
                 colors: [
                   item.color,
                   item.color.withOpacity(0.75),
                 ],
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
-              ),
+              ) : null,
               boxShadow: [
                 BoxShadow(
                   color: item.color.withOpacity(0.40),
@@ -254,7 +258,16 @@ class _ClusterChild extends StatelessWidget {
                 width: 1.2,
               ),
             ),
-            child: Icon(item.icon, color: Colors.white, size: 20),
+            child: item.iconImage != null
+                ? ClipOval(
+                    child: Image.asset(
+                      item.iconImage!,
+                      width: 44,
+                      height: 44,
+                      fit: BoxFit.cover,
+                    ),
+                  )
+                : Icon(item.icon, color: Colors.white, size: 20),
           ),
           const SizedBox(height: 3),
           Container(

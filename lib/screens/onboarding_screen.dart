@@ -179,19 +179,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
             padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
-                const Icon(Icons.agriculture_rounded, color: Colors.white, size: 28),
-                const SizedBox(width: 8),
-                const Text('cropO',
-                    style: TextStyle(fontSize: 26, fontWeight: FontWeight.w900,
-                        color: Colors.white, letterSpacing: -0.5)),
-                const SizedBox(width: 6),
-                Container(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(
-                      color: Colors.green.withOpacity(0.3),
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(color: Colors.green.shade300, width: 1)),
-                  child: const Text('AI', style: TextStyle(fontSize: 10,
-                      fontWeight: FontWeight.w900, color: Colors.greenAccent))),
+                const _CropOLogo(size: 52),
               ]),
               const SizedBox(height: 6),
               Text(
@@ -468,7 +456,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
               widget.onLoginSuccess?.call(result);
             } catch (e) {
               setSheet(() { loading = false;
-                error = e.toString().replaceAll(RegExp(r'^[A-Za-z]+Exception:\s*'), ''); });
+                error = ApiService.friendlyError(e); });
             }
           }
 
@@ -538,4 +526,123 @@ class _OnboardingScreenState extends State<OnboardingScreen>
               ])));
         })).then((_) => _isTypingNotifier.value = false);
   }
+}
+
+// ── CropO logo — Flutter-drawn, fully transparent background ─────────────
+// Matches the original logo: dark-green "Crop" text + circular blue/green "O"
+// with a sprouting leaf inside. No image file needed.
+class _CropOLogo extends StatelessWidget {
+  final double size;
+  const _CropOLogo({this.size = 52});
+
+  @override
+  Widget build(BuildContext context) {
+    final textH = size * 0.65;   // text cap-height
+    final circleD = size * 0.72; // diameter of the O circle
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        // ── "Crop" in dark green ──────────────────────────────────────
+        Text(
+          'Crop',
+          style: TextStyle(
+            fontSize: textH,
+            fontWeight: FontWeight.w900,
+            color: const Color(0xFF1B5E20),
+            letterSpacing: -1.0,
+            height: 1.0,
+          ),
+        ),
+
+        // ── The circular "O" ─────────────────────────────────────────
+        SizedBox(
+          width: circleD,
+          height: circleD,
+          child: CustomPaint(painter: _OPainter()),
+        ),
+      ],
+    );
+  }
+}
+
+class _OPainter extends CustomPainter {
+  const _OPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final cx = size.width / 2;
+    final cy = size.height / 2;
+    final r  = size.width / 2;
+
+    // ── Outer ring gradient (blue top-right → green bottom-left) ────
+    final ringPaint = Paint()
+      ..shader = SweepGradient(
+        colors: const [
+          Color(0xFF0288D1), // blue
+          Color(0xFF00BCD4), // cyan
+          Color(0xFF4CAF50), // green
+          Color(0xFF8BC34A), // lime
+          Color(0xFF0288D1), // back to blue
+        ],
+        stops: const [0.0, 0.25, 0.55, 0.80, 1.0],
+        startAngle: -1.2,
+        endAngle:   4.9,
+      ).createShader(Rect.fromCircle(center: Offset(cx, cy), radius: r))
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = r * 0.28
+      ..strokeCap = StrokeCap.round;
+
+    canvas.drawCircle(Offset(cx, cy), r * 0.84, ringPaint);
+
+    // ── Inner white fill ──────────────────────────────────────────────
+    final innerPaint = Paint()
+      ..color = const Color(0xFFFFFFFF)
+      ..style = PaintingStyle.fill;
+    canvas.drawCircle(Offset(cx, cy), r * 0.68, innerPaint);
+
+    // ── Stem ─────────────────────────────────────────────────────────
+    final stemPaint = Paint()
+      ..color = const Color(0xFF4CAF50)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = r * 0.12
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(
+      Offset(cx, cy + r * 0.38),
+      Offset(cx, cy - r * 0.12),
+      stemPaint,
+    );
+
+    // ── Left leaf ────────────────────────────────────────────────────
+    final leafL = Paint()
+      ..shader = LinearGradient(
+        colors: const [Color(0xFF388E3C), Color(0xFF66BB6A)],
+        begin: Alignment.bottomRight,
+        end: Alignment.topLeft,
+      ).createShader(Rect.fromCircle(center: Offset(cx, cy), radius: r * 0.5));
+    final pathL = Path()
+      ..moveTo(cx, cy - r * 0.08)
+      ..cubicTo(cx - r * 0.38, cy - r * 0.38,
+                cx - r * 0.42, cy - r * 0.05,
+                cx, cy - r * 0.08);
+    canvas.drawPath(pathL, leafL..style = PaintingStyle.fill);
+
+    // ── Right leaf ───────────────────────────────────────────────────
+    final leafR = Paint()
+      ..shader = LinearGradient(
+        colors: const [Color(0xFF2E7D32), Color(0xFF81C784)],
+        begin: Alignment.bottomLeft,
+        end: Alignment.topRight,
+      ).createShader(Rect.fromCircle(center: Offset(cx, cy), radius: r * 0.5));
+    final pathR = Path()
+      ..moveTo(cx, cy - r * 0.08)
+      ..cubicTo(cx + r * 0.38, cy - r * 0.38,
+                cx + r * 0.42, cy - r * 0.05,
+                cx, cy - r * 0.08);
+    canvas.drawPath(pathR, leafR..style = PaintingStyle.fill);
+  }
+
+  @override
+  bool shouldRepaint(_OPainter old) => false;
 }

@@ -16,7 +16,11 @@ class AppEnv {
 
   static String get agmarknetApiKey => _trimmed('AGMARKNET_API_KEY') ?? '';
 
-  static String get geminiApiKey => _trimmed('GEMINI_API_KEY') ?? '';
+  static String get geminiApiKey {
+    final k = _trimmed('GEMINI_API_KEY') ?? '';
+    return (k == 'PLACEHOLDER' || k == 'YOUR_KEY_HERE') ? '' : k;
+  }
+  static bool get geminiConfigured => geminiApiKey.isNotEmpty;
 
   /// Google Places API key — used for Market & Storage nearby search.
   /// Set GOOGLE_PLACES_API_KEY in your .env file.

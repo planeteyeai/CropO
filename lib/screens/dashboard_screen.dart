@@ -108,6 +108,13 @@ class _DashboardScreenState extends State<DashboardScreen>
   /// Mini-map inset visibility — torn down before layer state to avoid FlutterMap crash.
   bool _showMiniMapInset = false;
 
+  // ── Cinema mode (double-tap My Land) — hides all UI chrome ───────────
+  bool _cinemaMode = false;
+  late AnimationController _cinemaCtrl;
+  late Animation<Offset> _slideLeft;   // left-side elements slide out left
+  late Animation<Offset> _slideRight;  // right-side elements slide out right
+  late Animation<double> _fadeTop;     // marquee fades + slides up
+
   /// True while a FARM STATUS layer (GROWTH/WATER/SOIL/PESTS) is on the map.
   bool get _farmStatusLayerActive => _plotAnalysisTileUrls.isNotEmpty;
 
@@ -131,6 +138,11 @@ class _DashboardScreenState extends State<DashboardScreen>
   // ── Water remain badge (GET /water-remain-per-day) ───────────────
   double? _waterRemainLiters;
   bool _waterRemainLoading = false;
+
+  // ── Field score badge (GET /field_score?plot_name=X) ─────────────
+  double? _fieldScore;
+  bool _fieldScoreLoading = false;
+  int    _fieldScoreFetchGen = 0;
 
   // ── Cluster FAB state ─────────────────────────────────────────
   String? _openCluster; // 'ai_help' | 'farm_board' | 'map_layers' | null
@@ -226,10 +238,19 @@ class _DashboardScreenState extends State<DashboardScreen>
   @override
   void initState() {
     super.initState();
+    _cinemaCtrl = AnimationController(
+        vsync: this, duration: const Duration(milliseconds: 320));
+    _slideLeft  = Tween<Offset>(begin: Offset.zero, end: const Offset(-1.5, 0))
+        .animate(CurvedAnimation(parent: _cinemaCtrl, curve: Curves.easeInOut));
+    _slideRight = Tween<Offset>(begin: Offset.zero, end: const Offset(1.5, 0))
+        .animate(CurvedAnimation(parent: _cinemaCtrl, curve: Curves.easeInOut));
+    _fadeTop    = Tween<double>(begin: 1.0, end: 0.0)
+        .animate(CurvedAnimation(parent: _cinemaCtrl, curve: Curves.easeInOut));
     _startLocationWatch();
     // Fetch weather for the field center immediately
     _fetchWeather(widget.field.center[0], widget.field.center[1]);
     _fetchWaterRemain();
+    _fetchFieldScore();
 
     // ── Drone view flight animation ───────────────────────────────
     _flightAnim = AnimationController(
@@ -646,6 +667,15 @@ class _DashboardScreenState extends State<DashboardScreen>
   }
 
   /// Exit drone view — smoothly level the camera and reset rotation.
+  void _toggleCinemaMode() {
+    setState(() => _cinemaMode = !_cinemaMode);
+    if (_cinemaMode) {
+      _cinemaCtrl.forward();
+    } else {
+      _cinemaCtrl.reverse();
+    }
+  }
+
   void _exitDroneView() {
     final cam = _mapCtrl.camera;
     _fLat  = cam.center.latitude;
@@ -733,6 +763,49 @@ class _DashboardScreenState extends State<DashboardScreen>
     return '${v.toStringAsFixed(0)} L';
   }
 
+  /// Field score label for bottom bar — from GET /field_score?plot_name=X
+  String get _fieldScoreLabel {
+    if (_fieldScoreLoading) return '...';
+    final v = _fieldScore;
+    if (v == null) return '––';
+    return '${v.toStringAsFixed(1)}%';
+  }
+
+  Future<void> _fetchFieldScore() async {
+    final gen  = ++_fieldScoreFetchGen;
+    final plot = widget.field.plotNameForAnalysis.trim();
+    if (plot.isEmpty) return;
+    if (mounted) setState(() => _fieldScoreLoading = true);
+    try {
+      final uri = Uri.parse(
+          '${AppEnv.plotLayerBaseUrl}/field_score').replace(
+              queryParameters: {'plot_name': plot});
+      final r = await http.get(uri,
+          headers: {'Accept': 'application/json'})
+          .timeout(const Duration(seconds: 30));
+      if (!mounted || gen != _fieldScoreFetchGen) return;
+      if (r.statusCode == 200) {
+        final j = jsonDecode(r.body) as Map<String, dynamic>;
+        final score = (j['field_score'] as num?)?.toDouble();
+        setState(() {
+          _fieldScore        = score;
+          _fieldScoreLoading = false;
+        });
+      } else {
+        setState(() {
+          _fieldScore        = null;
+          _fieldScoreLoading = false;
+        });
+      }
+    } catch (_) {
+      if (!mounted || gen != _fieldScoreFetchGen) return;
+      setState(() {
+        _fieldScore        = null;
+        _fieldScoreLoading = false;
+      });
+    }
+  }
+
   void _onMainMapStreamEvent(MapEvent event) {
     // Mini-map is a static inset — no MapController sync (prevents dispose crashes).
   }
@@ -817,6 +890,7 @@ class _DashboardScreenState extends State<DashboardScreen>
     _pulseCtrl.dispose();
     _zoomInCtrl.dispose();
     _flightAnim?.dispose();
+    _cinemaCtrl.dispose();
     super.dispose();
   }
 
@@ -838,7 +912,10 @@ class _DashboardScreenState extends State<DashboardScreen>
       _loadPlotPixelGrid();
       _waterRemainLiters = null;
       _waterRemainLoading = false;
+      _fieldScore = null;
+      _fieldScoreLoading = false;
       _fetchWaterRemain();
+      _fetchFieldScore();
       _clearFieldPixelPopup();
     }
     if (old.field.id != widget.field.id) {
@@ -1891,9 +1968,9 @@ class _DashboardScreenState extends State<DashboardScreen>
         // Hidden during the app tour so alerts don't distract from the walkthrough.
         if (_bubbleConfig != null && !_showAppTour && !_showFarmerSplash)
           Positioned(
-            bottom: 70 + MediaQuery.of(context).padding.bottom,
-            left: 44,
-            right: 44,
+            bottom: 140 + MediaQuery.of(context).padding.bottom,
+            left: 72,
+            right: 72,
             child: _DismissableBubble(
               key: ValueKey(_bubbleConfig!.id),
               config: _bubbleConfig!,
@@ -1903,14 +1980,10 @@ class _DashboardScreenState extends State<DashboardScreen>
 
         // ─── TOP-LEFT FIELD STATS INSET (per-pixel from cached grid) ─────
         if (_showFieldPopup)
-          Positioned(
-            top: _MapInsetLayout.top(context),
-            left: _MapInsetLayout.left,
-            width: _MapInsetLayout.width(context),
-            height: _MapInsetLayout.height(context),
+          Positioned.fill(
             child: _FloatingFieldPopup(
             key: ValueKey('popup_$_popupShowGen'),
-            useInsetLayout:    true,
+            useInsetLayout:    false,
             tapPos:            _popupTapPos,
             values:            _bgReady ? _bgValues : null,
             isLoading:         _bgFetching || _loadingFieldPopup || _plotPixelGridLoading,
@@ -1995,7 +2068,9 @@ class _DashboardScreenState extends State<DashboardScreen>
         Positioned(
           bottom: 146 + MediaQuery.of(context).padding.bottom,
           left: 16,
-          child: SizedBox(
+          child: SlideTransition(
+            position: _slideLeft,
+            child: SizedBox(
             key: _tourKeyLeftFab,
             child: _ExpandableFab(
             windEnabled:     _windEnabled,
@@ -2031,6 +2106,7 @@ class _DashboardScreenState extends State<DashboardScreen>
             onMapTypeChanged: (t) => setState(() => _mapType = t),
           ),  // _ExpandableFab
           ),  // SizedBox
+            ), // end SlideTransition left FAB
         ),
 
         // ─── DRONE VIEW TOGGLE ───────────────────────────────────────
@@ -2171,10 +2247,16 @@ class _DashboardScreenState extends State<DashboardScreen>
         // ─── MARKET MARQUEE – pinned to very top of screen ───────────
         Positioned(
           top: 0, left: 0, right: 0,
-          child: SafeArea(
-            bottom: false,
-            child: MarketMarqueeWidget(
-              onTap: () => setState(() => _panel = ActivePanel.market),
+          child: SlideTransition(
+            position: _slideRight,
+            child: FadeTransition(
+              opacity: _fadeTop,
+              child: SafeArea(
+                bottom: false,
+                child: MarketMarqueeWidget(
+                  onTap: () => setState(() => _panel = ActivePanel.market),
+                ),
+              ),
             ),
           ),
         ),
@@ -2184,7 +2266,9 @@ class _DashboardScreenState extends State<DashboardScreen>
         if (_plotAnalysisTileUrls.isEmpty)
         Positioned(
           top: 108, left: 12,
-          child: Container(
+          child: SlideTransition(
+            position: _slideLeft,
+            child: Container(
             key: _tourKeyActiveField,
                         padding: const EdgeInsets.symmetric(
                             horizontal: 16, vertical: 9),
@@ -2235,6 +2319,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                               ],
                             ]),
                       ),
+            ), // end SlideTransition active field
         ),
 
         // ─── FLOATING LAYER POLYGON — just below mandi bar ──────────
@@ -2250,10 +2335,11 @@ class _DashboardScreenState extends State<DashboardScreen>
             width: _MapInsetLayout.width(context),
             height: _MapInsetLayout.height(context),
             child: _SyncedMiniMap(
-              key:         const ValueKey('farm_layer_minimap'),
+              key:         ValueKey('farm_layer_minimap_${_plotAnalysisTileUrls.values.first}'),
               polygon:     widget.field.polygon,
               layerColor:  _layerFillColor(_plotAnalysisTileUrls.keys.first),
               borderColor: _layerAccentColor(_plotAnalysisTileUrls.keys.first),
+              tileUrl:     _plotAnalysisTileUrls.values.first,
               onRecenter:  _recenterOnActiveLayer,
               onClose:     _closeActiveFarmLayer,
             ),
@@ -2262,7 +2348,9 @@ class _DashboardScreenState extends State<DashboardScreen>
         // ─── TOP RIGHT: PROFILE AVATAR + STREAK FLAME BADGE ─────
         Positioned(
           top: 110, right: 16,
-          child: GestureDetector(
+          child: SlideTransition(
+            position: _slideRight,
+            child: GestureDetector(
             onTap: () => setState(() => _showProfile = true),
             onLongPress: () => setState(() => _showDebug = true),
             child: Stack(
@@ -2336,6 +2424,7 @@ class _DashboardScreenState extends State<DashboardScreen>
               ],
             ),
           ),
+            ), // end SlideTransition profile
         ),
 
         // ─── STREAK CELEBRATION TOAST ─────────────────────────────
@@ -2352,15 +2441,13 @@ class _DashboardScreenState extends State<DashboardScreen>
         // nav arrow moved into unified left column above
 
         // ─── RIGHT: CLUSTER FABs + GEAR/CROSS TOGGLE ─────────────
-        // The gear button always shows. Tapping it shows/hides the 3 cluster FABs.
-        // All cluster trigger buttons align exactly right: 16 from screen edge.
-        // ClusterFab's trigger is at right:0 of its 180px SizedBox, so this
-        // Positioned(right:16) gives every FAB the same 16px right margin.
         Positioned(
           right: 16 + mq.padding.right,
           top: mq.padding.top + 4,
           bottom: mq.padding.bottom + 4,
-          child: Center(
+          child: SlideTransition(
+            position: _slideRight,
+            child: Center(
             child: TapRegion(
               onTapOutside: (_) {
                 // While a layer is on, ignore outside taps (map drags were
@@ -2400,13 +2487,14 @@ class _DashboardScreenState extends State<DashboardScreen>
                                     _openCluster =
                                         _openCluster == 'ai_help' ? null : 'ai_help'),
                                 onClose: () => setState(() => _openCluster = null),
-                                arcStartDeg: 185.0,
-                                arcEndDeg:   245.0,
-                                arcRadius:   fabAiHelp * 0.5,
+                                arcStartDeg: 180.0,
+                                arcEndDeg:   255.0,
+                                arcRadius:   fabAiHelp * 0.62,
                                 sizeBox:     fabAiHelp,
                                 items: [
                                   ClusterFabItem(
                                     icon: Icons.document_scanner,
+                                    iconImage: 'assets/images/ai_scan.png',
                                     label: 'AI SCAN',
                                     color: AppColors.accent,
                                     onTap: () => _pushFullScreen(context,
@@ -2426,6 +2514,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                                   ),
                                   ClusterFabItem(
                                     icon: Icons.camera_enhance_outlined,
+                                    iconImage: 'assets/images/ai_cam.png',
                                     label: 'AI CAM',
                                     color: const Color(0xFF7C3AED),
                                     onTap: () => _pushFullScreen(context,
@@ -2580,12 +2669,15 @@ class _DashboardScreenState extends State<DashboardScreen>
               ),
             ),
           ),
+            ), // end SlideTransition right FABs
         ),
 
         // ── BOTTOM STATUS BAR (weather-aware glassmorphism) ──────────
         Positioned(
           bottom: 24, left: 20, right: 82,
-          child: Row(children: [
+          child: SlideTransition(
+            position: _slideLeft,
+            child: Row(children: [
             Expanded(
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(28),
@@ -2631,7 +2723,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                             size: 18, color: Color(0xFF81C784)),
                         const SizedBox(width: 6),
                         Text(
-                          _waterRemainBarLabel,
+                          _fieldScoreLabel,
                           style: const TextStyle(
                               fontWeight: FontWeight.w900,
                               fontSize: 14,
@@ -2665,6 +2757,7 @@ class _DashboardScreenState extends State<DashboardScreen>
               ),
             ),
           ]),
+            ), // end SlideTransition status bar
         ),
 
         // ── BOTTOM RIGHT: LAND / FIELDS ICON ─────────────────────────
@@ -2674,6 +2767,7 @@ class _DashboardScreenState extends State<DashboardScreen>
           child: GestureDetector(
             key: _tourKeyMyLands,
             onTap: () => setState(() => _panel = ActivePanel.lands),
+            onDoubleTap: _toggleCinemaMode,
             child: Stack(children: [
               Container(
                 width: 50, height: 50,
@@ -3043,6 +3137,7 @@ class _ProfilePanelState extends State<_ProfilePanel>
   @override
   void initState() {
     super.initState();
+
     _language = _localeToLanguage(appLocale.value.languageCode);
     _anim = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 280));
@@ -3868,6 +3963,7 @@ class _WeatherForecastSheetState extends State<_WeatherForecastSheet> {
   @override
   void initState() {
     super.initState();
+
     final cached = EtComputeApi.peek(widget.plotName);
     if (cached != null) {
       _applyEt(cached);
@@ -4468,6 +4564,7 @@ class _StreakCardState extends State<_StreakCard>
   @override
   void initState() {
     super.initState();
+
     _flicker = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1400),
@@ -4834,6 +4931,7 @@ class _StreakToastState extends State<_StreakToast>
   @override
   void initState() {
     super.initState();
+
     _ctrl = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 500));
     _scale = Tween<double>(begin: 0.7, end: 1.0).animate(
@@ -5047,6 +5145,7 @@ class _FloatingFieldPopupState extends State<_FloatingFieldPopup>
   @override
   void initState() {
     super.initState();
+
     _ctrl = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 240));
     _scale = Tween<double>(begin: 0.78, end: 1.0).animate(
@@ -5450,6 +5549,7 @@ class _MapLayersButtonState extends State<_MapLayersButton>
   @override
   void initState() {
     super.initState();
+
     _ctrl = AnimationController(vsync: this,
         duration: const Duration(milliseconds: 220));
     _fade  = CurvedAnimation(parent: _ctrl, curve: Curves.easeOut);
@@ -5673,6 +5773,7 @@ class _SyncedMiniMap extends StatelessWidget {
   final List<List<double>> polygon;
   final Color              layerColor;
   final Color              borderColor;
+  final String?            tileUrl;      // GEE tile URL — real satellite analysis
   final VoidCallback       onRecenter;
   final VoidCallback       onClose;
 
@@ -5681,6 +5782,7 @@ class _SyncedMiniMap extends StatelessWidget {
     required this.polygon,
     required this.layerColor,
     required this.borderColor,
+    this.tileUrl,
     required this.onRecenter,
     required this.onClose,
   });
@@ -5746,22 +5848,26 @@ class _SyncedMiniMap extends StatelessWidget {
                           maxZoom: 22,
                           panBuffer: 0,
                         ),
-                        PolygonLayer(polygons: [
-                          Polygon(
-                            points: pts,
-                            color: const Color(0x22FFFFFF),
-                            borderColor: Colors.white.withOpacity(0.3),
-                            borderStrokeWidth: 0.6,
-                            isFilled: true,
+                        // ── Real GEE analysis layer — same tiles as main map ──
+                        if (tileUrl != null && tileUrl!.isNotEmpty)
+                          Opacity(
+                            opacity: 0.75,
+                            child: TileLayer(
+                              urlTemplate: tileUrl,
+                              tileProvider: cropoMapTileProvider(),
+                              userAgentPackageName: 'com.example.cropo',
+                              maxZoom: 22,
+                              panBuffer: 0,
+                            ),
                           ),
-                        ]),
+                        // Field boundary outline
                         PolygonLayer(polygons: [
                           Polygon(
                             points: pts,
-                            color: layerColor.withOpacity(0.55),
-                            borderColor: borderColor,
-                            borderStrokeWidth: 1.8,
-                            isFilled: true,
+                            color: Colors.transparent,
+                            borderColor: borderColor.withOpacity(0.90),
+                            borderStrokeWidth: 2.0,
+                            isFilled: false,
                           ),
                         ]),
                       ],
@@ -5876,6 +5982,7 @@ class _AlertPinState extends State<_AlertPin>
   @override
   void initState() {
     super.initState();
+
     _ctrl = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 1000))
       ..repeat(reverse: true);
@@ -6011,6 +6118,7 @@ class _ExpandableFabState extends State<_ExpandableFab>
   @override
   void initState() {
     super.initState();
+
     _ctrl = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 280));
     _scale = CurvedAnimation(parent: _ctrl, curve: Curves.easeOutBack);
@@ -6253,6 +6361,7 @@ class _FieldGeeTileOverlayState extends State<_FieldGeeTileOverlay> {
   @override
   void initState() {
     super.initState();
+
     _cameraSub = widget.mapController.mapEventStream.listen(_onCamera);
   }
 
@@ -6370,6 +6479,7 @@ class _PlantBufferLayerState extends State<_PlantBufferLayer> {
   @override
   void initState() {
     super.initState();
+
     _rebuild();
   }
   void _rebuild() {

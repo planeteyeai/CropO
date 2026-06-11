@@ -568,12 +568,12 @@ class _AppNavigatorState extends State<AppNavigator> {
     // so the API call uses the correct farmer filter
     await ApiService.restoreFarmerId();
     await ApiService.clearPlotsCache();
+    await Future.delayed(const Duration(seconds: 3));
     await _fetchAndLoadPlots();
 
-    // If still empty, retry once after a short delay
-    // (server may need a moment after fresh registration)
-    if (_fields.isEmpty) {
-      await Future.delayed(const Duration(seconds: 2));
+    // Retry up to 3 times — backend needs time after registration
+    for (int i = 0; i < 3 && _fields.isEmpty; i++) {
+      await Future.delayed(const Duration(seconds: 3));
       await _fetchAndLoadPlots();
     }
     if (!mounted) return;
@@ -957,6 +957,12 @@ class _AppNavigatorState extends State<AppNavigator> {
         return NoPlotsScreen(
           onAddPlot: () => setState(() => _view = AppView.addPlot),
           onLogout:  _handleLogout,
+          onRefresh: () async {
+            setState(() => _loading = true);
+            await ApiService.restoreFarmerId();
+            await _fetchAndLoadPlots();
+            if (mounted) setState(() => _loading = false);
+          },
         );
 
       case AppView.alertFeed:

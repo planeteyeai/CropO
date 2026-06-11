@@ -32,6 +32,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   final _taluka = TextEditingController();
   final _district = TextEditingController();
   final _state = TextEditingController();
+  final _passConfirm = TextEditingController();
 
   String _cropType = '', _cropVariety = '', _irrigation = irrigationTypes[0];
   DateTime _plantDate = DateTime.now();
@@ -42,7 +43,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
 
   @override
   void dispose() {
-    for (final c in [_first,_last,_user,_email,_pass,_phone,_village,_taluka,_district,_state]) c.dispose();
+    for (final c in [_first,_last,_user,_email,_pass,_passConfirm,_phone,_village,_taluka,_district,_state]) c.dispose();
     super.dispose();
   }
 
@@ -50,6 +51,10 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
 
   Future<void> _onMapDone(List<LatLng> polygon) async {
     setState(() { _loading = true; _error = null; });
+    if (!await ApiService.hasNetwork()) {
+      setState(() { _loading = false; _error = 'No internet connection. Please check your network.'; });
+      return;
+    }
     try {
       final dateStr = DateFormat('yyyy-MM-dd').format(_plantDate);
 
@@ -117,7 +122,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
       setState(() { _loading = false; _showMap = false; });
       widget.onComplete(completeData);
     } catch (e) {
-      setState(() { _loading = false; _error = e.toString().replaceFirst('Exception: ', ''); _showMap = false; });
+      setState(() { _loading = false; _error = ApiService.friendlyError(e); _showMap = false; });
     }
   }
 
@@ -246,6 +251,9 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
             LabeledField(label: 'Password', controller: _pass, obscure: true,
               validator: (v) => v!.length < 6 ? 'Min 6 characters' : null),
             const SizedBox(height: 20),
+            LabeledField(label: 'Confirm Password', controller: _passConfirm, obscure: true,
+              validator: (v) => v!.isEmpty ? 'Please confirm your password' : null),
+            const SizedBox(height: 20),
             LabeledField(label: 'Phone Number', controller: _phone,
               hint: '+919876543210', keyboardType: TextInputType.phone, validator: req),
             const SizedBox(height: 20),
@@ -323,7 +331,13 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
               loading: _loading,
               icon: Icons.arrow_forward,
               onTap: () {
-                if (_key.currentState!.validate()) setState(() => _showMap = true);
+                if (_key.currentState!.validate()) {
+                  if (_pass.text != _passConfirm.text) {
+                    setState(() => _error = 'Passwords do not match.');
+                    return;
+                  }
+                  setState(() { _error = null; _showMap = true; });
+                }
               },
             ),
             const SizedBox(height: 40),

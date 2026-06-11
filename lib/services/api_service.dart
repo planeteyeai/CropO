@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:developer' as dev;
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -193,6 +194,34 @@ class ApiService {
     } catch (e) { dev.log('clearAlertsCache error: $e'); }
   }
 
+
+
+  // ── Network connectivity check ─────────────────────────────────────────
+  static Future<bool> hasNetwork() async {
+    try {
+      final result = await Connectivity().checkConnectivity();
+      return result.any((r) => r != ConnectivityResult.none);
+    } catch (_) { return true; }
+  }
+
+  // ── User-friendly error messages ───────────────────────────────────────
+  static String friendlyError(Object e) {
+    final msg = e.toString();
+    if (msg.contains('SocketException') || msg.contains('Failed host lookup') ||
+        msg.contains('Network is unreachable') || msg.contains('Connection refused'))
+      return 'No internet connection. Please check your network and try again.';
+    if (msg.contains('TimeoutException') || msg.contains('timed out'))
+      return 'Request timed out. Please try again.';
+    if (msg.contains('401') || msg.contains('Unauthorized'))
+      return 'Session expired. Please login again.';
+    if (msg.contains('403') || msg.contains('Forbidden'))
+      return 'Access denied. Please login again.';
+    if (msg.contains('500') || msg.contains('Internal Server'))
+      return 'Server error. Please try again in a moment.';
+    if (msg.contains('404'))
+      return 'Service not found. Please update the app.';
+    return msg.replaceFirst('Exception: ', '').replaceFirst('ClientException: ', '');
+  }
 
   static Map<String, String> get _authHeaders => {
     ..._headers,

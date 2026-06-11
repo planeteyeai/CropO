@@ -17,6 +17,7 @@ import 'package:speech_to_text/speech_to_text.dart' as stt;
 import 'package:camera/camera.dart';
 import 'package:video_player/video_player.dart';
 import 'package:video_thumbnail/video_thumbnail.dart' as video_thumbnail;
+import 'package:path_provider/path_provider.dart';
 import '../config/app_env.dart';
 import '../constants/app_strings.dart';
 import '../main.dart' show appLocale;
@@ -5114,7 +5115,7 @@ class GrapeCountPanel extends StatefulWidget {
   State<GrapeCountPanel> createState() => _GrapeCountPanelState();
 }
 
-enum _GrapeMode { idle, camera, video, processing }
+enum _GrapeMode { idle, camera, recording, video, processing }
 
 class _GrapeCountPanelState extends State<GrapeCountPanel>
     with TickerProviderStateMixin {
@@ -5143,6 +5144,11 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
   VideoPlayerController? _vidCtrl;
   bool _vidReady   = false;
   bool _vidPlaying = false;
+
+
+  // ── Local video save ──────────────────────────────────────────
+  String? _savedVideoPath;   // local path after recording or picking
+  bool    _isRecording = false;
 
   // ── Results ───────────────────────────────────────────────────
   int                _count          = 0;
@@ -5474,62 +5480,31 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
     }
   }
 
-  // ── Pick video → /detect/video ────────────────────────────────
+  // ── Pick video from gallery → save locally → show Upload button ─
   Future<void> _pickVideo() async {
     final picker = ImagePicker();
     final file   = await picker.pickVideo(source: ImageSource.gallery);
     if (file == null) return;
 
-    setState(() { _mode = _GrapeMode.processing; _count = 0; _dets = []; _annotatedImage = null; _vidReady = false; });
-
+    setState(() => _mode = _GrapeMode.processing);
     try {
-      // Initialise video player for playback
-      _vidCtrl?.dispose();
-      _vidCtrl = VideoPlayerController.file(File(file.path));
-      await _vidCtrl!.initialize();
-      if (!mounted) return;
-      _vidCtrl!.addListener(_vidListener);
-
-      // Upload via fromPath – avoids loading entire video into RAM
-      final videoFile = File(file.path);
+      // Copy picked video to local app documents for persistent storage
+      final dir = await getApplicationDocumentsDirectory();
+      final destDir = Directory('${dir.path}/cropo_videos');
+      if (!destDir.existsSync()) destDir.createSync(recursive: true);
+      final timestamp = DateTime.now().millisecondsSinceEpoch;
       final ext       = file.path.split('.').last.toLowerCase();
-
-      final req = http.MultipartRequest('POST', Uri.parse(_videoEndpoint))
-        ..headers.addAll(_ngrokHeader)
-        ..files.add(await http.MultipartFile.fromPath(
-          'file', videoFile.path,
-          filename: file.name,
-          contentType: MediaType('video', ext == 'mp4' ? 'mp4' : 'octet-stream'),
-        ));
-
-      final streamed = await req.send().timeout(const Duration(seconds: 300));
-      final body     = await streamed.stream.bytesToString();
+      final destPath  = '${destDir.path}/grape_picked_$timestamp.$ext';
+      await File(file.path).copy(destPath);
 
       if (!mounted) return;
-      if (streamed.statusCode == 200) {
-        final result    = jsonDecode(body) as Map<String, dynamic>;
-        final annotated = _decodeAnnotated(result);
-        final src = _extractSrcSize(result,
-            fallbackW: _vidCtrl!.value.size.width,
-            fallbackH: _vidCtrl!.value.size.height);
-        setState(() {
-          _count          = _extractCount(result);
-          _counts         = _extractCounts(result);
-          _dets           = _parseDets(result);
-          _annotatedImage = annotated;
-          _detSrcW        = src.width;
-          _detSrcH        = src.height;
-          _vidReady       = true;
-          _mode           = _GrapeMode.video;
-        });
-        _vidCtrl?.play();
-        _showSnack('Found $_count cluster${_count == 1 ? '' : 's'} in video');
-      } else {
-        _showErr('Video API error ${streamed.statusCode}: ${body.substring(0, body.length.clamp(0, 200))}');
-        setState(() => _mode = _GrapeMode.idle);
-      }
+      setState(() {
+        _savedVideoPath = destPath;
+        _mode = _GrapeMode.idle;  // idle body shows the Upload button
+      });
+      _showSnack('Video saved locally ✅ — tap Upload to analyse');
     } catch (e) {
-      if (mounted) { _showErr('Video analysis failed: $e'); setState(() => _mode = _GrapeMode.idle); }
+      if (mounted) { _showErr('Could not save video: $e'); setState(() => _mode = _GrapeMode.idle); }
     }
   }
 
@@ -5574,6 +5549,10 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
   }
 
   void _reset() {
+    if (_isRecording) {
+      _camCtrl?.stopVideoRecording().catchError((_) {});
+      _isRecording = false;
+    }
     _stopCamera(); // async, fire-and-forget
     _vidCtrl?.pause();
     _vidCtrl?.dispose();
@@ -5581,9 +5560,107 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
     setState(() {
       _mode = _GrapeMode.idle;
       _camReady = _vidReady = _vidPlaying = false;
+      _savedVideoPath = null;
+      _isRecording = false;
       _count = 0; _counts = {}; _dets = []; _annotatedImage = null; _annotatedSize = null;
       _detSrcW = 640; _detSrcH = 640;
     });
+  }
+
+  // ── Start recording video to local storage ───────────────────
+  Future<void> _startVideoRecord() async {
+    // Make sure camera is running before we record
+    if (!_camReady || _camCtrl == null) {
+      await _startCamera();
+      if (!_camReady || _camCtrl == null) return;
+    }
+    try {
+      await _camCtrl!.prepareForVideoRecording();
+      await _camCtrl!.startVideoRecording();
+      if (!mounted) return;
+      setState(() { _isRecording = true; _mode = _GrapeMode.recording; });
+    } catch (e) {
+      _showErr('Could not start recording: $e');
+    }
+  }
+
+  // ── Stop recording and save video to local app documents ─────
+  Future<void> _stopVideoRecord() async {
+    if (!_isRecording || _camCtrl == null) return;
+    try {
+      final XFile tmpFile = await _camCtrl!.stopVideoRecording();
+      _isRecording = false;
+
+      // Save to permanent local path inside app documents
+      final dir = await getApplicationDocumentsDirectory();
+      final destDir = Directory('${dir.path}/cropo_videos');
+      if (!destDir.existsSync()) destDir.createSync(recursive: true);
+      final timestamp = DateTime.now().millisecondsSinceEpoch;
+      final destPath = '${destDir.path}/grape_$timestamp.mp4';
+
+      await File(tmpFile.path).copy(destPath);
+
+      if (!mounted) return;
+      setState(() {
+        _savedVideoPath = destPath;
+        _mode = _GrapeMode.idle;   // show idle body with Upload button
+        _camReady = false;
+      });
+      await _stopCamera();
+      _showSnack('Video saved locally ✅ — tap Upload to analyse');
+    } catch (e) {
+      _isRecording = false;
+      if (mounted) setState(() => _mode = _GrapeMode.idle);
+      _showErr('Recording failed: $e');
+    }
+  }
+
+  // ── Upload the locally saved video to HF grape/video endpoint ─
+  Future<void> _uploadSavedVideo() async {
+    if (_savedVideoPath == null) return;
+    final file = File(_savedVideoPath!);
+    if (!file.existsSync()) {
+      _showErr('Saved video not found. Please record again.');
+      return;
+    }
+    setState(() { _mode = _GrapeMode.processing; _count = 0; _dets = []; _annotatedImage = null; });
+    try {
+      final ext = _savedVideoPath!.split('.').last.toLowerCase();
+      final req = http.MultipartRequest('POST', Uri.parse(_videoEndpoint))
+        ..headers.addAll(_ngrokHeader)
+        ..files.add(await http.MultipartFile.fromPath(
+          'file', _savedVideoPath!,
+          filename: 'grape_video.$ext',
+          contentType: MediaType('video', ext == 'mp4' ? 'mp4' : 'octet-stream'),
+        ));
+      final streamed = await req.send().timeout(const Duration(seconds: 300));
+      final body     = await streamed.stream.bytesToString();
+      if (!mounted) return;
+      if (streamed.statusCode == 200) {
+        final result    = jsonDecode(body) as Map<String, dynamic>;
+        final annotated = _decodeAnnotated(result);
+        final src       = _extractSrcSize(result);
+        setState(() {
+          _count          = _extractCount(result);
+          _counts         = _extractCounts(result);
+          _dets           = _parseDets(result);
+          _annotatedImage = annotated;
+          _detSrcW        = src.width;
+          _detSrcH        = src.height;
+          _mode           = _GrapeMode.idle;
+        });
+        _showSnack('Found $_count cluster${_count == 1 ? '' : 's'} in video 🍇');
+      } else {
+        _showErr('Upload error ${streamed.statusCode}: ${body.substring(0, body.length.clamp(0, 200))}');
+        setState(() => _mode = _GrapeMode.idle);
+      }
+    } catch (e) {
+      String msg = e.toString();
+      if (msg.contains('TimeoutException')) {
+        msg = 'Server is warming up (cold start ~60–90s). Please try again.';
+      }
+      if (mounted) { _showErr(msg.replaceFirst('Exception: ', '')); setState(() => _mode = _GrapeMode.idle); }
+    }
   }
 
   void _showErr(String msg) {
@@ -5694,15 +5771,68 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
   );
 
   Widget _body() {
-    // No longer gate on _apiReady — the health check is non-blocking.
-    // If the space is cold-starting, the first upload attempt will just
-    // take longer; the user sees a progress indicator instead of an error.
     switch (_mode) {
       case _GrapeMode.camera:     return _cameraBody();
+      case _GrapeMode.recording:  return _recordingBody();
       case _GrapeMode.processing: return _processingBody();
       case _GrapeMode.video:      return _videoBody();
       case _GrapeMode.idle:       return _idleBody();
     }
+  }
+
+  // ── Recording body: camera preview + pulsing REC indicator ───
+  Widget _recordingBody() {
+    if (!_camReady || _camCtrl == null) {
+      return const Center(child: CircularProgressIndicator(color: Color(0xFF9333EA)));
+    }
+    return Stack(fit: StackFit.expand, children: [
+      CameraPreview(_camCtrl!),
+      // REC indicator top-right
+      Positioned(top: 16, right: 16,
+        child: AnimatedBuilder(
+          animation: _pulseAnim,
+          builder: (_, __) => Opacity(
+            opacity: _pulseAnim.value,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: BoxDecoration(
+                color: Colors.red.withOpacity(0.85),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(Icons.fiber_manual_record, color: Colors.white, size: 10),
+                SizedBox(width: 5),
+                Text('REC', style: TextStyle(color: Colors.white,
+                    fontWeight: FontWeight.w900, fontSize: 12, letterSpacing: 1.5)),
+              ]),
+            ),
+          ),
+        ),
+      ),
+      // Tap anywhere to stop
+      Positioned(bottom: 24, left: 0, right: 0,
+        child: Center(child: GestureDetector(
+          onTap: _stopVideoRecord,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 14),
+            decoration: BoxDecoration(
+              color: Colors.red,
+              borderRadius: BorderRadius.circular(32),
+              boxShadow: [BoxShadow(color: Colors.red.withOpacity(0.5),
+                  blurRadius: 16, offset: const Offset(0,4))],
+            ),
+            child: const Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(Icons.stop_rounded, color: Colors.white, size: 22),
+              SizedBox(width: 8),
+              Text('Stop & Save', style: TextStyle(color: Colors.white,
+                  fontWeight: FontWeight.w900, fontSize: 15)),
+            ]),
+          ),
+        )),
+      ),
+      // Corner markers
+      ..._corners(),
+    ]);
   }
 
   Widget _errorBody() => Center(child: Padding(
@@ -5806,6 +5936,57 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
               style: TextStyle(color: Colors.green, fontSize: 11, fontWeight: FontWeight.w700)),
         ]),
       ),
+
+      // ── Locally saved video — show path + Upload button ──────
+      if (_savedVideoPath != null) ...[
+        const SizedBox(height: 20),
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: Colors.green.withOpacity(0.12),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: Colors.green.withOpacity(0.4)),
+          ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Row(children: [
+              Icon(Icons.check_circle_rounded, color: Colors.green, size: 16),
+              SizedBox(width: 6),
+              Text('Video saved locally', style: TextStyle(
+                  color: Colors.green, fontWeight: FontWeight.w800, fontSize: 13)),
+            ]),
+            const SizedBox(height: 6),
+            Text(
+              _savedVideoPath!.split('/').last,
+              style: const TextStyle(color: Colors.white38, fontSize: 11),
+              overflow: TextOverflow.ellipsis,
+            ),
+          ]),
+        ),
+        const SizedBox(height: 12),
+        GestureDetector(
+          onTap: _uploadSavedVideo,
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(vertical: 16),
+            decoration: BoxDecoration(
+              gradient: const LinearGradient(
+                  colors: [Color(0xFF6B21A8), Color(0xFF9333EA)]),
+              borderRadius: BorderRadius.circular(20),
+              boxShadow: [BoxShadow(
+                  color: const Color(0xFF9333EA).withOpacity(0.4),
+                  blurRadius: 12, offset: const Offset(0, 4))],
+            ),
+            child: const Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              Icon(Icons.cloud_upload_rounded, color: Colors.white, size: 20),
+              SizedBox(width: 8),
+              Text('Upload to HF & Count Clusters',
+                  style: TextStyle(color: Colors.white,
+                      fontWeight: FontWeight.w900, fontSize: 14)),
+            ]),
+          ),
+        ),
+      ],
+
       // Show last annotated result with count + breakdown
       if (_annotatedImage != null || _count > 0) ...[        const SizedBox(height: 24),
         // Total count badge
@@ -6091,6 +6272,42 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
             SizedBox(height: 4),
             Text('Pick Video', style: TextStyle(color: Colors.white70,
                 fontWeight: FontWeight.w700, fontSize: 12)),
+          ]),
+        ),
+      )),
+      const SizedBox(width: 10),
+      // Record Video — saves to local storage, then shows Upload button
+      Expanded(child: GestureDetector(
+        onTap: _mode == _GrapeMode.processing
+            ? null
+            : (_isRecording ? _stopVideoRecord : _startVideoRecord),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 18),
+          decoration: BoxDecoration(
+            color: _isRecording
+                ? Colors.red.withOpacity(0.2)
+                : Colors.white.withOpacity(0.07),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: _isRecording ? Colors.red.withOpacity(0.6) : Colors.white12,
+              width: 1.5,
+            ),
+          ),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Icon(
+              _isRecording ? Icons.stop_circle_outlined : Icons.videocam_rounded,
+              color: _isRecording ? Colors.red : Colors.white70,
+              size: 26,
+            ),
+            const SizedBox(height: 4),
+            Text(
+              _isRecording ? 'Stop Rec' : 'Record',
+              style: TextStyle(
+                color: _isRecording ? Colors.red : Colors.white70,
+                fontWeight: FontWeight.w700,
+                fontSize: 12,
+              ),
+            ),
           ]),
         ),
       )),

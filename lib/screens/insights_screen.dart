@@ -61,6 +61,14 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
   bool _soilLoading = true;
   String? _soilError;
 
+  // ── Soil chart controls ──────────────────────────────────────────────────
+  int _rangeDays = 7;                          // fixed 7 days
+  late AnimationController _chartDrawCtrl;     // line draw-in animation
+  late Animation<double>   _chartDrawAnim;
+  late AnimationController _rippleCtrl;        // water ripple animation
+  late AnimationController _pulseCtrl;         // dot pulse animation
+  late Animation<double>   _pulseAnim;
+
   // Drag-to-dismiss
   double _dragOffset = 0;
   bool _isDragging = false;
@@ -94,6 +102,18 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
     });
     _counterCtrl = AnimationController(vsync: this,
         duration: const Duration(milliseconds: 1500))..forward();
+
+    // Soil chart animations
+    _chartDrawCtrl = AnimationController(vsync: this,
+        duration: const Duration(milliseconds: 900))..forward();
+    _chartDrawAnim = CurvedAnimation(parent: _chartDrawCtrl,
+        curve: Curves.easeInOut);
+    _rippleCtrl = AnimationController(vsync: this,
+        duration: const Duration(seconds: 3))..repeat();
+    _pulseCtrl = AnimationController(vsync: this,
+        duration: const Duration(milliseconds: 1200))..repeat(reverse: true);
+    _pulseAnim = Tween<double>(begin: 0.0, end: 1.0).animate(
+        CurvedAnimation(parent: _pulseCtrl, curve: Curves.easeInOut));
 
     // Auto-open detail screen if coming from popup tap
     if (widget.initialSection != null) {
@@ -129,6 +149,9 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
     _scrollCtrl.dispose();
     _entryCtrl.dispose();
     _counterCtrl.dispose();
+    _chartDrawCtrl.dispose();
+    _rippleCtrl.dispose();
+    _pulseCtrl.dispose();
     super.dispose();
   }
 
@@ -566,14 +589,15 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
   void _openDetailScreen(BuildContext context, Map<String, dynamic> insight) {
     Navigator.of(context).push(PageRouteBuilder(
       pageBuilder: (_, __, ___) => _FieldDetailScreen(
-        insight:      insight,
-        weather:      _weather,
-        soilData:     widget.soilData,
-        waterData:    _waterData,
-        pestData:     _pestData,
-        npkData:      _npkData,
-        analysisData: _analysisData,
-        plotName:     widget.plotName ?? '',
+        insight:          insight,
+        weather:          _weather,
+        soilData:         widget.soilData,
+        waterData:        _waterData,
+        pestData:         _pestData,
+        npkData:          _npkData,
+        analysisData:     _analysisData,
+        plotName:         widget.plotName ?? '',
+        actionableAlerts: widget.actionableAlerts,
       ),
       transitionsBuilder: (_, anim, __, page) {
         final curve = CurvedAnimation(parent: anim, curve: Curves.easeOutCubic);
@@ -920,7 +944,7 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
   // ── 2. Soil Moisture Levels Graph (live API data) ──────────────────────────
 
   Widget _buildSoilTrendsGraph() {
-    // ── Loading skeleton ────────────────────────────────────────────────────
+    // ── Loading ─────────────────────────────────────────────────────────────
     if (_soilLoading) {
       return Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -929,474 +953,465 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
           decoration: BoxDecoration(
             color: Colors.white,
             borderRadius: BorderRadius.circular(24),
-            boxShadow: [BoxShadow(
-                color: Colors.black.withOpacity(0.06),
+            boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.06),
                 blurRadius: 16, offset: const Offset(0, 5))],
           ),
-          child: const Center(
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              SizedBox(
-                width: 24, height: 24,
-                child: CircularProgressIndicator(
-                    strokeWidth: 2.5, color: Color(0xFF0288D1))),
-              SizedBox(height: 12),
-              Text('Fetching soil moisture data…',
-                  style: TextStyle(fontSize: 11,
-                      fontWeight: FontWeight.w600, color: Color(0xFF555555))),
-            ]),
-          ),
+          child: const Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+            SizedBox(width: 24, height: 24,
+                child: CircularProgressIndicator(strokeWidth: 2.5, color: Color(0xFF0288D1))),
+            SizedBox(height: 12),
+            Text('Fetching soil moisture data…',
+                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF555555))),
+          ])),
         ),
       );
     }
 
-    // ── Resolve data source ─────────────────────────────────────────────────
-    final List<double> moistureData;
-    final List<String> dateLabels;
-    final List<double> rainfallData;
+    // ── Data ────────────────────────────────────────────────────────────────
+    final List<double> allMoisture;
+    final List<String> allDates;
+    final List<double> allRainfall;
     bool isLive = false;
     String footerSource;
 
     if (_soilMoisture != null && _soilMoisture!.stack.isNotEmpty) {
       final stack = _soilMoisture!.stack;
-      moistureData = stack.map((d) => d.soilMoisture).toList();
-      dateLabels   = stack.map((d) => d.shortLabel).toList();
-      rainfallData = stack.map((d) => d.rainfallMm).toList();
+      allMoisture  = stack.map((d) => d.soilMoisture).toList();
+      allDates     = stack.map((d) => d.shortLabel).toList();
+      allRainfall  = stack.map((d) => d.rainfallMm).toList();
       isLive       = true;
       footerSource = 'SAR Index Mapping API · plot ${_soilMoisture!.plotName}';
     } else {
-      final baseMoisture = widget.soilData.moisture.clamp(0.0, 100.0);
-      final rng = Random(42);
-      moistureData = List.generate(7, (i) =>
-          (baseMoisture + (rng.nextDouble() - 0.3) * 4.0 * (7 - i) / 7)
-              .clamp(0.0, 100.0));
+      final base = widget.soilData.moisture.clamp(0.0, 100.0);
+      final rng  = DateTime.now().millisecond;
+      allMoisture = List.generate(30, (i) =>
+          (base + ((i * 7 + rng) % 17 - 5.0) * 0.8).clamp(20.0, 95.0));
       final now = DateTime.now();
-      dateLabels = List.generate(7, (i) {
-        final d = now.subtract(Duration(days: 6 - i));
+      allDates    = List.generate(30, (i) {
+        final d = now.subtract(Duration(days: 29 - i));
         return '${d.day}/${d.month}';
       });
-      rainfallData = List.filled(7, 0.0);
-      footerSource = _soilError != null
-          ? 'Fallback · API unavailable'
-          : 'Open-Meteo Soil API';
+      allRainfall  = List.filled(30, 0.0);
+      footerSource = _soilError != null ? 'Fallback · API unavailable' : 'Open-Meteo Soil API';
     }
 
-    final avg = moistureData.isEmpty
-        ? 0.0
-        : moistureData.reduce((a, b) => a + b) / moistureData.length;
-    final latest = moistureData.isEmpty ? 0.0 : moistureData.last;
+    // Trim to selected range
+    final take        = _rangeDays.clamp(1, allMoisture.length);
+    final moistureData = allMoisture.length > take
+        ? allMoisture.sublist(allMoisture.length - take)
+        : allMoisture;
+    final dateLabels   = allDates.length > take
+        ? allDates.sublist(allDates.length - take)
+        : allDates;
+    final rainfallData = allRainfall.length > take
+        ? allRainfall.sublist(allRainfall.length - take)
+        : allRainfall;
 
-    String statusLabel;
-    Color statusColor;
+    final n      = moistureData.length;
+    final avg    = n == 0 ? 0.0 : moistureData.reduce((a, b) => a + b) / n;
+    final latest = moistureData.isEmpty ? 0.0 : moistureData.last;
+    final anyLow = moistureData.any((v) => v < 40);
+    final hasRain = rainfallData.any((r) => r > 0);
+
+    String statusLabel; Color statusColor;
     if (avg < 40)      { statusLabel = 'LOW';  statusColor = const Color(0xFFD32F2F); }
     else if (avg < 80) { statusLabel = 'GOOD'; statusColor = const Color(0xFF2E7D32); }
     else               { statusLabel = 'HIGH'; statusColor = const Color(0xFF0288D1); }
 
-    final hasRain = rainfallData.any((r) => r > 0);
-
-    // ── Y-axis: snap to clean multiples of 5 so labels are always round ──────
-    // Example: data 79.6–80.7 → rawMin=69.6→snappedMin=65, rawMax=90.7→snappedMax=90
-    // Gives interval=5 → labels: 65, 70, 75, 80, 85, 90 — clean, no overlaps.
-    final dataMin = moistureData.reduce((a, b) => a < b ? a : b);
-    final dataMax = moistureData.reduce((a, b) => a > b ? a : b);
+    final dataMin  = moistureData.isEmpty ? 0.0 : moistureData.reduce((a, b) => a < b ? a : b);
+    final dataMax  = moistureData.isEmpty ? 100.0 : moistureData.reduce((a, b) => a > b ? a : b);
     final dataRange = (dataMax - dataMin).clamp(5.0, 100.0);
-    // Padding: 20% of range on each side, min 3, max 8
-    final pad = (dataRange * 0.20).clamp(3.0, 8.0);
-    // Snap down to nearest 5
-    final rawMin = dataMin - pad;
-    final rawMax = dataMax + pad;
-    final minY = ((rawMin / 5).floor() * 5.0).clamp(0.0, 90.0);
-    final maxY = ((rawMax / 5).ceil() * 5.0).clamp(10.0, 100.0);
-    // Interval: aim for 4-6 labels — pick 5 for tight ranges, 10 for wider
+    final pad  = (dataRange * 0.20).clamp(3.0, 8.0);
+    final minY = (((dataMin - pad) / 5).floor() * 5.0).clamp(0.0, 90.0);
+    final maxY = (((dataMax + pad) / 5).ceil()  * 5.0).clamp(10.0, 100.0);
     final yInterval = (maxY - minY) <= 20 ? 5.0 : 10.0;
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 0),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
 
-          // ── Header row ──────────────────────────────────────────────────
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 16, 16, 0),
-            child: Row(children: [
-              Container(
-                width: 36, height: 36,
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    colors: [Color(0xFF0288D1), Color(0xFF29B6F6)],
-                    begin: Alignment.topLeft, end: Alignment.bottomRight,
+        // ── Header ────────────────────────────────────────────────────────
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 16, 0),
+          child: Row(children: [
+            // Pulsing blue dot + icon
+            AnimatedBuilder(
+              animation: _pulseAnim,
+              builder: (_, __) => Transform.scale(
+                scale: 0.92 + _pulseAnim.value * 0.16,
+                child: Container(
+                  width: 36, height: 36,
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFF0288D1), Color(0xFF29B6F6)],
+                      begin: Alignment.topLeft, end: Alignment.bottomRight),
+                    borderRadius: BorderRadius.circular(10),
+                    boxShadow: [BoxShadow(
+                      color: const Color(0xFF0288D1).withOpacity(0.4),
+                      blurRadius: 10, offset: const Offset(0, 3))],
                   ),
-                  borderRadius: BorderRadius.circular(10),
-                  boxShadow: [BoxShadow(
-                      color: const Color(0xFF0288D1).withOpacity(0.35),
-                      blurRadius: 8, offset: const Offset(0, 3))],
+                  child: const Icon(Icons.water_drop_rounded, color: Colors.white, size: 16),
                 ),
-                child: const Icon(Icons.water_drop_rounded,
-                    color: Colors.white, size: 16),
               ),
-              const SizedBox(width: 12),
-              Expanded(child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start, children: [
-                const Text('Soil Moisture Levels',
-                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900,
-                        color: Color(0xFF1A237E))),
-                Row(children: [
-                  const Text('Optimal: 60–80%',
-                      style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600,
-                          color: Color(0xFF888888))),
-                  if (isLive) ...[
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 6, vertical: 2),
+            ),
+            const SizedBox(width: 12),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('Soil Moisture Levels',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: Color(0xFF1A237E))),
+              Row(children: [
+                const Text('Optimal: 60–80%',
+                    style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: Color(0xFF888888))),
+                if (isLive) ...[
+                  const SizedBox(width: 8),
+                  // Pulsing LIVE badge
+                  AnimatedBuilder(
+                    animation: _pulseAnim,
+                    builder: (_, __) => Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                       decoration: BoxDecoration(
                         color: const Color(0xFF2E7D32).withOpacity(0.10),
                         borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                            color: const Color(0xFF2E7D32).withOpacity(0.35)),
-                      ),
-                      child: const Text('LIVE',
-                          style: TextStyle(fontSize: 8,
-                              fontWeight: FontWeight.w900,
-                              color: Color(0xFF2E7D32), letterSpacing: 0.8)),
-                    ),
-                    const SizedBox(width: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: statusColor.withOpacity(0.10),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                            color: statusColor.withOpacity(0.30)),
-                      ),
-                      child: Text('Now ${latest.toStringAsFixed(2)}%',
-                          style: TextStyle(fontSize: 8,
-                              fontWeight: FontWeight.w900,
-                              color: statusColor, letterSpacing: 0.2)),
-                    ),
-                  ],
-                ]),
-              ])),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-                decoration: BoxDecoration(
-                  color: statusColor.withOpacity(0.10),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: statusColor.withOpacity(0.30)),
-                ),
-                child: Text(statusLabel,
-                    style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900,
-                        color: statusColor, letterSpacing: 0.5)),
-              ),
-            ]),
-          ),
-
-          // ── Legend (compact, one row) ────────────────────────────────────
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-            child: Wrap(spacing: 12, runSpacing: 4, children: [
-              _moistureLegend('Low <40%',  const Color(0xFFEF5350)),
-              _moistureLegend('Good 40–80%', const Color(0xFF1565C0)),
-              _moistureLegend('High >80%',  const Color(0xFF0288D1)),
-              if (hasRain) _moistureLegend('Rain',  const Color(0xFF7B1FA2)),
-            ]),
-          ),
-
-          const SizedBox(height: 12),
-
-          // ── Main chart + plants overlay ──────────────────────────────────
-          // The graph line is the "soil surface".
-          // Each plant is centred exactly on its data-point dot:
-          //   • stem + leaves sit ABOVE the line
-          //   • roots sit BELOW the line
-          // The plant image is ~55% stem/leaves (top) + ~45% roots (bottom).
-          // So plant.top = dotY - plantH * 0.55
-          LayoutBuilder(builder: (context, constraints) {
-            final chartW  = constraints.maxWidth;
-            const axisW   = 40.0;
-            final plotW   = chartW - axisW - 12;
-            final n       = moistureData.length;
-            List<double> dotX = List.generate(n, (i) =>
-                axisW + (n == 1 ? plotW / 2 : plotW * i / (n - 1)));
-
-            const chartH     = 160.0;  // fl_chart plot height
-            const topPad     = 8.0;    // fl_chart top padding
-            const plantH     = 90.0;   // plant image height
-            const stemFrac   = 0.55;   // fraction that is stem+leaves (above soil line)
-            const rootFrac   = 0.45;   // fraction that is roots (below soil line)
-            const colW_extra = 24.0;   // extra vertical space for arrows above plants
-
-            return SizedBox(
-              height: chartH + plantH * rootFrac + colW_extra + 26, // 26 for date labels
-              child: Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  // ── Line chart ────────────────────────────────────────────
-                  Positioned(
-                    top: 0, left: 0, right: 0,
-                    height: chartH + 26,
-                    child: Padding(
-                      padding: const EdgeInsets.only(top: topPad, right: 12),
-                      child: LineChart(
-                        LineChartData(
-                          minY: minY, maxY: maxY,
-                          clipData: const FlClipData.all(),
-                          lineTouchData: LineTouchData(
-                            enabled: true,
-                            handleBuiltInTouches: true,
-                            touchCallback: (evt, resp) {
-                              setState(() => _touchedIndex =
-                                  resp?.lineBarSpots?.firstOrNull?.spotIndex);
-                            },
-                            touchTooltipData: LineTouchTooltipData(
-                              getTooltipColor: (_) => const Color(0xFF1A237E),
-                              tooltipRoundedRadius: 10,
-                              tooltipPadding: const EdgeInsets.symmetric(
-                                  horizontal: 10, vertical: 6),
-                              getTooltipItems: (spots) => spots.map((s) =>
-                                LineTooltipItem('${s.y.toStringAsFixed(1)}%',
-                                  const TextStyle(color: Colors.white,
-                                      fontWeight: FontWeight.w900, fontSize: 12),
-                                )).toList(),
-                            ),
-                          ),
-                          gridData: FlGridData(
-                            show: true,
-                            drawVerticalLine: false,
-                            horizontalInterval: yInterval,
-                            getDrawingHorizontalLine: (_) =>
-                                FlLine(color: Colors.grey.withOpacity(0.10), strokeWidth: 1),
-                          ),
-                          titlesData: FlTitlesData(
-                            topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                            rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                            leftTitles: AxisTitles(
-                              sideTitles: SideTitles(
-                                showTitles: true,
-                                interval: yInterval,
-                                reservedSize: 40,
-                                getTitlesWidget: (v, _) {
-                                  if (v < minY || v > maxY) return const SizedBox.shrink();
-                                  return Padding(
-                                    padding: const EdgeInsets.only(right: 4),
-                                    child: Text('${v.toInt()}%',
-                                      style: const TextStyle(fontSize: 9,
-                                          fontWeight: FontWeight.w600,
-                                          color: Color(0xFF999999))),
-                                  );
-                                },
-                              ),
-                            ),
-                            bottomTitles: AxisTitles(
-                              sideTitles: SideTitles(
-                                showTitles: true,
-                                interval: 1,
-                                reservedSize: 26,
-                                getTitlesWidget: (v, _) {
-                                  final i = v.toInt();
-                                  if (i < 0 || i >= dateLabels.length) return const SizedBox.shrink();
-                                  return Padding(
-                                    padding: const EdgeInsets.only(top: 6),
-                                    child: Text(dateLabels[i],
-                                        style: const TextStyle(fontSize: 9,
-                                            fontWeight: FontWeight.w700,
-                                            color: Color(0xFF666666))),
-                                  );
-                                },
-                              ),
-                            ),
-                          ),
-                          borderData: FlBorderData(
-                            show: true,
-                            border: Border(
-                              bottom: BorderSide(color: Colors.grey.withOpacity(0.20), width: 1),
-                              left:   BorderSide(color: Colors.grey.withOpacity(0.20), width: 1),
-                            ),
-                          ),
-                          extraLinesData: ExtraLinesData(horizontalLines: [
-                            if (80 >= minY && 80 <= maxY)
-                              HorizontalLine(y: 80,
-                                color: const Color(0xFF0288D1).withOpacity(0.40),
-                                strokeWidth: 1.2, dashArray: [6, 4]),
-                            if (40 >= minY && 40 <= maxY)
-                              HorizontalLine(y: 40,
-                                color: const Color(0xFFEF5350).withOpacity(0.40),
-                                strokeWidth: 1.2, dashArray: [6, 4]),
-                          ]),
-                          lineBarsData: [
-                            LineChartBarData(
-                              spots: List.generate(moistureData.length,
-                                  (i) => FlSpot(i.toDouble(), moistureData[i])),
-                              isCurved: true,
-                              curveSmoothness: 0.35,
-                              color: const Color(0xFF1565C0),
-                              barWidth: 3,
-                              shadow: const Shadow(
-                                  color: Color(0x331565C0), blurRadius: 6,
-                                  offset: Offset(0, 3)),
-                              belowBarData: BarAreaData(
-                                show: true,
-                                gradient: LinearGradient(
-                                  begin: Alignment.topCenter,
-                                  end: Alignment.bottomCenter,
-                                  colors: [
-                                    const Color(0xFF42A5F5).withOpacity(0.28),
-                                    const Color(0xFF42A5F5).withOpacity(0.03),
-                                  ],
-                                ),
-                              ),
-                              dotData: FlDotData(
-                                show: true,
-                                getDotPainter: (spot, _, __, i) {
-                                  final touched = _touchedIndex == i;
-                                  return FlDotCirclePainter(
-                                    radius: touched ? 6.5 : 4.5,
-                                    color: touched ? const Color(0xFF1565C0) : Colors.white,
-                                    strokeWidth: 2.5,
-                                    strokeColor: const Color(0xFF1565C0),
-                                  );
-                                },
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
+                        border: Border.all(color: const Color(0xFF2E7D32).withOpacity(0.35))),
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        Container(width: 5, height: 5,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: const Color(0xFF2E7D32).withOpacity(0.4 + _pulseAnim.value * 0.5))),
+                        const SizedBox(width: 4),
+                        const Text('LIVE', style: TextStyle(fontSize: 8,
+                            fontWeight: FontWeight.w900, color: Color(0xFF2E7D32), letterSpacing: 0.8)),
+                      ]),
                     ),
                   ),
+                  const SizedBox(width: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: statusColor.withOpacity(0.10),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: statusColor.withOpacity(0.30))),
+                    child: Text('Now ${latest.toStringAsFixed(2)}%',
+                        style: TextStyle(fontSize: 8, fontWeight: FontWeight.w900,
+                            color: statusColor, letterSpacing: 0.2)),
+                  ),
+                ],
+              ]),
+            ])),
+            // GOOD/LOW/HIGH badge
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+              decoration: BoxDecoration(
+                color: statusColor.withOpacity(0.10),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: statusColor.withOpacity(0.30))),
+              child: Text(statusLabel, style: TextStyle(fontSize: 10,
+                  fontWeight: FontWeight.w900, color: statusColor, letterSpacing: 0.5)),
+            ),
+          ]),
+        ),
 
-                  // ── Plants — ALL at a fixed stable baseline ───────────────
-                  // Every plant is anchored at the same Y (60% down the chart)
-                  // so they never jump between data points. The line chart
-                  // still shows the moisture trend; the plants just indicate
-                  // "there's a plant here" at a consistent visual ground level.
-                  ...List.generate(n, (i) {
-                    final cx = dotX[i];
-                    final norm = ((moistureData[i] - minY) / (maxY - minY + 0.001)).clamp(0.0, 1.0);
+        // ── Range pills: 7D / 14D / 30D ──────────────────────────────────
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 10, 16, 0),
+          child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+            // Legend
+            Wrap(spacing: 12, children: [
+              _moistureLegend('Low <40%',    const Color(0xFFEF5350)),
+              _moistureLegend('Good 40–80%', const Color(0xFF1565C0)),
+              _moistureLegend('High >80%',   const Color(0xFF0288D1)),
+              if (hasRain) _moistureLegend('Rain', const Color(0xFF7B1FA2)),
+            ]),
+            const SizedBox.shrink(),
+          ]),
+        ),
 
-                    // Fixed soil-surface Y — all plants sit at the same level
-                    const fixedGroundFrac = 0.60; // 60% down the chart height
-                    const fixedDotY = topPad + (chartH - topPad) * fixedGroundFrac;
+        const SizedBox(height: 12),
 
-                    // Plant top: fixed ground line, stem fraction is above it
-                    final plantTop = fixedDotY - plantH * stemFrac;
+        // ── Animated chart + plants ───────────────────────────────────────
+        LayoutBuilder(builder: (context, constraints) {
+          final chartW = constraints.maxWidth;
+          const axisW  = 40.0;
+          final plotW  = chartW - axisW - 12;
+          final dotX   = List.generate(n, (i) =>
+              axisW + (n == 1 ? plotW / 2 : plotW * i / (n - 1)));
 
-                    // Column width for plant sizing
-                    final colW = n > 1 ? (plotW / (n - 1)) : plotW;
-                    final pW = (colW * 0.90).clamp(30.0, 66.0);
+          const chartH        = 160.0;
+          const topPad        = 8.0;
+          const plantH        = 88.0;
+          const stemFrac      = 0.55;
+          const rootFrac      = 0.45;
+          const groundFrac    = 0.62;
+          const fixedDotY     = topPad + (chartH - topPad) * groundFrac;
 
-                    // Moisture change arrow
-                    final delta = i > 0 ? moistureData[i] - moistureData[i - 1] : 0.0;
-                    final isUp   = delta >  0.5;
-                    final isDown = delta < -0.5;
-                    final arrowColor = isUp
-                        ? const Color(0xFF1565C0)
-                        : isDown
-                            ? const Color(0xFFEF5350)
-                            : Colors.transparent;
+          return SizedBox(
+            height: chartH + plantH * rootFrac + 40,
+            child: Stack(clipBehavior: Clip.none, children: [
 
-                    // Opacity: lower moisture = more transparent plant (stressed)
-                    final plantOpacity = (0.35 + norm * 0.30).clamp(0.0, 1.0);
+              // ── Animated water ripple fill — stays BELOW plant ground line ──
+              // Clipped to start from fixedDotY so it never covers plant stems/leaves
+              AnimatedBuilder(
+                animation: _rippleCtrl,
+                builder: (_, __) {
+                  // groundY = where plant stems meet soil (fixedDotY within chart coords)
+                  final groundY = fixedDotY - topPad; // relative to chart top
+                  return Positioned(
+                    top: fixedDotY,          // start AT the ground line
+                    left: axisW, right: 12,
+                    height: chartH - fixedDotY + topPad,  // only below ground
+                    child: ClipRect(
+                      child: CustomPaint(
+                        painter: _RipplePainter(
+                          progress:     _rippleCtrl.value,
+                          moistureData: moistureData,
+                          minY: minY, maxY: maxY,
+                          chartW: plotW,
+                          chartH: chartH - fixedDotY + topPad,
+                          statusColor: statusColor,
+                          fillFull: true,  // fill entire area (already clipped above)
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
 
-                    return Stack(
-                      clipBehavior: Clip.none,
-                      children: [
-                        // Plant image — centred on the graph line (soil surface)
-                        Positioned(
-                          left:   cx - pW * 0.5,
-                          top:    plantTop,
-                          width:  pW,
-                          height: plantH,
-                          child: Opacity(
-                            opacity: plantOpacity,
-                            child: Image.asset(
-                              'assets/images/plant_root_new.png',
-                              fit: BoxFit.fill,
-                            ),
+              // ── Line chart with draw-in animation ─────────────────────
+              Positioned(
+                top: 0, left: 0, right: 0,
+                height: chartH + 26,
+                child: AnimatedBuilder(
+                  animation: _chartDrawAnim,
+                  builder: (_, __) => Padding(
+                    padding: const EdgeInsets.only(top: topPad, right: 12),
+                    child: LineChart(
+                      LineChartData(
+                        minY: minY, maxY: maxY,
+                        clipData: const FlClipData.all(),
+                        lineTouchData: LineTouchData(
+                          enabled: true,
+                          handleBuiltInTouches: true,
+                          touchCallback: (evt, resp) => setState(
+                              () => _touchedIndex = resp?.lineBarSpots?.firstOrNull?.spotIndex),
+                          touchTooltipData: LineTouchTooltipData(
+                            getTooltipColor: (_) => const Color(0xFF1A237E),
+                            tooltipRoundedRadius: 10,
+                            tooltipPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                            getTooltipItems: (spots) => spots.map((s) =>
+                              LineTooltipItem('${s.y.toStringAsFixed(1)}%',
+                                const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 12),
+                              )).toList(),
                           ),
                         ),
-
-                        // Up/down arrow just above the stem tip
-                        if (isUp || isDown) ...[
-                          Positioned(
-                            left:  cx - 11,
-                            top:   plantTop - 18,
-                            child: Icon(
-                              isUp ? Icons.arrow_upward_rounded
-                                   : Icons.arrow_downward_rounded,
-                              color: arrowColor,
-                              size: 14,
-                            ),
-                          ),
-                          Positioned(
-                            left:  cx - 14,
-                            top:   plantTop - 30,
-                            width: 28,
-                            child: Text(
-                              '${delta > 0 ? '+' : ''}${delta.toStringAsFixed(1)}',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                fontSize: 7,
-                                fontWeight: FontWeight.w900,
-                                color: arrowColor,
-                              ),
+                        gridData: FlGridData(
+                          show: true, drawVerticalLine: false,
+                          horizontalInterval: yInterval,
+                          getDrawingHorizontalLine: (_) =>
+                              FlLine(color: Colors.grey.withOpacity(0.10), strokeWidth: 1),
+                        ),
+                        titlesData: FlTitlesData(
+                          topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                          rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                          leftTitles: AxisTitles(sideTitles: SideTitles(
+                            showTitles: true, interval: yInterval, reservedSize: 40,
+                            getTitlesWidget: (v, _) {
+                              if (v < minY || v > maxY) return const SizedBox.shrink();
+                              return Padding(padding: const EdgeInsets.only(right: 4),
+                                child: Text('${v.toInt()}%', style: const TextStyle(
+                                    fontSize: 9, fontWeight: FontWeight.w600, color: Color(0xFF999999))));
+                            },
+                          )),
+                          bottomTitles: AxisTitles(sideTitles: SideTitles(
+                            showTitles: true, interval: 1, reservedSize: 26,
+                            getTitlesWidget: (v, _) {
+                              final i = v.toInt();
+                              if (i < 0 || i >= dateLabels.length) return const SizedBox.shrink();
+                              // Show every label for 7D, every 2nd for 14D, every 5th for 30D
+                              final skip = _rangeDays <= 7 ? 1 : _rangeDays <= 14 ? 2 : 5;
+                              if (i % skip != 0 && i != n - 1) return const SizedBox.shrink();
+                              return Padding(padding: const EdgeInsets.only(top: 6),
+                                child: Text(dateLabels[i], style: const TextStyle(
+                                    fontSize: 9, fontWeight: FontWeight.w700, color: Color(0xFF666666))));
+                            },
+                          )),
+                        ),
+                        borderData: FlBorderData(show: true,
+                          border: Border(
+                            bottom: BorderSide(color: Colors.grey.withOpacity(0.20), width: 1),
+                            left:   BorderSide(color: Colors.grey.withOpacity(0.20), width: 1))),
+                        extraLinesData: ExtraLinesData(horizontalLines: [
+                          // Low threshold band label
+                          if (40 >= minY && 40 <= maxY)
+                            HorizontalLine(y: 40,
+                              color: const Color(0xFFEF5350).withOpacity(0.50),
+                              strokeWidth: 1.5, dashArray: [6, 4],
+                              label: HorizontalLineLabel(
+                                show: true,
+                                alignment: Alignment.topRight,
+                                style: const TextStyle(fontSize: 7.5, fontWeight: FontWeight.w700,
+                                    color: Color(0xFFEF5350)),
+                                labelResolver: (_) => 'Low threshold',
+                              )),
+                          if (80 >= minY && 80 <= maxY)
+                            HorizontalLine(y: 80,
+                              color: const Color(0xFF0288D1).withOpacity(0.35),
+                              strokeWidth: 1.2, dashArray: [6, 4]),
+                        ]),
+                        lineBarsData: [
+                          LineChartBarData(
+                            spots: List.generate(n, (i) {
+                              // Draw-in: only show spots up to progress point
+                              final progress = _chartDrawAnim.value;
+                              final visible  = (progress * n).floor();
+                              if (i > visible) return FlSpot(i.toDouble(), moistureData[visible.clamp(0, n-1)]);
+                              return FlSpot(i.toDouble(), moistureData[i]);
+                            }),
+                            isCurved: true,
+                            curveSmoothness: 0.35,
+                            color: const Color(0xFF1565C0),
+                            barWidth: 2.5,
+                            shadow: const Shadow(color: Color(0x331565C0), blurRadius: 6, offset: Offset(0, 3)),
+                            belowBarData: BarAreaData(show: false), // handled by ripple
+                            dotData: FlDotData(
+                              show: true,
+                              getDotPainter: (spot, _, __, i) {
+                                final touched = _touchedIndex == i;
+                                final v = spot.y;
+                                final dotColor = v < 40
+                                    ? const Color(0xFFEF5350)
+                                    : v > 80
+                                        ? const Color(0xFF0288D1)
+                                        : const Color(0xFF1565C0);
+                                return FlDotCirclePainter(
+                                  radius: touched ? 7.0 : 4.0,
+                                  color: touched ? dotColor : Colors.white,
+                                  strokeWidth: 2.5,
+                                  strokeColor: dotColor,
+                                );
+                              },
                             ),
                           ),
                         ],
-                      ],
-                    );
-                  }),
-                ],
-              ),
-            );
-          }),
-
-          // ── Rain indicator row (clean pill chips, not text dump) ─────────
-          if (isLive && hasRain)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-              child: Row(children: [
-                const Icon(Icons.water, size: 12, color: Color(0xFF7B1FA2)),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Wrap(spacing: 6, children: [
-                    for (int i = 0; i < rainfallData.length; i++)
-                      if (rainfallData[i] > 0)
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 7, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF7B1FA2).withOpacity(0.08),
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(
-                                color: const Color(0xFF7B1FA2).withOpacity(0.25)),
-                          ),
-                          child: Text(
-                            '${dateLabels[i]}  ${rainfallData[i].toStringAsFixed(1)}mm',
-                            style: const TextStyle(fontSize: 8.5,
-                                fontWeight: FontWeight.w700,
-                                color: Color(0xFF7B1FA2)),
-                          ),
-                        ),
-                  ]),
+                      ),
+                    ),
+                  ),
                 ),
-              ]),
-            ),
+              ),
 
-          // ── Footer ──────────────────────────────────────────────────────
+              // ── Danger zone red tint columns ──────────────────────────
+              if (anyLow)
+                ...List.generate(n, (i) {
+                  if (moistureData[i] >= 40) return const SizedBox.shrink();
+                  final cx   = dotX[i];
+                  final colW = n > 1 ? plotW / (n - 1) : plotW;
+                  return Positioned(
+                    left:   (cx - colW * 0.5).clamp(axisW, chartW - 12),
+                    top:    topPad,
+                    width:  colW,
+                    height: chartH - topPad,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFEF5350).withOpacity(0.07),
+                        border: Border(
+                          left:  BorderSide(color: const Color(0xFFEF5350).withOpacity(0.15), width: 1),
+                          right: BorderSide(color: const Color(0xFFEF5350).withOpacity(0.15), width: 1),
+                        ),
+                      ),
+                    ),
+                  );
+                }),
+
+              // ── Plants — 7 plants, size + tint by moisture ───────────
+              ...List.generate(n, (i) {
+                final cx   = dotX[i];
+                final val  = moistureData[i];
+                final norm = ((val - minY) / (maxY - minY + 0.001)).clamp(0.0, 1.0);
+                final pH   = (52.0 + norm * 36.0).clamp(52.0, 88.0);
+                final plantTop = fixedDotY - pH * stemFrac;
+                final colW = n > 1 ? plotW / (n - 1) : plotW;
+                final pW   = (colW * 0.82).clamp(24.0, 58.0);
+
+                final Color tint;
+                final double opacity;
+                if (val < 40) {
+                  tint = const Color(0xFFFF8F00); opacity = 0.60;
+                } else if (val > 80) {
+                  tint = const Color(0xFF29B6F6); opacity = 0.88;
+                } else {
+                  tint = Colors.white; opacity = (0.55 + norm.clamp(0.0, 1.0) * 0.35).clamp(0.0, 1.0);
+                }
+
+                final delta  = i > 0 ? val - moistureData[i - 1] : 0.0;
+                final isUp   = delta >  0.3;
+                final isDown = delta < -0.3;
+                final arrowColor = isUp ? const Color(0xFF1565C0) : const Color(0xFFEF5350);
+
+                return Stack(clipBehavior: Clip.none, children: [
+                  // Plant
+                  Positioned(
+                    left: cx - pW * 0.5, top: plantTop, width: pW, height: pH,
+                    child: Opacity(
+                      opacity: opacity.clamp(0.0, 1.0),
+                      child: Image.asset('assets/images/plant_root_new.png', fit: BoxFit.fill)),
+                  ),
+                  // Moisture % below roots
+                  Positioned(
+                    left: cx - 16, top: fixedDotY + pH * rootFrac + 1, width: 32,
+                    child: Text('${val.toStringAsFixed(0)}%',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 7, fontWeight: FontWeight.w900,
+                          color: val < 40
+                              ? const Color(0xFFEF5350)
+                              : val > 80 ? const Color(0xFF0288D1) : const Color(0xFF1565C0)))),
+                  // Delta arrow
+                  if ((isUp || isDown) && i > 0) ...[
+                    Positioned(left: cx - 9, top: plantTop - 18,
+                      child: Icon(isUp ? Icons.arrow_upward_rounded : Icons.arrow_downward_rounded,
+                          color: arrowColor, size: 12)),
+                    Positioned(left: cx - 14, top: plantTop - 28, width: 28,
+                      child: Text('${delta > 0 ? '+' : ''}${delta.toStringAsFixed(1)}',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: 7, fontWeight: FontWeight.w900, color: arrowColor))),
+                  ],
+                ]);
+              }),
+
+            ]),
+          );
+        }),
+
+        // ── Footer ────────────────────────────────────────────────────────
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 6, 16, 0),
+          child: Row(children: [
+            Text(footerSource, style: TextStyle(fontSize: 9, color: Colors.grey.shade500)),
+            const Spacer(),
+            Text('Avg: ${avg.toStringAsFixed(1)}%',
+                style: const TextStyle(fontSize: 9, fontWeight: FontWeight.w800, color: Color(0xFF2E7D32))),
+          ]),
+        ),
+
+        if (isLive && hasRain)
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
-            child: Row(children: [
-              Text(footerSource,
-                  style: const TextStyle(fontSize: 8.5,
-                      fontWeight: FontWeight.w600, color: Color(0xFFAAAAAA))),
-              const Spacer(),
-              Text('Avg: ${avg.toStringAsFixed(1)}%',
-                  style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900,
-                      color: statusColor)),
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: Wrap(spacing: 6, children: [
+              for (int i = 0; i < rainfallData.length; i++)
+                if (rainfallData[i] > 0)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF7B1FA2).withOpacity(0.08),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: const Color(0xFF7B1FA2).withOpacity(0.25))),
+                    child: Text('${dateLabels[i]}  ${rainfallData[i].toStringAsFixed(1)}mm',
+                        style: const TextStyle(fontSize: 8.5, fontWeight: FontWeight.w700,
+                            color: Color(0xFF7B1FA2)))),
             ]),
           ),
-        ]),
+
+      ]),
     );
   }
+
 
   Widget _moistureLegend(String label, Color color) => Row(
     mainAxisSize: MainAxisSize.min,
@@ -1707,6 +1722,7 @@ class _FieldDetailScreen extends StatefulWidget {
   final SoilNpkResult?       npkData;
   final SoilAnalysisResult?  analysisData;
   final String               plotName;
+  final List<ActionableAlert>  actionableAlerts;
 
   const _FieldDetailScreen({
     required this.insight,
@@ -1717,6 +1733,7 @@ class _FieldDetailScreen extends StatefulWidget {
     this.npkData,
     this.analysisData,
     this.plotName = '',
+    this.actionableAlerts = const [],
   });
 
   @override
@@ -2107,7 +2124,131 @@ class _FieldDetailScreenState extends State<_FieldDetailScreen>
               ),
               const SizedBox(height: 14),
 
-              // 7-Day Trend chart
+              // ── For pest: show alerts instead of chart ──────────────
+              if (apiType == 'pest') ...[
+                _sectionCard(
+                  header: _cardHeader(Icons.warning_amber_rounded, 'PEST ALERTS', gradColors),
+                  child: Builder(builder: (ctx) {
+                    final pestAlerts = widget.actionableAlerts
+                        .where((a) => a.type == 'pest')
+                        .toList();
+                    if (pestAlerts.isEmpty) {
+                      return Container(
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        child: Column(mainAxisSize: MainAxisSize.min, children: [
+                          Icon(Icons.check_circle_outline,
+                              color: const Color(0xFF2E7D32), size: 28),
+                          const SizedBox(height: 8),
+                          const Text('No pest alerts for this field',
+                              style: TextStyle(fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xFF2E7D32))),
+                          const SizedBox(height: 4),
+                          Text('Field is currently within safe pest thresholds',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(fontSize: 11,
+                                  color: Colors.grey.shade500)),
+                        ]),
+                      );
+                    }
+                    return Column(
+                      children: pestAlerts.map((alert) => Container(
+                        margin: const EdgeInsets.only(bottom: 10),
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: alert.severity == 'high'
+                              ? const Color(0xFFFFEBEE)
+                              : alert.severity == 'medium'
+                                  ? const Color(0xFFFFF8E1)
+                                  : const Color(0xFFF1F8E9),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: alert.severity == 'high'
+                                ? const Color(0xFFEF9A9A)
+                                : alert.severity == 'medium'
+                                    ? const Color(0xFFFFCC02)
+                                    : const Color(0xFFA5D6A7),
+                            width: 1,
+                          ),
+                        ),
+                        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Container(
+                            width: 32, height: 32,
+                            decoration: BoxDecoration(
+                              color: alert.severity == 'high'
+                                  ? const Color(0xFFD32F2F).withOpacity(0.12)
+                                  : alert.severity == 'medium'
+                                      ? const Color(0xFFF57F17).withOpacity(0.12)
+                                      : const Color(0xFF2E7D32).withOpacity(0.12),
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Center(child: Text('🐛',
+                                style: const TextStyle(fontSize: 16))),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(children: [
+                                Expanded(child: Text(alert.title,
+                                    style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w900,
+                                        color: alert.severity == 'high'
+                                            ? const Color(0xFFD32F2F)
+                                            : alert.severity == 'medium'
+                                                ? const Color(0xFFF57F17)
+                                                : const Color(0xFF2E7D32)))),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 7, vertical: 2),
+                                  decoration: BoxDecoration(
+                                    color: alert.severity == 'high'
+                                        ? const Color(0xFFD32F2F)
+                                        : alert.severity == 'medium'
+                                            ? const Color(0xFFF57F17)
+                                            : const Color(0xFF2E7D32),
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: Text(
+                                    alert.severity.toUpperCase(),
+                                    style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 9,
+                                        fontWeight: FontWeight.w900,
+                                        letterSpacing: 0.5),
+                                  ),
+                                ),
+                              ]),
+                              const SizedBox(height: 5),
+                              Text(alert.message,
+                                  style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w500,
+                                      color: Colors.grey.shade700,
+                                      height: 1.45)),
+                              const SizedBox(height: 5),
+                              Row(children: [
+                                Icon(Icons.access_time_rounded,
+                                    size: 11, color: Colors.grey.shade400),
+                                const SizedBox(width: 3),
+                                Text(alert.timeAgo,
+                                    style: TextStyle(
+                                        fontSize: 10,
+                                        color: Colors.grey.shade400,
+                                        fontWeight: FontWeight.w600)),
+                              ]),
+                            ],
+                          )),
+                        ]),
+                      )).toList(),
+                    );
+                  }),
+                ),
+              ],
+
+              // 7-Day Trend chart (not shown for pest)
+              if (apiType != 'pest') ...[
               _sectionCard(
                 header: Text(
                   apiType == 'nutrient'
@@ -2264,6 +2405,7 @@ class _FieldDetailScreenState extends State<_FieldDetailScreen>
                   )),
                 ),
               ),
+              ], // end if apiType != 'pest'
               const SizedBox(height: 14),
 
               // AI Action Plan
@@ -2401,4 +2543,68 @@ class _WeatherDetailCard extends StatelessWidget {
 // Extension helper
 extension _AlsoExt<T> on T {
   T also(void Function() fn) { fn(); return this; }
+}
+
+// ── Ripple painter — animated water-flow gradient below the soil moisture line ──
+class _RipplePainter extends CustomPainter {
+  final double progress;
+  final List<double> moistureData;
+  final double minY, maxY, chartW, chartH;
+  final Color statusColor;
+  final bool fillFull;   // when true: fill entire canvas (already clipped by parent)
+
+  const _RipplePainter({
+    required this.progress,
+    required this.moistureData,
+    required this.minY, required this.maxY,
+    required this.chartW, required this.chartH,
+    required this.statusColor,
+    this.fillFull = false,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (moistureData.isEmpty) return;
+    final n = moistureData.length;
+
+    // Ground level = 62% down the chart. Water fill NEVER rises above this.
+    // This prevents the ripple from going above the plant stems.
+    const groundFrac = 0.62;
+    final groundY = size.height * groundFrac;
+
+    final path = Path();
+    path.moveTo(0, groundY);
+
+    for (int i = 0; i < n; i++) {
+      final x    = n == 1 ? size.width / 2 : size.width * i / (n - 1);
+      final norm = ((moistureData[i] - minY) / (maxY - minY + 0.001)).clamp(0.0, 1.0);
+      // Cap so water line never goes above ground level
+      final y    = (size.height * (1.0 - norm)).clamp(groundY, size.height);
+      path.lineTo(x, y);
+    }
+    path.lineTo(size.width, groundY);
+    path.lineTo(size.width, size.height);
+    path.lineTo(0, size.height);
+    path.close();
+
+    final shift = progress * size.width * 0.5;
+    final paint = Paint()
+      ..shader = LinearGradient(
+        colors: [
+          statusColor.withOpacity(0.04),
+          statusColor.withOpacity(0.16),
+          statusColor.withOpacity(0.06),
+          statusColor.withOpacity(0.20),
+          statusColor.withOpacity(0.04),
+        ],
+        stops: const [0.0, 0.25, 0.5, 0.75, 1.0],
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        tileMode: TileMode.mirror,
+      ).createShader(Rect.fromLTWH(-shift, 0, size.width * 1.6, size.height));
+    canvas.drawPath(path, paint);
+  }
+  @override
+  bool shouldRepaint(_RipplePainter old) =>
+      old.progress != progress || old.moistureData != moistureData;
 }

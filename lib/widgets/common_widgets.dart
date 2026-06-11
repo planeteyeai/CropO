@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import '../constants/app_constants.dart';
 
 // ── Labeled text field ──────────────────────────────────────────────────────
-class LabeledField extends StatelessWidget {
+class LabeledField extends StatefulWidget {
   final String label;
   final TextEditingController controller;
   final String? hint;
@@ -23,20 +23,43 @@ class LabeledField extends StatelessWidget {
   });
 
   @override
+  State<LabeledField> createState() => _LabeledFieldState();
+}
+
+class _LabeledFieldState extends State<LabeledField> {
+  late bool _hide;
+
+  @override
+  void initState() {
+    super.initState();
+    _hide = widget.obscure;
+  }
+
+  @override
   Widget build(BuildContext context) {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Padding(
         padding: const EdgeInsets.only(left: 8, bottom: 8),
-        child: Text(label.toUpperCase(),
-            style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: AppColors.textLight, letterSpacing: 1.5)),
+        child: Text(widget.label.toUpperCase(),
+            style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w900,
+                color: AppColors.textLight, letterSpacing: 1.5)),
       ),
       TextFormField(
-        controller: controller,
-        keyboardType: keyboardType,
-        obscureText: obscure,
-        validator: validator,
-        decoration: InputDecoration(hintText: hint, suffixIcon: suffix,
-          hintStyle: const TextStyle(color: AppColors.textLight, fontWeight: FontWeight.w600)),
+        controller: widget.controller,
+        keyboardType: widget.keyboardType,
+        obscureText: _hide,
+        validator: widget.validator,
+        decoration: InputDecoration(
+          hintText: widget.hint,
+          hintStyle: const TextStyle(color: AppColors.textLight, fontWeight: FontWeight.w600),
+          suffixIcon: widget.obscure
+              ? IconButton(
+                  icon: Icon(_hide ? Icons.visibility_off : Icons.visibility,
+                      size: 20, color: AppColors.textLight),
+                  onPressed: () => setState(() => _hide = !_hide),
+                )
+              : widget.suffix,
+        ),
         style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.textDark),
       ),
     ]);

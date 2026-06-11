@@ -30,6 +30,8 @@ dependencies:
   flutter_local_notifications: ^17.2.4
   url_launcher: ^6.3.0
   flutter_map_cancellable_tile_provider: ^2.0.0
+  connectivity_plus: ^6.0.3
+  path_provider: ^2.1.4
 
 dev_dependencies:
   flutter_test:
@@ -61,11 +63,28 @@ flutter:
     - assets/images/aihelp.png
     - assets/images/farmboard.png
     - assets/images/gearwheel.png
+    - assets/images/cropo_logo.png
+    - assets/images/ai_scan.png
+    - assets/images/ai_cam.png
     - assets/images/farmer_walk.gif
     - assets/images/farmer_hi.gif
     - assets/crops/wheat.png
     - assets/crops/corn.png
     - assets/crops/mango_tree.png
+    - assets/crops/kiwi_tree.png
+    - assets/crops/okra_plant.png
+    - assets/crops/sweetlime_tree.png
+    - assets/crops/cotton_plant.png
+    - assets/crops/bamboo_grove.png
+    - assets/crops/tea_plant.png
+    - assets/crops/cabbage_plant.png
+    - assets/crops/cauliflower_plant.png
+    - assets/crops/wheat_stalk.png
+    - assets/crops/sugarcane_plant.png
+    - assets/crops/lychee_tree.png
+    - assets/crops/watermelon_vine.png
+    - assets/crops/strawberry_tree.png
+    - assets/crops/pomegranate_tree.png
     - assets/crops/seedling.png
     - assets/crops/apple_tree.png
     - assets/crops/banana_tree.png
