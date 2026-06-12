@@ -30,6 +30,7 @@ import '../utils/map_tile_provider.dart';
 import 'side_panels.dart';
 import 'face_auth_screen.dart';
 import 'chatbot_screen.dart';
+import 'measure_screen.dart';
 import '../widgets/api_debug_panel.dart';
 import '../main.dart' show appLocale;
 import 'ai_recommendation_centre.dart';
@@ -128,7 +129,7 @@ class _DashboardScreenState extends State<DashboardScreen>
   // ── Footprint trail ──────────────────────────────────────────────
   final List<LatLng> _footprintTrail = [];
   final List<double> _footprintOpacity = [];
-  static const int _maxFootprints = 40;  // max trail length
+  static const int _maxFootprints = 200; // max trail length (longer history)
 
   // ── Weather ──────────────────────────────────────────────────────
   WeatherData? _weather;
@@ -1502,7 +1503,7 @@ class _DashboardScreenState extends State<DashboardScreen>
           // Add footprint dot if moved > 3m (avoids GPS jitter noise)
           if (_userPos != null && _calcDistanceM(
               _userPos!.latitude, _userPos!.longitude,
-              newPos.latitude, newPos.longitude) > 3.0) {
+              newPos.latitude, newPos.longitude) > 1.5) {
             _footprintTrail.add(newPos);
             _footprintOpacity.add(1.0);
             if (_footprintTrail.length > _maxFootprints) {
@@ -1827,36 +1828,47 @@ class _DashboardScreenState extends State<DashboardScreen>
               // ── Farm-status heatmap clipped to polygon ─────────────────
               // Layer applied via PolygonLayer above
 
-              // ── Dotted path trail (Google Maps style) ────────────
-              if (_footprintTrail.isNotEmpty)
+              // ── Google Maps style path trail ──────────────────────
+              // Layer 1: Solid blue polyline (the path itself)
+              if (_footprintTrail.length >= 2)
+                PolylineLayer(polylines: [
+                  // White border stroke (slightly wider, behind)
+                  Polyline(
+                    points: _footprintTrail,
+                    color: Colors.white.withOpacity(0.90),
+                    strokeWidth: 6.0,
+                  ),
+                  // Blue fill stroke (on top)
+                  Polyline(
+                    points: _footprintTrail,
+                    color: const Color(0xFF1E88E5),
+                    strokeWidth: 4.0,
+                  ),
+                ]),
+              // Layer 2: Small glowing waypoint dots every 5 points
+              if (_footprintTrail.length >= 2)
                 MarkerLayer(
                   markers: List.generate(_footprintTrail.length, (i) {
-                    final opacity = _footprintOpacity[i];
-                    // Alternating dot sizes for a natural dotted-path look
-                    final isMajor = i % 3 == 0;
-                    final dotSize = isMajor ? 10.0 : 7.0;
+                    // Only show a dot every 5th point — avoids clutter
+                    if (i % 5 != 0 || i == _footprintTrail.length - 1) {
+                      return Marker(
+                          point: _footprintTrail[i],
+                          width: 0, height: 0,
+                          child: const SizedBox.shrink());
+                    }
+                    final opacity = _footprintOpacity[i].clamp(0.25, 0.85);
                     return Marker(
                       point: _footprintTrail[i],
-                      width: dotSize,
-                      height: dotSize,
+                      width: 8, height: 8,
                       child: Opacity(
-                        opacity: opacity.clamp(0.20, 0.95),
+                        opacity: opacity,
                         child: Container(
-                          width: dotSize,
-                          height: dotSize,
+                          width: 8, height: 8,
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
-                            color: const Color(0xFF4FC3F7),
+                            color: Colors.white,
                             border: Border.all(
-                              color: Colors.white.withOpacity(0.85),
-                              width: isMajor ? 2.0 : 1.5,
-                            ),
-                            boxShadow: [
-                              BoxShadow(
-                                color: const Color(0xFF29B6F6).withOpacity(0.5),
-                                blurRadius: isMajor ? 6 : 3,
-                              ),
-                            ],
+                                color: const Color(0xFF1E88E5), width: 2),
                           ),
                         ),
                       ),
@@ -1865,10 +1877,31 @@ class _DashboardScreenState extends State<DashboardScreen>
                 ),
               if (_userPos != null)
                 MarkerLayer(markers: [
+                  // Pulsing accuracy ring (Google Maps style blue halo)
                   Marker(
                     point: _userPos!,
-                    width: 56,
-                    height: 56,
+                    width: 72, height: 72,
+                    child: AnimatedBuilder(
+                      animation: _pulseCtrl,
+                      builder: (_, __) => Container(
+                        width: 72, height: 72,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: const Color(0xFF1E88E5)
+                              .withOpacity(0.08 + _pulseCtrl.value * 0.10),
+                          border: Border.all(
+                            color: const Color(0xFF1E88E5)
+                                .withOpacity(0.25 + _pulseCtrl.value * 0.20),
+                            width: 1.5,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  // Walking figure (smaller — 40x40 instead of 56x56)
+                  Marker(
+                    point: _userPos!,
+                    width: 40, height: 40,
                     child: WalkingManMarker(
                       heading: _deviceHeading,
                       isMoving: _isMoving,
@@ -2538,9 +2571,9 @@ class _DashboardScreenState extends State<DashboardScreen>
                                     _openCluster =
                                         _openCluster == 'farm_board' ? null : 'farm_board'),
                                 onClose: () => setState(() => _openCluster = null),
-                                arcStartDeg: 180.0,  // 3 items: INSIGHTS, SOIL, MARKET
-                                arcEndDeg:   260.0,
-                                arcRadius:   fabFarmBoard * 0.54,
+                                arcStartDeg: 180.0,  // 4 items: INSIGHTS, SOIL, MARKET, MEASURE
+                                arcEndDeg:   270.0,
+                                arcRadius:   fabFarmBoard * 0.58,
                                 sizeBox:     fabFarmBoard,
                                 items: [
                                   ClusterFabItem(
@@ -2580,6 +2613,25 @@ class _DashboardScreenState extends State<DashboardScreen>
                                           fieldLat:  widget.field.center[0],
                                           fieldLon:  widget.field.center[1],
                                           fieldName: widget.field.name,
+                                        )),
+                                  ),
+                                  ClusterFabItem(
+                                    icon: Icons.straighten_rounded,
+                                    label: 'MEASURE',
+                                    color: const Color(0xFF0288D1),
+                                    onTap: () => _pushFullScreen(context,
+                                        MeasureScreen(
+                                          fieldCenter: LatLng(
+                                              widget.field.center[0],
+                                              widget.field.center[1]),
+                                          initialZoom:    _mapCtrl.camera.zoom,
+                                          tileUrl:        _tileUrl,
+                                          fieldName:      widget.field.name,
+                                          polygon:        widget.field.polygon,
+                                          crop:           widget.field.crop,
+                                          rowSpacingM:    widget.field.rowSpacingM,
+                                          plantSpacingM:  widget.field.plantSpacingM,
+                                          plantationDate: widget.field.plantationDate,
                                         )),
                                   ),
                                 ],

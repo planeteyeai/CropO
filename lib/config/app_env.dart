@@ -36,7 +36,7 @@ class AppEnv {
       'https://cropeye-mobilebackend.onrender.com';
   static const _defaultPlotLayer ='https://cropoappapis.up.railway.app';
   static const _defaultScanner =
-      'https://planeteyefarm12-fruit-grape-counter.hf.space';
+      'https://sarveshaiml-fruit-grape-counter.hf.space';
 
   static String get apiBaseUrl => _trimmed('API_BASE_URL') ?? _defaultApi;
 

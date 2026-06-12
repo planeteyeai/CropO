@@ -454,6 +454,20 @@ class _CropFieldLayerState extends State<CropFieldLayer>
 
   CropFamily _family = CropFamily.grass;
   List<_Plant> _plants = [];
+
+  /// How many plants to skip when drawing.
+  /// Keeps frame rate smooth for large fields by drawing every Nth plant.
+  ///  1  → draw all plants       (< 100 plants — small field)
+  ///  2  → draw every 2nd plant  (100–400 — medium field)
+  ///  4  → draw every 4th plant  (400–2000 — large field)
+  /// -1  → texture fill mode     (> 2000 — massive field, e.g. wheat/sugarcane)
+  int get _densitySkip {
+    final n = _plants.length;
+    if (n <= 100)  return 1;
+    if (n <= 400)  return 2;
+    if (n <= 2000) return 4;
+    return -1;
+  }
   ui.Image? _bitmapImg;
   ui.Image? _seedlingImg;
   ui.Image? _grapeRowImg;
@@ -547,7 +561,7 @@ class _CropFieldLayerState extends State<CropFieldLayer>
 
     // Grape vineyard — bitmap image tiled in straight rows across field.
     if (_family == CropFamily.grape) {
-      _plants = _buildGrid(widget.polygon, 2.5, 2.0);
+      _plants = _buildGrid(widget.polygon, widget.rowSpacingM > 0 ? widget.rowSpacingM : 2.5, widget.plantSpacingM > 0 ? widget.plantSpacingM : 2.0);
       _ImgCache.get('assets/crops/grape_tree.png')
           .then((img) { if (mounted) setState(() => _bitmapImg = img); });
       if (mounted) setState(() {});
@@ -556,7 +570,7 @@ class _CropFieldLayerState extends State<CropFieldLayer>
 
     // Brinjal — bitmap image tiled in rows like coconut/grape.
     if (_family == CropFamily.brinjal) {
-      _plants = _buildGrid(widget.polygon, 1.2, 1.0);
+      _plants = _buildGrid(widget.polygon, widget.rowSpacingM > 0 ? widget.rowSpacingM : 1.2, widget.plantSpacingM > 0 ? widget.plantSpacingM : 1.0);
       _usesBitmap = true;
       _ImgCache.get('assets/crops/brinjal_plant.png')
           .then((img) { if (mounted) setState(() => _bitmapImg = img); });
@@ -566,7 +580,7 @@ class _CropFieldLayerState extends State<CropFieldLayer>
 
     // Pepper — bitmap image tiled in rows like coconut/brinjal.
     if (_family == CropFamily.pepper) {
-      _plants = _buildGrid(widget.polygon, 0.90, 0.75);
+      _plants = _buildGrid(widget.polygon, widget.rowSpacingM > 0 ? widget.rowSpacingM : 0.9, widget.plantSpacingM > 0 ? widget.plantSpacingM : 0.75);
       _usesBitmap = true;
       _ImgCache.get('assets/crops/pepper_plant.png')
           .then((img) { if (mounted) setState(() => _bitmapImg = img); });
@@ -576,28 +590,28 @@ class _CropFieldLayerState extends State<CropFieldLayer>
 
     // Cabbage uses a pure screen-space grid renderer — same pattern as grape.
     if (_family == CropFamily.cabbage) {
-      _plants = _buildGrid(widget.polygon, 0.6, 0.6);
+      _plants = _buildGrid(widget.polygon, widget.rowSpacingM > 0 ? widget.rowSpacingM : 0.6, widget.plantSpacingM > 0 ? widget.plantSpacingM : 0.6);
       if (mounted) setState(() {});
       return;
     }
 
     // Marigold uses a pure screen-space row renderer.
     if (_family == CropFamily.marigold) {
-      _plants = _buildGrid(widget.polygon, 0.35, 0.30);
+      _plants = _buildGrid(widget.polygon, widget.rowSpacingM > 0 ? widget.rowSpacingM : 0.35, widget.plantSpacingM > 0 ? widget.plantSpacingM : 0.3);
       if (mounted) setState(() {});
       return;
     }
 
     // Sesame uses a pure screen-space dense-grass renderer.
     if (_family == CropFamily.sesame) {
-      _plants = _buildGrid(widget.polygon, 0.30, 0.10);
+      _plants = _buildGrid(widget.polygon, widget.rowSpacingM > 0 ? widget.rowSpacingM : 0.3, widget.plantSpacingM > 0 ? widget.plantSpacingM : 0.1);
       if (mounted) setState(() {});
       return;
     }
 
     // Mango uses its own screen-space orchard renderer with bitmap trees.
     if (_family == CropFamily.mango) {
-      _plants = _buildGrid(widget.polygon, 6.0, 6.0);
+      _plants = _buildGrid(widget.polygon, widget.rowSpacingM > 0 ? widget.rowSpacingM : 6.0, widget.plantSpacingM > 0 ? widget.plantSpacingM : 6.0);
       _ImgCache.get('assets/crops/mango_tree.png')
           .then((img) { if (mounted) setState(() => _bitmapImg = img); });
       if (mounted) setState(() {});
@@ -606,7 +620,7 @@ class _CropFieldLayerState extends State<CropFieldLayer>
 
     // Sugarcane — tall dense stalks
     if (_family == CropFamily.sugarcaneBitmap) {
-      _plants = _buildGrid(widget.polygon, 0.50, 0.40);
+      _plants = _buildGrid(widget.polygon, widget.rowSpacingM > 0 ? widget.rowSpacingM : 0.5, widget.plantSpacingM > 0 ? widget.plantSpacingM : 0.4);
       _ImgCache.get('assets/crops/sugarcane_plant.png')
           .then((img) { if (mounted) setState(() => _bitmapImg = img); });
       if (mounted) setState(() {});
@@ -615,7 +629,7 @@ class _CropFieldLayerState extends State<CropFieldLayer>
 
     // Wheat / cereals — tall stalk, dense row spacing
     if (_family == CropFamily.wheatBitmap) {
-      _plants = _buildGrid(widget.polygon, 0.20, 0.15);
+      _plants = _buildGrid(widget.polygon, widget.rowSpacingM > 0 ? widget.rowSpacingM : 0.2, widget.plantSpacingM > 0 ? widget.plantSpacingM : 0.15);
       _ImgCache.get('assets/crops/wheat_stalk.png')
           .then((img) { if (mounted) setState(() => _bitmapImg = img); });
       if (mounted) setState(() {});
@@ -624,7 +638,7 @@ class _CropFieldLayerState extends State<CropFieldLayer>
 
     // Cauliflower — white head, dense rows
     if (_family == CropFamily.cauliflowerBitmap) {
-      _plants = _buildGrid(widget.polygon, 0.60, 0.50);
+      _plants = _buildGrid(widget.polygon, widget.rowSpacingM > 0 ? widget.rowSpacingM : 0.6, widget.plantSpacingM > 0 ? widget.plantSpacingM : 0.5);
       _ImgCache.get('assets/crops/cauliflower_plant.png')
           .then((img) { if (mounted) setState(() => _bitmapImg = img); });
       if (mounted) setState(() {});
@@ -633,7 +647,7 @@ class _CropFieldLayerState extends State<CropFieldLayer>
 
     // Cabbage — ground-level head, dense rows
     if (_family == CropFamily.cabbageBitmap) {
-      _plants = _buildGrid(widget.polygon, 0.60, 0.45);
+      _plants = _buildGrid(widget.polygon, widget.rowSpacingM > 0 ? widget.rowSpacingM : 0.6, widget.plantSpacingM > 0 ? widget.plantSpacingM : 0.45);
       _ImgCache.get('assets/crops/cabbage_plant.png')
           .then((img) { if (mounted) setState(() => _bitmapImg = img); });
       if (mounted) setState(() {});
@@ -642,7 +656,7 @@ class _CropFieldLayerState extends State<CropFieldLayer>
 
     // Tea plantation — very dense row spacing
     if (_family == CropFamily.teaBitmap) {
-      _plants = _buildGrid(widget.polygon, 1.2, 1.0);
+      _plants = _buildGrid(widget.polygon, widget.rowSpacingM > 0 ? widget.rowSpacingM : 1.2, widget.plantSpacingM > 0 ? widget.plantSpacingM : 1.0);
       _ImgCache.get('assets/crops/tea_plant.png')
           .then((img) { if (mounted) setState(() => _bitmapImg = img); });
       if (mounted) setState(() {});
@@ -651,7 +665,7 @@ class _CropFieldLayerState extends State<CropFieldLayer>
 
     // Bamboo grove — dense tall cluster spacing
     if (_family == CropFamily.bambooBitmap) {
-      _plants = _buildGrid(widget.polygon, 1.5, 1.5);
+      _plants = _buildGrid(widget.polygon, widget.rowSpacingM > 0 ? widget.rowSpacingM : 1.5, widget.plantSpacingM > 0 ? widget.plantSpacingM : 1.5);
       _ImgCache.get('assets/crops/bamboo_grove.png')
           .then((img) { if (mounted) setState(() => _bitmapImg = img); });
       if (mounted) setState(() {});
@@ -660,7 +674,7 @@ class _CropFieldLayerState extends State<CropFieldLayer>
 
     // Cotton plant — medium row spacing
     if (_family == CropFamily.cottonBitmap) {
-      _plants = _buildGrid(widget.polygon, 0.90, 0.60);
+      _plants = _buildGrid(widget.polygon, widget.rowSpacingM > 0 ? widget.rowSpacingM : 0.9, widget.plantSpacingM > 0 ? widget.plantSpacingM : 0.6);
       _ImgCache.get('assets/crops/cotton_plant.png')
           .then((img) { if (mounted) setState(() => _bitmapImg = img); });
       if (mounted) setState(() {});
@@ -669,7 +683,7 @@ class _CropFieldLayerState extends State<CropFieldLayer>
 
     // Sweet Lime orchard — medium citrus tree spacing
     if (_family == CropFamily.sweetlime) {
-      _plants = _buildGrid(widget.polygon, 5.5, 5.0);
+      _plants = _buildGrid(widget.polygon, widget.rowSpacingM > 0 ? widget.rowSpacingM : 5.5, widget.plantSpacingM > 0 ? widget.plantSpacingM : 5.0);
       _ImgCache.get('assets/crops/sweetlime_tree.png')
           .then((img) { if (mounted) setState(() => _bitmapImg = img); });
       if (mounted) setState(() {});
@@ -678,7 +692,7 @@ class _CropFieldLayerState extends State<CropFieldLayer>
 
     // Okra — upright plant, dense row spacing
     if (_family == CropFamily.okra) {
-      _plants = _buildGrid(widget.polygon, 0.45, 0.30);
+      _plants = _buildGrid(widget.polygon, widget.rowSpacingM > 0 ? widget.rowSpacingM : 0.45, widget.plantSpacingM > 0 ? widget.plantSpacingM : 0.3);
       _ImgCache.get('assets/crops/okra_plant.png')
           .then((img) { if (mounted) setState(() => _bitmapImg = img); });
       if (mounted) setState(() {});
@@ -759,7 +773,7 @@ class _CropFieldLayerState extends State<CropFieldLayer>
 
     // Tomato — bitmap image tiled in rows like coconut/brinjal.
     if (_family == CropFamily.tomato) {
-      _plants = _buildGrid(widget.polygon, 0.90, 0.75);
+      _plants = _buildGrid(widget.polygon, widget.rowSpacingM > 0 ? widget.rowSpacingM : 0.9, widget.plantSpacingM > 0 ? widget.plantSpacingM : 0.75);
       _usesBitmap = true;
       _ImgCache.get('assets/crops/tomato_plant.png')
           .then((img) { if (mounted) setState(() => _bitmapImg = img); });
@@ -902,10 +916,30 @@ class _CropFieldLayerState extends State<CropFieldLayer>
           widget.polygon.length,
       cam.zoom,
     );
-    final px = _plants.map((p) {
-      final sp = cam.latLngToScreenPoint(p.ll);
-      return _PxPlant(Offset(sp.x.toDouble(), sp.y.toDouble()), p);
-    }).toList(growable: false);
+    // ── Density skip: draw every Nth plant for performance ─────────────────
+    final skip = _densitySkip;
+
+    // Texture mode (> 2000 plants): skip individual plant rendering entirely.
+    // The texture painter below fills the polygon with a crop-row pattern.
+    if (skip == -1) {
+      return IgnorePointer(
+        child: ClipPath(
+          clipper: _PolygonClipper(polyPx),
+          child: CustomPaint(
+            painter: _TextureFieldPainter(polyPx, _family),
+            size: Size.infinite,
+          ),
+        ),
+      );
+    }
+
+    // Apply density skip — only project every Nth plant
+    final px = <_PxPlant>[];
+    for (int i = 0; i < _plants.length; i++) {
+      if (i % skip != 0) continue;
+      final sp = cam.latLngToScreenPoint(_plants[i].ll);
+      px.add(_PxPlant(Offset(sp.x.toDouble(), sp.y.toDouble()), _plants[i]));
+    }
 
     // ── NO MobileLayerTransformer ────────────────────────────────────────
     // MobileLayerTransformer applies an additional Transform (translation +
@@ -4535,4 +4569,81 @@ bool _inPoly(LatLng p, List<LatLng> poly, {double eps = 5e-6}) {
     }
   }
   return inside;
+}
+
+// ── Texture field painter ─────────────────────────────────────────────────
+// Used for massive fields (> 2000 plants, e.g. wheat, sugarcane, rice).
+// Instead of drawing thousands of individual plants, fills the polygon with
+// a fast diagonal-stripe pattern that suggests crop rows. One paint call.
+class _TextureFieldPainter extends CustomPainter {
+  final List<Offset> polyPx;
+  final CropFamily   family;
+  const _TextureFieldPainter(this.polyPx, this.family);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (polyPx.isEmpty) return;
+
+    // Choose colors by crop family
+    final Color base, stripe;
+    switch (family) {
+      case CropFamily.wheat:
+        base   = const Color(0xFFD4A017).withOpacity(0.35);
+        stripe = const Color(0xFFC8960A).withOpacity(0.50);
+        break;
+      case CropFamily.grass: // sugarcane, bamboo
+        base   = const Color(0xFF2E7D32).withOpacity(0.35);
+        stripe = const Color(0xFF1B5E20).withOpacity(0.55);
+        break;
+      case CropFamily.herb:
+        base   = const Color(0xFF388E3C).withOpacity(0.30);
+        stripe = const Color(0xFF2E7D32).withOpacity(0.50);
+        break;
+      default:
+        base   = const Color(0xFF388E3C).withOpacity(0.30);
+        stripe = const Color(0xFF1B5E20).withOpacity(0.45);
+    }
+
+    // Build polygon path — use ui.Path explicitly (latlong2 also exports Path)
+    final path = ui.Path()..moveTo(polyPx.first.dx, polyPx.first.dy);
+    for (final p in polyPx.skip(1)) path.lineTo(p.dx, p.dy);
+    path.close();
+
+    // Base fill
+    canvas.drawPath(path, Paint()..color = base..style = PaintingStyle.fill);
+
+    // Clip to polygon before drawing stripes
+    canvas.save();
+    canvas.clipPath(path);
+
+    // Diagonal row stripes — spaced 14px apart at 45°
+    final Paint stripePaint = Paint()
+      ..color  = stripe
+      ..style  = PaintingStyle.stroke
+      ..strokeWidth = 6.0;
+
+    final bounds = path.getBounds();
+    final double spacing = 18.0;
+    double x = bounds.left - bounds.height;
+    while (x < bounds.right + bounds.height) {
+      canvas.drawLine(
+        Offset(x, bounds.top),
+        Offset(x + bounds.height, bounds.bottom),
+        stripePaint,
+      );
+      x += spacing;
+    }
+
+    canvas.restore();
+
+    // Polygon border
+    canvas.drawPath(path, Paint()
+      ..color       = stripe.withOpacity(0.80)
+      ..style       = PaintingStyle.stroke
+      ..strokeWidth = 1.5);
+  }
+
+  @override
+  bool shouldRepaint(_TextureFieldPainter old) =>
+      old.family != family || old.polyPx != polyPx;
 }

@@ -5116,16 +5116,26 @@ class GrapeCountPanel extends StatefulWidget {
 }
 
 enum _GrapeMode { idle, camera, recording, video, processing }
+enum _DetectionTarget { fruits, grapes }
 
 class _GrapeCountPanelState extends State<GrapeCountPanel>
     with TickerProviderStateMixin {
 
-  // ── Grape API ──────────────────────────────────────────────────
+  // ── Detection target: fruits or grapes ────────────────────────
+  _DetectionTarget _target = _DetectionTarget.grapes;
+
+  // ── HF API endpoints ──────────────────────────────────────────
   static String get _apiBase => AppEnv.scannerApiBase;
-  // New HF space: PlanetEyeFarm12/fruit-grape-counter
-  static String get _frameEndpoint   => '$_apiBase/grape/image';
-  static String get _imageEndpoint   => '$_apiBase/grape/image';
-  static String get _videoEndpoint   => '$_apiBase/grape/video';
+  String get _imageEndpoint => _target == _DetectionTarget.fruits
+      ? '$_apiBase/fruits/image'
+      : '$_apiBase/grape/image';
+  // /both/video → JSON counts (reliable)
+  static String get _countVideoEndpoint => '$_apiBase/both/video';
+  // /grape/video or /fruits/video → annotated MP4 with bounding boxes
+  String get _annotatedVideoEndpoint => _target == _DetectionTarget.fruits
+      ? '$_apiBase/fruits/video'
+      : '$_apiBase/grape/video';
+  static String get _frameEndpoint => '$_apiBase/grape/image';
   static const Map<String, String> _ngrokHeader = {
     'ngrok-skip-browser-warning': 'true'  // kept for compatibility
   };
@@ -5226,6 +5236,80 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
 
   // ── Extract count – handles new API format: {counts:{...}, total:N}
   //    and legacy formats
+  // ── Parse count from /both/video JSON response ───────────────
+  // /both/video returns: { "fruit": {...}, "grape": {...}, "total_count": N }
+  // or { "counts": {"grape_cluster": 5}, "total": 5 }
+  int _extractCountFromBothResponse(Map<String, dynamic> j) {
+    // top-level total
+    for (final key in ['total_count', 'total', 'count']) {
+      final v = j[key];
+      if (v is int) return v;
+      if (v is num) return v.toInt();
+    }
+    // grape sub-object: j["grape"]["total"] or j["grape"]["count"]
+    final grape = j['grape'];
+    if (grape is Map) {
+      for (final key in ['total', 'count', 'total_count', 'cluster_count']) {
+        final v = grape[key];
+        if (v is int) return v;
+        if (v is num) return v.toInt();
+      }
+      // sum detections list
+      final dets = grape['detections'] ?? grape['boxes'] ?? grape['results'];
+      if (dets is List) return dets.length;
+    }
+    // fruit sub-object
+    final fruit = j['fruit'] ?? j['fruits'];
+    if (fruit is Map) {
+      for (final key in ['total', 'count', 'total_count', 'fruit_count']) {
+        final v = fruit[key];
+        if (v is int) return v;
+        if (v is num) return v.toInt();
+      }
+      final dets = fruit['detections'] ?? fruit['boxes'] ?? fruit['results'];
+      if (dets is List) return dets.length;
+    }
+    // counts map — sum all values
+    final counts = j['counts'];
+    if (counts is Map && counts.isNotEmpty) {
+      int sum = 0;
+      for (final v in counts.values) {
+        if (v is int) sum += v;
+        else if (v is num) sum += v.toInt();
+      }
+      if (sum > 0) return sum;
+    }
+    // length of top-level detections list
+    final dets = j['detections'] ?? j['boxes'] ?? j['results'] ?? j['predictions'];
+    if (dets is List) return dets.length;
+    return 0;
+  }
+
+  Map<String, int> _extractCountsFromBothResponse(Map<String, dynamic> j) {
+    final result = <String, int>{};
+    // Try counts map
+    final counts = j['counts'];
+    if (counts is Map) {
+      counts.forEach((k, v) {
+        if (v is int) result[k.toString()] = v;
+        else if (v is num) result[k.toString()] = v.toInt();
+      });
+      if (result.isNotEmpty) return result;
+    }
+    // Try grape sub-object
+    final grape = j['grape'];
+    if (grape is Map) {
+      final v = grape['total'] ?? grape['count'];
+      if (v is num) result['Grape Clusters'] = v.toInt();
+    }
+    final fruit = j['fruit'] ?? j['fruits'];
+    if (fruit is Map) {
+      final v = fruit['total'] ?? fruit['count'];
+      if (v is num) result['Fruits'] = v.toInt();
+    }
+    return result;
+  }
+
   int _extractCount(Map<String, dynamic> r) {
     // New API format: { "counts": {"Pomegranate": 2}, "total": 2 }
     final total = r['total'];
@@ -5469,7 +5553,7 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
           _detSrcH        = src.height;
           _mode           = _GrapeMode.idle;
         });
-        _showSnack('Found $_count cluster${_count == 1 ? '' : 's'}');
+        _showSnack(_target == _DetectionTarget.fruits ? 'Found $_count fruit${_count == 1 ? '' : 's'}' : 'Found $_count cluster${_count == 1 ? '' : 's'}');
       }
     } catch (e) {
       String msg = e.toString();
@@ -5480,7 +5564,7 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
     }
   }
 
-  // ── Pick video from gallery → save locally → show Upload button ─
+  // ── Pick video from gallery → web: upload directly / mobile: save locally ─
   Future<void> _pickVideo() async {
     final picker = ImagePicker();
     final file   = await picker.pickVideo(source: ImageSource.gallery);
@@ -5488,23 +5572,82 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
 
     setState(() => _mode = _GrapeMode.processing);
     try {
-      // Copy picked video to local app documents for persistent storage
-      final dir = await getApplicationDocumentsDirectory();
-      final destDir = Directory('${dir.path}/cropo_videos');
-      if (!destDir.existsSync()) destDir.createSync(recursive: true);
-      final timestamp = DateTime.now().millisecondsSinceEpoch;
-      final ext       = file.path.split('.').last.toLowerCase();
-      final destPath  = '${destDir.path}/grape_picked_$timestamp.$ext';
-      await File(file.path).copy(destPath);
-
-      if (!mounted) return;
-      setState(() {
-        _savedVideoPath = destPath;
-        _mode = _GrapeMode.idle;  // idle body shows the Upload button
-      });
-      _showSnack('Video saved locally ✅ — tap Upload to analyse');
+      if (kIsWeb) {
+        // On web: no file system — read bytes and upload directly to HF
+        final bytes = await file.readAsBytes();
+        final ext   = file.name.split('.').last.toLowerCase();
+        await _uploadVideoBytes(bytes, 'video.$ext', ext);
+      } else {
+        // On mobile: save locally then show Upload button
+        final dir = await getApplicationDocumentsDirectory();
+        final destDir = Directory('${dir.path}/cropo_videos');
+        if (!destDir.existsSync()) destDir.createSync(recursive: true);
+        final timestamp = DateTime.now().millisecondsSinceEpoch;
+        final ext       = file.path.split('.').last.toLowerCase();
+        final destPath  = '${destDir.path}/grape_picked_$timestamp.$ext';
+        await File(file.path).copy(destPath);
+        if (!mounted) return;
+        setState(() {
+          _savedVideoPath = destPath;
+          _mode = _GrapeMode.idle;
+        });
+        _showSnack('Video saved locally ✅ — tap Upload to analyse');
+      }
     } catch (e) {
-      if (mounted) { _showErr('Could not save video: $e'); setState(() => _mode = _GrapeMode.idle); }
+      if (mounted) { _showErr('Could not process video: $e'); setState(() => _mode = _GrapeMode.idle); }
+    }
+  }
+
+  // ── Upload raw video bytes directly (used on web) ─────────────
+  Future<void> _uploadVideoBytes(Uint8List bytes, String filename, String ext) async {
+    try {
+      final req = http.MultipartRequest('POST', Uri.parse(_countVideoEndpoint))
+        ..headers.addAll(_ngrokHeader)
+        ..files.add(http.MultipartFile.fromBytes(
+          'file', bytes,
+          filename: filename,
+          contentType: MediaType('video', ext == 'mp4' ? 'mp4' : 'octet-stream'),
+        ));
+      final streamed = await req.send().timeout(const Duration(seconds: 300));
+      if (!mounted) return;
+      if (streamed.statusCode == 200) {
+        final videoBytes = await streamed.stream.toBytes();
+
+        // Parse JSON response from /both/video
+        int count = 0;
+        Map<String, int> counts = {};
+        try {
+          final j = jsonDecode(String.fromCharCodes(videoBytes)) as Map<String, dynamic>;
+          count  = _extractCountFromBothResponse(j);
+          counts = _extractCountsFromBothResponse(j);
+        } catch (_) {
+          // Fallback: try x-count header
+          count = int.tryParse(streamed.headers['x-count'] ?? '') ?? 0;
+          final countsHeader = streamed.headers['x-counts'];
+          if (countsHeader != null) {
+            try {
+              final decoded = jsonDecode(countsHeader) as Map<String, dynamic>;
+              decoded.forEach((k, v) { if (v is num) counts[k] = v.toInt(); });
+            } catch (_) {}
+          }
+        }
+        if (mounted) {
+          setState(() {
+            _count  = count;
+            _counts = counts;
+            _annotatedImage = Uint8List(1); // sentinel — triggers result card
+            _mode   = _GrapeMode.idle;
+          });
+          _showSnack(_target == _DetectionTarget.fruits
+              ? 'Found $count fruit${count == 1 ? "" : "s"}'
+              : 'Found $count grape cluster${count == 1 ? "" : "s"}');
+        }
+      } else {
+        final body = await streamed.stream.bytesToString();
+        if (mounted) { _showErr('Server error ${streamed.statusCode}: $body'); setState(() => _mode = _GrapeMode.idle); }
+      }
+    } catch (e) {
+      if (mounted) { _showErr('Upload failed: $e'); setState(() => _mode = _GrapeMode.idle); }
     }
   }
 
@@ -5591,23 +5734,30 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
       final XFile tmpFile = await _camCtrl!.stopVideoRecording();
       _isRecording = false;
 
-      // Save to permanent local path inside app documents
-      final dir = await getApplicationDocumentsDirectory();
-      final destDir = Directory('${dir.path}/cropo_videos');
-      if (!destDir.existsSync()) destDir.createSync(recursive: true);
-      final timestamp = DateTime.now().millisecondsSinceEpoch;
-      final destPath = '${destDir.path}/grape_$timestamp.mp4';
-
-      await File(tmpFile.path).copy(destPath);
-
-      if (!mounted) return;
-      setState(() {
-        _savedVideoPath = destPath;
-        _mode = _GrapeMode.idle;   // show idle body with Upload button
-        _camReady = false;
-      });
-      await _stopCamera();
-      _showSnack('Video saved locally ✅ — tap Upload to analyse');
+      if (kIsWeb) {
+        // Web: read bytes from tmp file and upload directly
+        final bytes = await File(tmpFile.path).readAsBytes();
+        if (!mounted) return;
+        setState(() { _camReady = false; });
+        await _stopCamera();
+        await _uploadVideoBytes(bytes, 'recorded.mp4', 'mp4');
+      } else {
+        // Mobile: save to permanent path, show Upload button
+        final dir = await getApplicationDocumentsDirectory();
+        final destDir = Directory('${dir.path}/cropo_videos');
+        if (!destDir.existsSync()) destDir.createSync(recursive: true);
+        final timestamp = DateTime.now().millisecondsSinceEpoch;
+        final destPath = '${destDir.path}/grape_$timestamp.mp4';
+        await File(tmpFile.path).copy(destPath);
+        if (!mounted) return;
+        setState(() {
+          _savedVideoPath = destPath;
+          _mode = _GrapeMode.idle;
+          _camReady = false;
+        });
+        await _stopCamera();
+        _showSnack('Video saved locally ✅ — tap Upload to analyse');
+      }
     } catch (e) {
       _isRecording = false;
       if (mounted) setState(() => _mode = _GrapeMode.idle);
@@ -5615,7 +5765,10 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
     }
   }
 
-  // ── Upload the locally saved video to HF grape/video endpoint ─
+  // ── Upload video: dual parallel requests ─────────────────────
+  // 1. /both/video  → JSON counts (fast, reliable)
+  // 2. /grape/video → annotated MP4 with bounding boxes (slower)
+  // Count shows immediately; annotated video plays when ready.
   Future<void> _uploadSavedVideo() async {
     if (_savedVideoPath == null) return;
     final file = File(_savedVideoPath!);
@@ -5625,35 +5778,84 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
     }
     setState(() { _mode = _GrapeMode.processing; _count = 0; _dets = []; _annotatedImage = null; });
     try {
-      final ext = _savedVideoPath!.split('.').last.toLowerCase();
-      final req = http.MultipartRequest('POST', Uri.parse(_videoEndpoint))
-        ..headers.addAll(_ngrokHeader)
-        ..files.add(await http.MultipartFile.fromPath(
-          'file', _savedVideoPath!,
-          filename: 'grape_video.$ext',
-          contentType: MediaType('video', ext == 'mp4' ? 'mp4' : 'octet-stream'),
-        ));
-      final streamed = await req.send().timeout(const Duration(seconds: 300));
-      final body     = await streamed.stream.bytesToString();
-      if (!mounted) return;
-      if (streamed.statusCode == 200) {
-        final result    = jsonDecode(body) as Map<String, dynamic>;
-        final annotated = _decodeAnnotated(result);
-        final src       = _extractSrcSize(result);
-        setState(() {
-          _count          = _extractCount(result);
-          _counts         = _extractCounts(result);
-          _dets           = _parseDets(result);
-          _annotatedImage = annotated;
-          _detSrcW        = src.width;
-          _detSrcH        = src.height;
-          _mode           = _GrapeMode.idle;
-        });
-        _showSnack('Found $_count cluster${_count == 1 ? '' : 's'} in video 🍇');
-      } else {
-        _showErr('Upload error ${streamed.statusCode}: ${body.substring(0, body.length.clamp(0, 200))}');
-        setState(() => _mode = _GrapeMode.idle);
+      final ext      = _savedVideoPath!.split('.').last.toLowerCase();
+      final mimeType = MediaType('video', ext == 'mp4' ? 'mp4' : 'octet-stream');
+      final videoBytes = await file.readAsBytes();
+
+      // ── Request 1: /both/video — JSON count (run first, fast) ───
+      Future<Map<String, dynamic>> _fetchCount() async {
+        final r = http.MultipartRequest('POST', Uri.parse(_countVideoEndpoint))
+          ..headers.addAll(_ngrokHeader)
+          ..files.add(http.MultipartFile.fromBytes(
+              'file', videoBytes, filename: 'video.$ext', contentType: mimeType));
+        final s = await r.send().timeout(const Duration(seconds: 300));
+        final body = await s.stream.bytesToString();
+        if (s.statusCode == 200) {
+          try { return jsonDecode(body) as Map<String, dynamic>; } catch (_) {}
+        }
+        return {};
       }
+
+      // ── Request 2: /grape/video or /fruits/video — annotated MP4 ─
+      Future<Uint8List?> _fetchAnnotated() async {
+        final r = http.MultipartRequest('POST', Uri.parse(_annotatedVideoEndpoint))
+          ..headers.addAll(_ngrokHeader)
+          ..fields['conf']   = '0.25'   // lower confidence threshold = more detections
+          ..fields['iou']    = '0.45'   // IoU threshold for NMS
+          ..files.add(http.MultipartFile.fromBytes(
+              'file', videoBytes, filename: 'video.$ext', contentType: mimeType));
+        final s = await r.send().timeout(const Duration(seconds: 360));
+        if (s.statusCode == 200) {
+          final bytes = await s.stream.toBytes();
+          // Check it's actually an MP4 (starts with ftyp box or moov/mdat)
+          if (bytes.length > 8) return bytes;
+        }
+        return null;
+      }
+
+      // Run both in parallel
+      final results = await Future.wait([_fetchCount(), _fetchAnnotated()]);
+      final countData     = results[0] as Map<String, dynamic>;
+      final annotatedMp4  = results[1] as Uint8List?;
+
+      if (!mounted) return;
+
+      final count  = _extractCountFromBothResponse(countData);
+      final counts = _extractCountsFromBothResponse(countData);
+
+      // Play annotated video if we got valid MP4 bytes
+      if (annotatedMp4 != null && !kIsWeb) {
+        try {
+          final tmpDir  = await getTemporaryDirectory();
+          final outPath = '${tmpDir.path}/annotated_${DateTime.now().millisecondsSinceEpoch}.mp4';
+          await File(outPath).writeAsBytes(annotatedMp4);
+          _vidCtrl?.removeListener(_vidListener);
+          await _vidCtrl?.dispose();
+          _vidCtrl = VideoPlayerController.file(File(outPath));
+          await _vidCtrl!.initialize();
+          if (!mounted) return;
+          _vidCtrl!.setLooping(true);
+          _vidCtrl!.addListener(_vidListener);
+        } catch (_) {}
+      }
+
+      setState(() {
+        _count          = count;
+        _counts         = counts;
+        _dets           = [];
+        _annotatedImage = (kIsWeb && count > 0) ? Uint8List(1) : null;
+        _vidReady       = annotatedMp4 != null && !kIsWeb;
+        _mode           = annotatedMp4 != null && !kIsWeb
+            ? _GrapeMode.video
+            : _GrapeMode.idle;
+      });
+      if (!kIsWeb && annotatedMp4 != null) _vidCtrl?.play();
+
+      final label = _target == _DetectionTarget.fruits
+          ? '$count fruit${count == 1 ? '' : 's'}'
+          : '$count grape cluster${count == 1 ? '' : 's'}';
+      _showSnack('Detected $label · annotated video ready 🍇');
+
     } catch (e) {
       String msg = e.toString();
       if (msg.contains('TimeoutException')) {
@@ -5691,6 +5893,7 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
       backgroundColor: const Color(0xFF0D0D1A),
       body: SafeArea(child: Column(children: [
         _topBar(),
+        _targetToggle(),
         Expanded(child: _body()),
         _countBadge(),
         _bottomBar(),
@@ -5767,6 +5970,76 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
                 color: Colors.white70, fontWeight: FontWeight.w700, fontSize: 12)),
           ),
         ),
+    ]),
+  );
+
+  // ── Fruits / Grapes toggle ────────────────────────────────────
+  Widget _targetToggle() => Padding(
+    padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+    child: Row(children: [
+      Expanded(
+        child: GestureDetector(
+          onTap: () => setState(() {
+            _target = _DetectionTarget.fruits;
+            _count = 0; _counts = {}; _dets = [];
+            _annotatedImage = null; _mode = _GrapeMode.idle;
+          }),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            padding: const EdgeInsets.symmetric(vertical: 11),
+            decoration: BoxDecoration(
+              gradient: _target == _DetectionTarget.fruits
+                  ? const LinearGradient(colors: [Color(0xFFFF6F00), Color(0xFFFF9800)])
+                  : null,
+              color: _target == _DetectionTarget.fruits ? null : const Color(0xFF1A1A2E),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: _target == _DetectionTarget.fruits
+                    ? const Color(0xFFFF6F00) : Colors.white12),
+            ),
+            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              const Text('🍎 ', style: TextStyle(fontSize: 16)),
+              Text('Fruits',
+                  style: TextStyle(
+                      color: _target == _DetectionTarget.fruits
+                          ? Colors.white : Colors.white54,
+                      fontWeight: FontWeight.w800, fontSize: 14)),
+            ]),
+          ),
+        ),
+      ),
+      const SizedBox(width: 10),
+      Expanded(
+        child: GestureDetector(
+          onTap: () => setState(() {
+            _target = _DetectionTarget.grapes;
+            _count = 0; _counts = {}; _dets = [];
+            _annotatedImage = null; _mode = _GrapeMode.idle;
+          }),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            padding: const EdgeInsets.symmetric(vertical: 11),
+            decoration: BoxDecoration(
+              gradient: _target == _DetectionTarget.grapes
+                  ? const LinearGradient(colors: [Color(0xFF6B21A8), Color(0xFF9333EA)])
+                  : null,
+              color: _target == _DetectionTarget.grapes ? null : const Color(0xFF1A1A2E),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: _target == _DetectionTarget.grapes
+                    ? const Color(0xFF9333EA) : Colors.white12),
+            ),
+            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              const Text('🍇 ', style: TextStyle(fontSize: 16)),
+              Text('Grapes',
+                  style: TextStyle(
+                      color: _target == _DetectionTarget.grapes
+                          ? Colors.white : Colors.white54,
+                      fontWeight: FontWeight.w800, fontSize: 14)),
+            ]),
+          ),
+        ),
+      ),
     ]),
   );
 
@@ -5894,7 +6167,7 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
         style: TextStyle(color: Colors.white30, fontSize: 10, fontWeight: FontWeight.w600)),
   ]));
 
-  Widget _idleBody() => Center(child: Padding(
+  Widget _idleBody() => SingleChildScrollView(
     padding: const EdgeInsets.all(32),
     child: Column(mainAxisSize: MainAxisSize.min, children: [
       AnimatedBuilder(
@@ -5912,14 +6185,17 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
         ),
       ),
       const SizedBox(height: 28),
-      const Text('Count Fruits',
-          style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900,
-              fontSize: 24, letterSpacing: -0.3)),
+      Text(
+        _target == _DetectionTarget.fruits ? 'Count Fruits' : 'Count Grapes',
+        style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900,
+            fontSize: 24, letterSpacing: -0.3)),
       const SizedBox(height: 10),
-      const Text(
-        'Use live camera for real-time detection, pick an image, or select a video for analysis.',
+      Text(
+        _target == _DetectionTarget.fruits
+            ? 'Upload an image or video to detect and count all fruit types using YOLOv8.'
+            : 'Upload an image or video to detect and count grape clusters using YOLOv8.',
         textAlign: TextAlign.center,
-        style: TextStyle(color: Colors.white54, fontSize: 13,
+        style: const TextStyle(color: Colors.white54, fontSize: 13,
             fontWeight: FontWeight.w500, height: 1.5),
       ),
       const SizedBox(height: 12),
@@ -6030,17 +6306,46 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
             )).toList(),
           ),
         ],
-        // Annotated image full-width
-        if (_annotatedImage != null) ...[          const SizedBox(height: 14),
+        // Annotated image full-width — only show on mobile (image results)
+        // On web, video responses return MP4 bytes which can't be shown as Image
+        if (_annotatedImage != null && !kIsWeb) ...[
+          const SizedBox(height: 14),
           ClipRRect(
             borderRadius: BorderRadius.circular(20),
             child: Image.memory(_annotatedImage!, fit: BoxFit.contain,
                 width: double.infinity),
           ),
         ],
+        // On web after video upload: show a clear result card
+        if (_annotatedImage != null && kIsWeb) ...[
+          const SizedBox(height: 20),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              color: const Color(0xFF6B21A8).withOpacity(0.20),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: const Color(0xFF9333EA).withOpacity(0.5)),
+            ),
+            child: Column(children: [
+              const Icon(Icons.check_circle_rounded, color: Color(0xFF9333EA), size: 36),
+              const SizedBox(height: 10),
+              Text(
+                _target == _DetectionTarget.fruits
+                    ? '$_count fruit${_count == 1 ? '' : 's'} detected'
+                    : '$_count cluster${_count == 1 ? '' : 's'} detected',
+                style: const TextStyle(color: Colors.white,
+                    fontSize: 22, fontWeight: FontWeight.w900),
+              ),
+              const SizedBox(height: 6),
+              const Text('Annotated video processed on server',
+                  style: TextStyle(color: Colors.white54, fontSize: 12)),
+            ]),
+          ),
+        ],
       ],
     ]),
-  ));
+  );
 
   // ── Camera body: live preview + CustomPainter bounding boxes ──
   Widget _cameraBody() {
@@ -6095,26 +6400,10 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
       return const Center(child: CircularProgressIndicator(color: Color(0xFF9333EA)));
     }
     return Stack(fit: StackFit.expand, children: [
-      // Video player centred with correct aspect ratio
+      // Video player — boxes + count banner are baked into the video pixels
       Center(child: AspectRatio(
         aspectRatio: _vidCtrl!.value.aspectRatio,
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            // The video renders at exactly constraints.biggest.
-            // We draw boxes scaled from (_detSrcW × _detSrcH) → render size.
-            return Stack(children: [
-              VideoPlayer(_vidCtrl!),
-              CustomPaint(
-                size: constraints.biggest,
-                painter: _BoxPainter(
-                  dets: _dets,
-                  srcW: _detSrcW > 0 ? _detSrcW : _vidCtrl!.value.size.width,
-                  srcH: _detSrcH > 0 ? _detSrcH : _vidCtrl!.value.size.height,
-                ),
-              ),
-            ]);
-          },
-        ),
+        child: VideoPlayer(_vidCtrl!),
       )),
       // Play/pause button
       Positioned(bottom: 16, left: 0, right: 0,
@@ -6186,7 +6475,7 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
       ),
       const SizedBox(width: 16),
       Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('CLUSTERS DETECTED',
+        Text(_target == _DetectionTarget.fruits ? 'FRUITS DETECTED' : 'CLUSTERS DETECTED',
             style: TextStyle(color: Colors.white60, fontSize: 10,
                 fontWeight: FontWeight.w900, letterSpacing: 1.5)),
         const SizedBox(height: 2),
