@@ -1,0 +1,1779 @@
+import 'dart:convert';
+import 'dart:developer' as dev;
+import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../config/app_env.dart';
+import 'api_response_cache.dart';
+
+class ApiService {
+  static String get baseUrl => AppEnv.apiBaseUrl;
+
+  static const _headers = {
+    'Content-Type': 'application/json',
+    'Accept':       'application/json',
+  };
+
+  static String? accessToken;
+  static String? refreshToken;
+  static int?    farmerId;
+  static Map<String, dynamic> lastAuthResponse = {};
+  static String? farmDistrict;
+  static String? farmState;
+
+  // ─────────────────────────────────────────────────────────────────
+  // PERSISTENCE
+  // ─────────────────────────────────────────────────────────────────
+  static Future<void> saveFarmerId(int id) async {
+    farmerId = id;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt('farmer_id', id);
+    dev.log('saveFarmerId → $id');
+  }
+
+  static Future<void> saveFarmLocation({
+    required String district,
+    required String state,
+  }) async {
+    farmDistrict = district.trim();
+    farmState    = state.trim();
+    final prefs  = await SharedPreferences.getInstance();
+    await prefs.setString('farm_district', district.trim());
+    await prefs.setString('farm_state',    state.trim());
+  }
+
+  static Future<void> restoreFarmerId() async {
+    if (farmerId != null) return;
+    final prefs  = await SharedPreferences.getInstance();
+    final stored = prefs.getInt('farmer_id');
+    if (stored != null && stored > 0) {
+      farmerId = stored;
+      dev.log('restoreFarmerId → $stored');
+    }
+    farmDistrict = prefs.getString('farm_district');
+    farmState    = prefs.getString('farm_state');
+  }
+
+  static Future<void> clearFarmerId() async {
+    farmerId     = null;
+    farmDistrict = null;
+    farmState    = null;
+    final prefs  = await SharedPreferences.getInstance();
+    await prefs.remove('farmer_id');
+    await prefs.remove('farm_district');
+    await prefs.remove('farm_state');
+  }
+
+  static Future<void> saveTokens() async {
+    if (accessToken == null) return;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('access_token',  accessToken!);
+    if (refreshToken != null)
+      await prefs.setString('refresh_token', refreshToken!);
+  }
+
+  static Future<bool> restoreSession() async {
+    final prefs   = await SharedPreferences.getInstance();
+    final access  = prefs.getString('access_token');
+    final refresh = prefs.getString('refresh_token');
+    if (access == null || access.isEmpty) return false;
+    accessToken  = access;
+    refreshToken = refresh;
+    await restoreFarmerId();
+    dev.log('restoreSession: farmerId=$farmerId');
+    return true;
+  }
+
+  static Future<void> clearTokens() async {
+    accessToken  = null;
+    refreshToken = null;
+    final prefs  = await SharedPreferences.getInstance();
+    await prefs.remove('access_token');
+    await prefs.remove('refresh_token');
+  }
+
+  // ─────────────────────────────────────────────────────────────────
+  // PLOT CACHE
+  // ─────────────────────────────────────────────────────────────────
+  static const _kPlotsCache = 'plots_cache_json';
+
+  static Future<void> savePlotsCache(List<Map<String, dynamic>> plots) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_kPlotsCache, jsonEncode(plots));
+    } catch (e) { dev.log('savePlotsCache error: $e'); }
+  }
+
+  static Future<List<Map<String, dynamic>>> loadPlotsCache() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw   = prefs.getString(_kPlotsCache);
+      if (raw == null || raw.isEmpty) return [];
+      final decoded = jsonDecode(raw);
+      if (decoded is List)
+        return decoded.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    } catch (e) { dev.log('loadPlotsCache error: $e'); }
+    return [];
+  }
+
+  static Future<void> clearPlotsCache() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_kPlotsCache);
+    } catch (e) { dev.log('clearPlotsCache error: $e'); }
+  }
+
+  // ─────────────────────────────────────────────────────────────────
+  // SELECTED PLOT — last active plot per farmer (dashboard + APIs)
+  // ─────────────────────────────────────────────────────────────────
+  static String _selectedFieldKey() =>
+      'selected_field_id_${farmerId ?? 0}';
+
+  static Future<void> saveSelectedFieldId(String plotId) async {
+    if (plotId.isEmpty) return;
+    try {
+      await restoreFarmerId();
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_selectedFieldKey(), plotId);
+      dev.log('saveSelectedFieldId → $plotId');
+    } catch (e) {
+      dev.log('saveSelectedFieldId error: $e');
+    }
+  }
+
+  static Future<String?> loadSelectedFieldId() async {
+    try {
+      await restoreFarmerId();
+      if (farmerId == null || farmerId! <= 0) return null;
+      final prefs = await SharedPreferences.getInstance();
+      final id = prefs.getString(_selectedFieldKey());
+      return (id != null && id.isNotEmpty) ? id : null;
+    } catch (e) {
+      dev.log('loadSelectedFieldId error: $e');
+      return null;
+    }
+  }
+
+  static Future<void> clearSelectedFieldId() async {
+    try {
+      await restoreFarmerId();
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_selectedFieldKey());
+    } catch (e) {
+      dev.log('clearSelectedFieldId error: $e');
+    }
+  }
+
+  // ─────────────────────────────────────────────────────────────────
+  // ALERT CACHE  — persisted so alerts load instantly on next login
+  // ─────────────────────────────────────────────────────────────────
+  static const _kAlertsCache = 'alerts_cache_json';
+
+  static Future<void> saveAlertsCache(List<Map<String, dynamic>> alerts) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_kAlertsCache, jsonEncode(alerts));
+    } catch (e) { dev.log('saveAlertsCache error: $e'); }
+  }
+
+  static Future<List<Map<String, dynamic>>> loadAlertsCache() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_kAlertsCache);
+      if (raw == null) return [];
+      final list = jsonDecode(raw);
+      return (list as List).cast<Map<String, dynamic>>();
+    } catch (e) { dev.log('loadAlertsCache error: $e'); return []; }
+  }
+
+  static Future<void> clearAlertsCache() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_kAlertsCache);
+    } catch (e) { dev.log('clearAlertsCache error: $e'); }
+  }
+
+
+
+  // ── Network connectivity check ─────────────────────────────────────────
+  static Future<bool> hasNetwork() async {
+    try {
+      final result = await Connectivity().checkConnectivity();
+      return result.any((r) => r != ConnectivityResult.none);
+    } catch (_) { return true; }
+  }
+
+  // ── User-friendly error messages ───────────────────────────────────────
+  static String friendlyError(Object e) {
+    final msg = e.toString();
+    if (msg.contains('SocketException') || msg.contains('Failed host lookup') ||
+        msg.contains('Network is unreachable') || msg.contains('Connection refused'))
+      return 'No internet connection. Please check your network and try again.';
+    if (msg.contains('TimeoutException') || msg.contains('timed out'))
+      return 'Request timed out. Please try again.';
+    if (msg.contains('401') || msg.contains('Unauthorized'))
+      return 'Session expired. Please login again.';
+    if (msg.contains('403') || msg.contains('Forbidden'))
+      return 'Access denied. Please login again.';
+    if (msg.contains('500') || msg.contains('Internal Server') ||
+        msg.contains('backend issue'))
+      return msg.contains('Exception: ')
+          ? msg.replaceFirst('Exception: ', '')
+          : 'Server error. The booking API failed on the backend. Please try again later.';
+    if (msg.contains('404'))
+      return 'Service not found. Please update the app.';
+    if (msg.contains('<!doctype') ||
+        msg.contains('is not valid JSON') ||
+        msg.contains('FormatException'))
+      return 'Server returned an error page instead of data. '
+          'Check API_BASE_URL in assets/.env or contact backend support.';
+    return msg.replaceFirst('Exception: ', '').replaceFirst('ClientException: ', '');
+  }
+
+  static Map<String, String> get _authHeaders => {
+    ..._headers,
+    if (accessToken != null) 'Authorization': 'Bearer $accessToken',
+  };
+
+  static Future<http.Response> _post(String url, Map body,
+      {bool auth = false}) async {
+    final hdrs = auth ? _authHeaders : _headers;
+    dev.log('► POST $url');
+    var r = await http.post(Uri.parse(url),
+        headers: hdrs, body: jsonEncode(body));
+    dev.log('◄ ${r.statusCode} $url');
+    if (r.statusCode == 401 && auth &&
+        !url.contains('token/refresh') && !url.contains('login')) {
+      try {
+        await refreshAccessToken();
+        r = await http.post(Uri.parse(url),
+            headers: _authHeaders, body: jsonEncode(body));
+        dev.log('◄ ${r.statusCode} $url (after refresh)');
+      } catch (e) { dev.log('auto-refresh failed: $e'); }
+    }
+    return r;
+  }
+
+  static Future<http.Response> _get(String url) async {
+    dev.log('► GET $url');
+    var r = await http.get(Uri.parse(url), headers: _authHeaders);
+    dev.log('◄ ${r.statusCode} $url');
+    if (r.statusCode == 401 && !url.contains('token/refresh')) {
+      try {
+        await refreshAccessToken();
+        r = await http.get(Uri.parse(url), headers: _authHeaders);
+        dev.log('◄ ${r.statusCode} $url (after refresh)');
+      } catch (e) { dev.log('auto-refresh failed: $e'); }
+    }
+    return r;
+  }
+
+  // ─────────────────────────────────────────────────────────────────
+  // LOGIN  POST /api/farmers/login/
+  // ─────────────────────────────────────────────────────────────────
+  static Future<Map<String, dynamic>> login({
+    required String phoneNumber,
+    required String password,
+  }) async {
+    final r = await _post(
+      '$baseUrl/api/farmers/login/',
+      {'phone_number': phoneNumber, 'password': password},
+    );
+    if (r.statusCode == 200 || r.statusCode == 201) {
+      final data = jsonDecode(r.body) as Map<String, dynamic>;
+      accessToken      = data['access']  as String?;
+      refreshToken     = data['refresh'] as String?;
+      lastAuthResponse = data;
+      _extractFarmerId(data);
+      await saveTokens();
+      dev.log('LOGIN → farmerId=$farmerId');
+      return data;
+    }
+    final err = _safeJson(r.body);
+    throw Exception(err['error'] ?? err['detail'] ?? 'Login failed (${r.statusCode})');
+  }
+
+  // ─────────────────────────────────────────────────────────────────
+  // LOGOUT  POST /api/farmers/logout/
+  // ─────────────────────────────────────────────────────────────────
+  static Future<void> logout() async {
+    try {
+      if (refreshToken != null) {
+        await _post(
+          '$baseUrl/api/farmers/logout/',
+          {'refresh': refreshToken},
+          auth: true,
+        );
+      }
+    } catch (_) {}
+    accessToken      = null;
+    refreshToken     = null;
+    lastAuthResponse = {};
+    await clearFarmerId();
+    await clearTokens();
+    await clearPlotsCache();
+  }
+
+  // ─────────────────────────────────────────────────────────────────
+  // DELETE ACCOUNT  DELETE /api/delete-account/
+  // ─────────────────────────────────────────────────────────────────
+  static Future<void> deleteAccount({required String password}) async {
+    final r = await _delete(
+      '$baseUrl/api/delete-account/',
+      body: {'password': password, 'confirm': true},
+      auth: true,
+    );
+    if (r.statusCode != 200 && r.statusCode != 204) {
+      final d = _safeJson(r.body);
+      throw Exception(d['detail'] ?? d['error'] ?? 'Delete failed (${r.statusCode})');
+    }
+    // Clear all local state
+    accessToken      = null;
+    refreshToken     = null;
+    lastAuthResponse = {};
+    await clearFarmerId();
+    await clearTokens();
+    await clearPlotsCache();
+    await clearAlertsCache();
+  }
+
+  // Helper: authenticated DELETE with JSON body
+  static Future<http.Response> _delete(String url,
+      {Map<String, dynamic>? body, bool auth = false}) async {
+    final headers = {
+      'Content-Type': 'application/json',
+      if (auth && accessToken != null) 'Authorization': 'Bearer $accessToken',
+    };
+    return http.delete(
+      Uri.parse(url),
+      headers: headers,
+      body: body != null ? jsonEncode(body) : null,
+    );
+  }
+
+  // ─────────────────────────────────────────────────────────────────
+  // GOOGLE SIGN-IN  POST /api/farmers/auth/google/
+  // ─────────────────────────────────────────────────────────────────
+  static Future<Map<String, dynamic>> googleSignIn({
+    required String idToken,
+  }) async {
+    final r = await _post(
+      '$baseUrl/api/farmers/auth/google/',
+      {'id_token': idToken},
+    );
+    if (r.statusCode == 200 || r.statusCode == 201) {
+      final data = jsonDecode(r.body) as Map<String, dynamic>;
+      accessToken      = data['access']  as String?;
+      refreshToken     = data['refresh'] as String?;
+      lastAuthResponse = data;
+      _extractFarmerId(data);
+      await saveTokens();
+      return data;
+    }
+    final err = _safeJson(r.body);
+    throw Exception(err['error'] ?? err['detail'] ?? 'Google sign-in failed');
+  }
+
+  // ─────────────────────────────────────────────────────────────────
+  // TOKEN REFRESH  POST /api/farmers/token/refresh/
+  // ─────────────────────────────────────────────────────────────────
+  static Future<String> refreshAccessToken() async {
+    if (refreshToken == null) throw Exception('No refresh token');
+    final r = await http.post(
+      Uri.parse('$baseUrl/api/farmers/token/refresh/'),
+      headers: _headers,
+      body: jsonEncode({'refresh': refreshToken}),
+    );
+    dev.log('◄ ${r.statusCode} token/refresh');
+    if (r.statusCode == 200) {
+      accessToken = (jsonDecode(r.body) as Map)['access'] as String;
+      await saveTokens();
+      return accessToken!;
+    }
+    throw Exception('Token refresh failed: ${r.statusCode}');
+  }
+
+  // ─────────────────────────────────────────────────────────────────
+  // REGISTER  POST /api/farmers/register/
+  // ─────────────────────────────────────────────────────────────────
+  static Future<Map<String, dynamic>> registerFarmer({
+    required String firstName,   required String lastName,
+    required String username,    required String email,
+    required String password,    required String phoneNumber,
+    required String village,     required String taluka,
+    required String district,    required String state,
+    required String cropType,    required String cropVariety,
+    required String plantationDate, required String irrigationType,
+  }) async {
+    final r = await _post('$baseUrl/api/farmers/register/', {
+      'registration': {
+        'personal_info': {
+          'username':      username,
+          'password':      password,
+          'first_name':    firstName,
+          'last_name':     lastName,
+          'email_address': email,
+          'phone_number':  phoneNumber,
+          'village':       village,
+          'taluka':        taluka,
+          'district':      district,
+          'state':         state,
+        },
+        'location_info': {
+          'village':  village,
+          'taluka':   taluka,
+          'district': district,
+          'state':    state,
+        },
+        'crop_details': {
+          'crop_type':       cropType,
+          'crop_variety':    cropVariety,
+          'plantation_date': plantationDate,
+          'irrigation_type': irrigationType,
+        },
+      }
+    });
+
+    if (r.statusCode == 200 || r.statusCode == 201) {
+      final data = jsonDecode(r.body) as Map<String, dynamic>;
+      lastAuthResponse = data;
+      if (data['access']  != null) accessToken  = data['access']  as String?;
+      if (data['refresh'] != null) refreshToken = data['refresh'] as String?;
+      _extractFarmerId(data);
+      if (accessToken != null) await saveTokens();
+      dev.log('REGISTER → farmerId=$farmerId');
+      return data;
+    }
+    throw Exception('Registration failed (${r.statusCode}): ${r.body}');
+  }
+
+  // ─────────────────────────────────────────────────────────────────
+  // FORGOT PASSWORD (Email Link)  POST /api/farmers/forgot-password/
+  // ─────────────────────────────────────────────────────────────────
+  static Future<String> forgotPassword({required String email}) async {
+    final r = await _post(
+      '$baseUrl/api/farmers/forgot-password/',
+      {'email': email},
+    );
+    if (r.statusCode == 200 || r.statusCode == 201) {
+      final data = _safeJson(r.body);
+      return data['message']?.toString() ??
+          'If an account exists with this email, a reset link has been sent.';
+    }
+    final err = _safeJson(r.body);
+    throw Exception(err['detail'] ?? err['message'] ?? 'Request failed (${r.statusCode})');
+  }
+
+  // ─────────────────────────────────────────────────────────────────
+  // FORGOT PASSWORD OTP  POST /api/farmers/forgot-password/otp/
+  // ─────────────────────────────────────────────────────────────────
+  static Future<String> forgotPasswordOtp({required String email}) async {
+    final r = await _post(
+      '$baseUrl/api/farmers/forgot-password/otp/',
+      {'email': email},
+    );
+    if (r.statusCode == 200 || r.statusCode == 201) {
+      final data = _safeJson(r.body);
+      return data['detail']?.toString() ??
+          'A verification code has been sent to your email.';
+    }
+    final err = _safeJson(r.body);
+    throw Exception(err['detail'] ?? err['message'] ?? 'OTP request failed (${r.statusCode})');
+  }
+
+  // ─────────────────────────────────────────────────────────────────
+  // VERIFY OTP  POST /api/farmers/verify-password-otp/
+  // ─────────────────────────────────────────────────────────────────
+  static Future<String> verifyPasswordOtp({
+    required String email,
+    required String otp,
+  }) async {
+    final r = await _post(
+      '$baseUrl/api/farmers/verify-password-otp/',
+      {'email': email, 'otp': otp},
+    );
+    if (r.statusCode == 200 || r.statusCode == 201) {
+      final data = _safeJson(r.body);
+      return data['detail']?.toString() ?? 'Code verified.';
+    }
+    final err = _safeJson(r.body);
+    throw Exception(err['detail'] ?? err['message'] ?? 'OTP verification failed (${r.statusCode})');
+  }
+
+  // ─────────────────────────────────────────────────────────────────
+  // RESET PASSWORD (Token)  POST /api/farmers/reset-password/
+  // ─────────────────────────────────────────────────────────────────
+  static Future<void> resetPassword({
+    required String token,
+    required String newPassword,
+    String? uid,
+  }) async {
+    final body = <String, dynamic>{
+      'token':        token,
+      'new_password': newPassword,
+    };
+    if (uid != null) body['uid'] = uid;
+
+    final r = await _post('$baseUrl/api/farmers/reset-password/', body);
+    if (r.statusCode == 200 || r.statusCode == 201) return;
+    final err = _safeJson(r.body);
+    throw Exception(err['detail'] ?? err['message'] ??
+        'Password reset failed (${r.statusCode})');
+  }
+
+  // ─────────────────────────────────────────────────────────────────
+  // RESET PASSWORD AFTER OTP  POST /api/farmers/reset-password/otp/
+  // ─────────────────────────────────────────────────────────────────
+  static Future<void> resetPasswordOtp({
+    required String email,
+    required String newPassword,
+  }) async {
+    final r = await _post(
+      '$baseUrl/api/farmers/reset-password/otp/',
+      {'email': email, 'new_password': newPassword},
+    );
+    if (r.statusCode == 200 || r.statusCode == 201) return;
+    final err = _safeJson(r.body);
+    throw Exception(err['detail'] ?? err['message'] ??
+        'Password reset failed (${r.statusCode})');
+  }
+
+  // ─────────────────────────────────────────────────────────────────
+  // CREATE PLOT  POST /api/farmers/plots/
+  // ─────────────────────────────────────────────────────────────────
+  static Future<Map<String, dynamic>> addPlot({
+    required int    farmerId,
+    required String name,
+    required List<double> center,        // [lat, lng]
+    required List<List<double>> polygon, // [[lat,lng], ...]
+  }) async {
+    // GeoJSON uses [lng, lat] order
+    final locationGeoJson = {
+      'type': 'Point',
+      'coordinates': [center[1], center[0]],
+    };
+
+    List<List<double>> ring = polygon.map((p) => [p[1], p[0]]).toList();
+    if (ring.isNotEmpty &&
+        (ring.first[0] != ring.last[0] || ring.first[1] != ring.last[1])) {
+      ring = [...ring, ring.first];
+    }
+    final boundaryGeoJson = {
+      'type': 'Polygon',
+      'coordinates': [ring],
+    };
+
+    final body = {
+      'farmer_id': farmerId,
+      'name':      name,
+      'location':  locationGeoJson,
+      'boundary':  boundaryGeoJson,
+    };
+
+    dev.log('► ADD PLOT  body=${jsonEncode(body)}');
+    final r = await http.post(
+      Uri.parse('$baseUrl/api/farmers/plots/'),
+      headers: _authHeaders,
+      body: jsonEncode(body),
+    ).timeout(const Duration(seconds: 20));
+
+    dev.log('◄ ADD PLOT ${r.statusCode}  ${r.body}');
+
+    if (r.statusCode == 200 || r.statusCode == 201) {
+      return _safeJson(r.body);
+    }
+    if (r.statusCode == 401 || r.statusCode == 403) {
+      throw Exception('Auth error — please login again');
+    }
+    throw Exception('addPlot failed (${r.statusCode}): ${r.body}');
+  }
+
+  // ─────────────────────────────────────────────────────────────────
+  // LIST PLOTS  GET /api/farmers/plots/list/
+  // The server uses JWT auth to return only the logged-in farmer's plots.
+  // We trust the server's filtering — no client-side filter needed.
+  // ─────────────────────────────────────────────────────────────────
+  static Future<List<Map<String, dynamic>>> getPlots() async {
+    if (accessToken == null) return [];
+
+    final endpoints = [
+      '$baseUrl/api/farmers/plots/list/',
+      '$baseUrl/api/farmers/plots/',
+    ];
+
+    for (final url in endpoints) {
+      try {
+        final r = await _get(url);
+        dev.log('getPlots $url → ${r.statusCode}');
+        dev.log('getPlots body: ${r.body.length > 400 ? r.body.substring(0, 400) : r.body}');
+
+        if (r.statusCode == 200) {
+          final plots = _parseList(r.body);
+          dev.log('getPlots: ${plots.length} plots returned by server');
+
+          // TRUST JWT AUTH — server already filters by logged-in farmer.
+          // Never discard plots based on farmer_id mismatch on client side.
+          // The JWT token guarantees these belong to the current user.
+          if (plots.isNotEmpty) return plots;
+        }
+      } catch (e) {
+        dev.log('getPlots error for $url: $e');
+      }
+    }
+    return [];
+  }
+
+  // ─────────────────────────────────────────────────────────────────
+  // DELETE PLOT  DELETE /api/farmers/plots/{pk}/
+  // ─────────────────────────────────────────────────────────────────
+  static Future<bool> deletePlot(String plotId) async {
+    if (accessToken == null) return false;
+    final url = '$baseUrl/api/farmers/plots/$plotId/';
+    dev.log('► DELETE $url');
+    try {
+      final r = await http.delete(
+        Uri.parse(url),
+        headers: _authHeaders,
+      ).timeout(const Duration(seconds: 15));
+      dev.log('◄ ${r.statusCode} DELETE $url');
+      // 204 No Content = success for DELETE
+      return r.statusCode >= 200 && r.statusCode < 300;
+    } catch (e) {
+      dev.log('deletePlot error: $e');
+      return false;
+    }
+  }
+
+  // ─────────────────────────────────────────────────────────────────
+  // RENAME PLOT  PUT /api/farmers/plots/{pk}/
+  // Server returns 405 on PATCH and GET — only PUT is allowed.
+  // We build the full required body from the local FieldModel so no
+  // prior GET is needed.
+  // Required fields: farmer_id, name, location (GeoJSON Point), boundary (GeoJSON Polygon)
+  // ─────────────────────────────────────────────────────────────────
+  static Future<bool> renamePlot(
+    String plotId,
+    String newName, {
+    required List<double> center,        // [lat, lng]
+    required List<List<double>> polygon, // [[lat, lng], ...]
+  }) async {
+    if (accessToken == null) {
+      dev.log('renamePlot: no accessToken — aborting');
+      return false;
+    }
+    if (farmerId == null) {
+      dev.log('renamePlot: no farmerId — aborting');
+      return false;
+    }
+
+    final url = '$baseUrl/api/farmers/plots/$plotId/';
+
+    // Build GeoJSON location (Point) — server expects [lng, lat]
+    final locationGeoJson = {
+      'type': 'Point',
+      'coordinates': [center[1], center[0]],
+    };
+
+    // Build GeoJSON boundary (Polygon) — server expects [lng, lat] and closed ring
+    List<List<double>> ring = polygon.map((p) => [p[1], p[0]]).toList();
+    if (ring.isNotEmpty &&
+        (ring.first[0] != ring.last[0] || ring.first[1] != ring.last[1])) {
+      ring = [...ring, ring.first];
+    }
+    final boundaryGeoJson = {
+      'type': 'Polygon',
+      'coordinates': [ring],
+    };
+
+    final body = jsonEncode({
+      'farmer_id': farmerId,
+      'name':      newName,
+      'location':  locationGeoJson,
+      'boundary':  boundaryGeoJson,
+    });
+
+    dev.log('► PUT $url  body=$body');
+    try {
+      var r = await http.put(
+        Uri.parse(url),
+        headers: _authHeaders,
+        body: body,
+      ).timeout(const Duration(seconds: 15));
+      dev.log('◄ ${r.statusCode} PUT $url  resp=${r.body}');
+
+      // Token expired — refresh and retry once
+      if (r.statusCode == 401) {
+        await refreshAccessToken();
+        r = await http.put(
+          Uri.parse(url),
+          headers: _authHeaders,
+          body: body,
+        ).timeout(const Duration(seconds: 15));
+        dev.log('◄ ${r.statusCode} PUT retry after token refresh');
+      }
+
+      if (r.statusCode >= 200 && r.statusCode < 300) return true;
+      dev.log('renamePlot failed: ${r.statusCode}  ${r.body}');
+      return false;
+    } catch (e) {
+      dev.log('renamePlot error: $e');
+      return false;
+    }
+  }
+
+  // ─────────────────────────────────────────────────────────────────
+  // FACE ENROLL  POST /api/farmers/face/enroll/
+  // Requires JWT auth (farmer must be logged in).
+  // ─────────────────────────────────────────────────────────────────
+  static Future<Map<String, dynamic>> faceEnroll({
+    required List<double> embedding,
+    String? imageBase64,
+  }) async {
+    if (accessToken == null) throw Exception('Not logged in');
+    final body = <String, dynamic>{'embedding': embedding};
+    if (imageBase64 != null) body['image_base64'] = imageBase64;
+
+    final r = await http.post(
+      Uri.parse('$baseUrl/api/farmers/face/enroll/'),
+      headers: _authHeaders,
+      body: jsonEncode(body),
+    ).timeout(const Duration(seconds: 25));
+
+    dev.log('◄ ${r.statusCode} faceEnroll');
+    if (r.statusCode == 200 || r.statusCode == 201) {
+      return jsonDecode(r.body) as Map<String, dynamic>;
+    }
+    final err = _safeJson(r.body);
+    throw Exception(err['detail'] ?? err['error'] ?? 'Enroll failed (${r.statusCode})');
+  }
+
+  // ─────────────────────────────────────────────────────────────────
+  // FACE VERIFY  POST /api/farmers/face/verify/
+  // Requires JWT auth.
+  // ─────────────────────────────────────────────────────────────────
+  static Future<Map<String, dynamic>> faceVerify({
+    required List<double> embedding,
+  }) async {
+    if (accessToken == null) throw Exception('Not logged in');
+
+    final r = await http.post(
+      Uri.parse('$baseUrl/api/farmers/face/verify/'),
+      headers: _authHeaders,
+      body: jsonEncode({'embedding': embedding}),
+    ).timeout(const Duration(seconds: 20));
+
+    dev.log('◄ ${r.statusCode} faceVerify');
+    if (r.statusCode == 200) return jsonDecode(r.body) as Map<String, dynamic>;
+    final err = _safeJson(r.body);
+    throw Exception(err['detail'] ?? err['error'] ?? 'Verify failed (${r.statusCode})');
+  }
+
+  // ─────────────────────────────────────────────────────────────────
+  // FACE LOGIN (Phone + Face)  POST /api/farmers/face/login/
+  // No auth required.
+  // ─────────────────────────────────────────────────────────────────
+  static Future<Map<String, dynamic>> faceLogin({
+    required String phoneNumber,
+    required List<double> embedding,
+  }) async {
+    final r = await http.post(
+      Uri.parse('$baseUrl/api/farmers/face/login/'),
+      headers: _headers,
+      body: jsonEncode({
+        'phone_number': phoneNumber,
+        'embedding':    embedding,
+      }),
+    ).timeout(const Duration(seconds: 20));
+
+    dev.log('◄ ${r.statusCode} faceLogin');
+    if (r.statusCode == 200) {
+      final data = jsonDecode(r.body) as Map<String, dynamic>;
+      accessToken  = data['access']  as String?;
+      refreshToken = data['refresh'] as String?;
+      if (accessToken != null) await saveTokens();
+      _extractFarmerId(data);
+      return data;
+    }
+    final err = _safeJson(r.body);
+    throw Exception(err['detail'] ?? err['error'] ?? 'Face login failed (${r.statusCode})');
+  }
+
+  // ─────────────────────────────────────────────────────────────────
+  // FACE IDENTIFY LOGIN (Face Only)  POST /api/farmers/face/login/identify/
+  // No auth required — finds best matching profile, returns JWT tokens.
+  // ─────────────────────────────────────────────────────────────────
+  static Future<Map<String, dynamic>> faceIdentifyLogin({
+    required List<double> embedding,
+  }) async {
+    final r = await http.post(
+      Uri.parse('$baseUrl/api/farmers/face/login/identify/'),
+      headers: _headers,
+      body: jsonEncode({'embedding': embedding}),
+    ).timeout(const Duration(seconds: 20));
+
+    dev.log('◄ ${r.statusCode} faceIdentifyLogin');
+    if (r.statusCode == 200) {
+      final data = jsonDecode(r.body) as Map<String, dynamic>;
+      accessToken  = data['access']  as String?;
+      refreshToken = data['refresh'] as String?;
+      if (accessToken != null) await saveTokens();
+      _extractFarmerId(data);
+      return data;
+    }
+    final err = _safeJson(r.body);
+    throw Exception(err['detail'] ?? err['error'] ??
+        'Face identify login failed (${r.statusCode})');
+  }
+
+  // ─────────────────────────────────────────────────────────────────
+  // HELPERS
+  // ─────────────────────────────────────────────────────────────────
+  static List<Map<String, dynamic>> _parseList(String body) {
+    try {
+      final data = jsonDecode(body);
+      if (data is List) return data.cast<Map<String, dynamic>>();
+      if (data is Map) {
+        for (final key in ['results', 'plots', 'data', 'fields', 'list']) {
+          if (data[key] is List)
+            return (data[key] as List).cast<Map<String, dynamic>>();
+        }
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  static void _extractFarmerId(Map<String, dynamic> data) {
+    dev.log('_extractFarmerId keys: ${data.keys.toList()}');
+    final user   = data['user']   is Map ? data['user']   as Map : null;
+    final farmer = data['farmer'] is Map ? data['farmer'] as Map : null;
+    if (user   != null) dev.log('  user   keys: ${user.keys.toList()}');
+    if (farmer != null) dev.log('  farmer keys: ${farmer.keys.toList()}');
+
+    final candidates = [
+      data['farmer_id'],
+      farmer?['id'],
+      farmer?['farmer_id'],
+      user?['farmer_id'],
+      user?['id'],
+      data['id'],
+    ];
+
+    for (final c in candidates) {
+      if (c != null && c is! Map && c is! List) {
+        final parsed = c is int ? c : int.tryParse(c.toString());
+        if (parsed != null && parsed > 0) {
+          farmerId = parsed;
+          saveFarmerId(parsed);
+          dev.log('_extractFarmerId → $farmerId');
+          return;
+        }
+      }
+    }
+
+    final rawFarmer = data['farmer'];
+    if (rawFarmer is int && rawFarmer > 0) {
+      farmerId = rawFarmer;
+      saveFarmerId(rawFarmer);
+    } else if (rawFarmer is String) {
+      final p = int.tryParse(rawFarmer);
+      if (p != null && p > 0) {
+        farmerId = p;
+        saveFarmerId(p);
+      }
+    }
+  }
+
+  static Map<String, dynamic> _safeJson(String body) {
+    try { return jsonDecode(body) as Map<String, dynamic>; } catch (_) { return {}; }
+  }
+
+  static void diagnoseLoginResponse() {
+    dev.log('═══ AUTH RESPONSE ═══');
+    dev.log('farmerId=$farmerId  token=${accessToken != null}');
+    dev.log('keys=${lastAuthResponse.keys.toList()}');
+    dev.log('═════════════════════');
+  }
+
+  /// GET /api/farmers/warehouse/available-racks/ — empty racks for farmers
+  static Future<List<Map<String, dynamic>>> getAvailableRacks() async {
+    final r = await _get('$baseUrl/api/farmers/warehouse/available-racks/');
+    final body = r.body.trim();
+    if (body.startsWith('<') || body.startsWith('<!')) {
+      throw Exception('Server error (HTTP ${r.statusCode})');
+    }
+    if (r.statusCode == 401) {
+      throw Exception('Please login as a farmer to view available racks');
+    }
+    if (r.statusCode != 200) {
+      throw Exception('HTTP ${r.statusCode}');
+    }
+    final j = jsonDecode(body);
+    if (j is Map && j['data'] is List) {
+      return (j['data'] as List)
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList();
+    }
+    if (j is List) {
+      return j.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    }
+    return [];
+  }
+
+  /// POST/GET /api/farmers/farmer/rack-bookings/
+  /// Request:  { "rack_id": 1, "farmer_note": "Need storage for 5 tons" }
+  /// Response: { "success": true, "message": "...", "data": { ... } }
+  static const _farmerRackBookingsUrl =
+      '/api/farmers/farmer/rack-bookings/';
+
+  /// Reads rack primary key from available-racks list item.
+  static int? resolveRackId(Map<String, dynamic> rack) {
+    for (final key in ['id', 'rack_id']) {
+      final v = rack[key];
+      if (v is int) return v;
+      if (v is num) return v.toInt();
+      final parsed = int.tryParse(v?.toString() ?? '');
+      if (parsed != null) return parsed;
+    }
+    return null;
+  }
+
+  static String? _apiMessageFromBody(String body) {
+    try {
+      final j = jsonDecode(body);
+      if (j is Map) {
+        final msg = j['message'] ?? j['detail'] ?? j['error'];
+        if (msg != null) return msg.toString();
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  static Map<String, dynamic> _parseFarmerRackJson(http.Response r) {
+    final body = r.body.trim();
+    if (body.isEmpty) {
+      throw Exception('Empty response from server (HTTP ${r.statusCode})');
+    }
+    if (body.startsWith('<') || body.startsWith('<!')) {
+      throw Exception(
+        'Server error (HTTP ${r.statusCode}). Backend returned HTML instead of JSON.',
+      );
+    }
+    try {
+      final j = jsonDecode(body);
+      if (j is! Map<String, dynamic>) {
+        throw Exception('Unexpected response format (HTTP ${r.statusCode})');
+      }
+      if (r.statusCode >= 400) {
+        dev.log('rack-bookings error ${r.statusCode}: $body');
+        final msg = j['message'] ?? j['detail'] ?? j['error'];
+        if (r.statusCode >= 500) {
+          throw Exception(
+            msg?.toString() ??
+                'Server error (HTTP ${r.statusCode}). '
+                    'Booking could not be created — backend issue. '
+                    'Try again or contact support.',
+          );
+        }
+        throw Exception(
+          msg?.toString() ?? 'Request failed (HTTP ${r.statusCode})',
+        );
+      }
+      return j;
+    } on FormatException {
+      final hint = _apiMessageFromBody(body);
+      throw Exception(
+        hint ?? 'Invalid server response (HTTP ${r.statusCode})',
+      );
+    }
+  }
+
+  static void _assertApiSuccess(Map<String, dynamic> j) {
+    if (j['success'] == false) {
+      throw Exception(
+        j['message']?.toString() ?? 'Request failed',
+      );
+    }
+  }
+
+  /// GET /api/farmers/farmer/rack-bookings/ — farmer's own rack booking requests
+  static Future<List<Map<String, dynamic>>> getFarmerRackBookings() async {
+    if (accessToken == null) {
+      throw Exception('Please login as a farmer to view your requests');
+    }
+
+    final url = '$baseUrl$_farmerRackBookingsUrl';
+    dev.log('► GET $url');
+    var r = await http
+        .get(Uri.parse(url), headers: _authHeaders)
+        .timeout(const Duration(seconds: 20));
+    dev.log('◄ ${r.statusCode} GET $url');
+    if (r.statusCode == 401 && !url.contains('token/refresh')) {
+      try {
+        await refreshAccessToken();
+        r = await http
+            .get(Uri.parse(url), headers: _authHeaders)
+            .timeout(const Duration(seconds: 20));
+        dev.log('◄ ${r.statusCode} GET $url (after refresh)');
+      } catch (e) {
+        dev.log('auto-refresh failed: $e');
+      }
+    }
+    if (r.statusCode == 401) {
+      throw Exception('Please login as a farmer to view your requests');
+    }
+    final j = _parseFarmerRackJson(r);
+    _assertApiSuccess(j);
+    final data = j['data'];
+    if (data is List) {
+      return data
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList();
+    }
+    return [];
+  }
+
+  /// POST /api/farmers/farmer/rack-bookings/ — submit new booking only
+  static Future<Map<String, dynamic>> createRackBooking({
+    required int rackId,
+    String farmerNote = '',
+  }) async {
+    if (accessToken == null) {
+      throw Exception('Please login as a farmer to request a rack');
+    }
+    final url = '$baseUrl$_farmerRackBookingsUrl';
+    final payload = {'rack_id': rackId, 'farmer_note': farmerNote};
+    dev.log('► POST $url body=$payload');
+    var r = await http
+        .post(
+          Uri.parse(url),
+          headers: _authHeaders,
+          body: jsonEncode(payload),
+        )
+        .timeout(const Duration(seconds: 20));
+    dev.log('◄ ${r.statusCode} POST $url body=${r.body}');
+    if (r.statusCode == 401 &&
+        !url.contains('token/refresh') &&
+        !url.contains('login')) {
+      try {
+        await refreshAccessToken();
+        r = await http
+            .post(
+              Uri.parse(url),
+              headers: _authHeaders,
+              body: jsonEncode({'rack_id': rackId, 'farmer_note': farmerNote}),
+            )
+            .timeout(const Duration(seconds: 20));
+        dev.log('◄ ${r.statusCode} POST $url (after refresh)');
+      } catch (e) {
+        dev.log('auto-refresh failed: $e');
+      }
+    }
+    if (r.statusCode == 401) {
+      throw Exception('Session expired. Please login again.');
+    }
+    final j = _parseFarmerRackJson(r);
+    _assertApiSuccess(j);
+    return j;
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  MARKET HISTORY SERVICE
+//
+//  POST /api/farmers/market/save
+//  {
+//    "prices": [
+//      { "crop": "tomato", "date": "2024-01-15",
+//        "price": 25.50, "mandi": "Delhi" }
+//    ],
+//    "cleanup": true
+//  }
+//
+//  GET /api/farmers/market/history?crop=tomato&days=7
+//  → { "crop": "tomato", "days": 7,
+//      "history": [{ "date": "...", "price": ..., "min_price": ...,
+//                    "max_price": ..., "mandi": "..." }] }
+// ═══════════════════════════════════════════════════════════════════════════
+
+class MarketPriceEntry {
+  final String crop;
+  final String date;   // yyyy-MM-dd
+  final double price;
+  final String mandi;
+
+  const MarketPriceEntry({
+    required this.crop,
+    required this.date,
+    required this.price,
+    required this.mandi,
+  });
+
+  Map<String, dynamic> toJson() => {
+    'crop':  crop,
+    'date':  date,
+    'price': price,
+    'mandi': mandi,
+  };
+}
+
+class MarketHistoryEntry {
+  final String date;       // yyyy-MM-dd
+  final double price;      // modal / average price
+  final double? minPrice;
+  final double? maxPrice;
+  final String? mandi;
+  final String? unit;      // e.g. "₹/quintal"
+
+  const MarketHistoryEntry({
+    required this.date,
+    required this.price,
+    this.minPrice,
+    this.maxPrice,
+    this.mandi,
+    this.unit,
+  });
+
+  factory MarketHistoryEntry.fromJson(Map<String, dynamic> j) =>
+      MarketHistoryEntry(
+        date:     j['date']      as String? ?? '',
+        price:    (j['price']    as num?)?.toDouble() ?? 0.0,
+        minPrice: (j['min_price'] as num?)?.toDouble(),
+        maxPrice: (j['max_price'] as num?)?.toDouble(),
+        mandi:    j['mandi']     as String?,
+        unit:     j['unit']      as String?,
+      );
+}
+
+class MarketHistoryResult {
+  final String              crop;
+  final int                 days;
+  final List<MarketHistoryEntry> history;
+
+  const MarketHistoryResult({
+    required this.crop,
+    required this.days,
+    required this.history,
+  });
+}
+
+class MarketHistoryService {
+  static String get _base => AppEnv.apiBaseUrl;
+
+  static String? _lastSaveSignature;
+  static Future<bool>? _saveInflight;
+  /// Payloads we already tried to save this session (stops failed-save loops).
+  static final Set<String> _saveAttempted = {};
+
+  static Map<String, String> get _headers => {
+    'Content-Type': 'application/json',
+    'Accept':       'application/json',
+    if (ApiService.accessToken != null)
+      'Authorization': 'Bearer ${ApiService.accessToken}',
+  };
+
+  // ── POST /api/farmers/market/save ────────────────────────────────────
+  /// Persists a batch of live mandi prices to the backend.
+  /// [cleanup] = true asks the server to prune entries older than 30 days.
+  static Future<bool> savePrices({
+    required List<MarketPriceEntry> prices,
+    bool cleanup = true,
+  }) async {
+    if (prices.isEmpty) return true;
+
+    final signature = jsonEncode({
+      'prices': prices.map((p) => p.toJson()).toList(),
+      'cleanup': cleanup,
+    });
+    if (_lastSaveSignature == signature) return true;
+    if (_saveAttempted.contains(signature)) return false;
+    if (_saveInflight != null) return _saveInflight!;
+
+    _saveAttempted.add(signature);
+
+    _saveInflight = _savePricesUncached(
+      prices: prices,
+      cleanup: cleanup,
+      body: signature,
+    ).then((ok) {
+      if (ok) _lastSaveSignature = signature;
+      return ok;
+    }).whenComplete(() => _saveInflight = null);
+
+    return _saveInflight!;
+  }
+
+  static Future<bool> _savePricesUncached({
+    required List<MarketPriceEntry> prices,
+    required bool cleanup,
+    required String body,
+  }) async {
+    try {
+      final uri = Uri.parse('$_base/api/farmers/market/save');
+      dev.log('► POST /api/farmers/market/save  (${prices.length} entries)');
+      final r = await http
+          .post(uri, headers: _headers, body: body)
+          .timeout(const Duration(seconds: 20));
+      dev.log('◄ ${r.statusCode} /api/farmers/market/save');
+
+      if (r.statusCode == 401) {
+        await ApiService.refreshAccessToken();
+        final r2 = await http
+            .post(uri, headers: _headers, body: body)
+            .timeout(const Duration(seconds: 20));
+        return r2.statusCode >= 200 && r2.statusCode < 300;
+      }
+      return r.statusCode >= 200 && r.statusCode < 300;
+    } catch (e) {
+      dev.log('MarketHistoryService.savePrices error: $e');
+      return false;
+    }
+  }
+
+  // ── GET /api/farmers/market/history?crop=tomato&days=7 ───────────────
+  /// Fetches [days] days of price history for [crop].
+  static Future<MarketHistoryResult> fetchHistory({
+    required String crop,
+    int days = 7,
+  }) async {
+    final c = crop.toLowerCase().trim();
+    final key = 'market_history:$c:$days';
+    return ApiResponseCache.getOrFetch(key, () async {
+      try {
+        final uri = Uri.parse('$_base/api/farmers/market/history')
+            .replace(queryParameters: {'crop': c, 'days': days.toString()});
+        dev.log('► GET /api/farmers/market/history?crop=$crop&days=$days');
+        final r = await http
+            .get(uri, headers: _headers)
+            .timeout(const Duration(seconds: 20));
+        dev.log('◄ ${r.statusCode} /api/farmers/market/history');
+
+        if (r.statusCode == 401) {
+          await ApiService.refreshAccessToken();
+          final r2 = await http
+              .get(uri, headers: _headers)
+              .timeout(const Duration(seconds: 20));
+          if (r2.statusCode != 200) {
+            throw Exception('HTTP ${r2.statusCode}');
+          }
+          return _parse(crop, days, r2.body);
+        }
+        if (r.statusCode != 200) throw Exception('HTTP ${r.statusCode}');
+        return _parse(crop, days, r.body);
+      } catch (e) {
+        dev.log('MarketHistoryService.fetchHistory error: $e');
+        rethrow;
+      }
+    });
+  }
+
+  static MarketHistoryResult _parse(String crop, int days, String body) {
+    final j = jsonDecode(body);
+    // Accepts both a wrapped object { "history": [...] } and a bare list
+    List<dynamic> raw;
+    if (j is Map<String, dynamic>) {
+      raw = (j['history'] ?? j['results'] ?? j['data'] ?? []) as List;
+    } else if (j is List) {
+      raw = j;
+    } else {
+      raw = [];
+    }
+    final entries = raw
+        .whereType<Map<String, dynamic>>()
+        .map(MarketHistoryEntry.fromJson)
+        .where((e) => e.date.isNotEmpty && e.price > 0)
+        .toList()
+      // Sort ascending by date so the chart plots left→right chronologically
+      ..sort((a, b) => a.date.compareTo(b.date));
+
+    return MarketHistoryResult(crop: crop, days: days, history: entries);
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  WAREHOUSE MANAGER SERVICE
+// ═══════════════════════════════════════════════════════════════════════════
+// ═══════════════════════════════════════════════════════════════════════════
+//  WAREHOUSE MANAGER SERVICE  —  /api/farmers/warehouse/
+// ═══════════════════════════════════════════════════════════════════════════
+class WarehouseManagerService {
+  static String get _base => AppEnv.apiBaseUrl;
+  static String? _token; // own JWT separate from farmer token
+
+  static Map<String, dynamic> _parseResponse(http.Response r) {
+    final body = r.body.trim();
+    if (body.isEmpty) {
+      throw Exception('Empty response from server (HTTP ${r.statusCode})');
+    }
+    if (body.startsWith('<') || body.startsWith('<!')) {
+      throw Exception(
+        'Server error (HTTP ${r.statusCode}). Backend returned HTML instead of JSON.',
+      );
+    }
+    try {
+      final j = jsonDecode(body);
+      if (j is! Map<String, dynamic>) {
+        throw Exception('Unexpected response format (HTTP ${r.statusCode})');
+      }
+      if (r.statusCode >= 400) {
+        final msg = j['message'] ?? j['detail'] ?? j['error'];
+        throw Exception(msg?.toString() ?? 'HTTP ${r.statusCode}');
+      }
+      return j;
+    } on FormatException {
+      throw Exception(
+        'Invalid server response (HTTP ${r.statusCode}). Expected JSON.',
+      );
+    }
+  }
+
+  static Map<String,String> get _hdrs => {
+    'Content-Type': 'application/json',
+    'Accept':       'application/json',
+  };
+  static Map<String,String> get _authHdrs => {
+    'Content-Type':  'application/json',
+    'Accept':        'application/json',
+    if (_token != null) 'Authorization': 'Bearer $_token',
+  };
+
+  /// POST /api/farmers/warehouse/register/
+  static Future<Map<String,dynamic>> register({
+    required String username,
+    required String warehouseName,
+    required String phone,
+    required String email,
+    required String password,
+    required String location,
+    required String storageType,   // must be "normal" or "cold"
+    required String licenseNumber,
+    String certificationDetails = '',
+    double capacityTons = 0,
+  }) async {
+    final r = await http.post(
+      Uri.parse('$_base/api/farmers/warehouse/register/'),
+      headers: _hdrs,
+      body: jsonEncode({
+        'username':               username,
+        'password':               password,
+        'warehouse_name':         warehouseName,
+        'capacity':               capacityTons.toStringAsFixed(2),
+        'storage_type':           storageType,   // "normal" | "cold"
+        'location':               location,
+        'phone':                  phone,
+        'email':                  email,
+        'license_number':         licenseNumber,
+        'certification_details':  certificationDetails,
+      }),
+    ).timeout(const Duration(seconds: 20));
+    final j = _parseResponse(r);
+    // Cache access token on success
+    final token = (j['data'] as Map<String,dynamic>?)?['access'];
+    if (token is String) _token = token;
+    return j;
+  }
+
+  /// POST /api/farmers/warehouse/login/
+  static Future<Map<String,dynamic>> login({
+    required String phoneNumber,
+    required String password,
+  }) async {
+    final r = await http.post(
+      Uri.parse('$_base/api/farmers/warehouse/login/'),
+      headers: _hdrs,
+      body: jsonEncode({'phone_number': phoneNumber, 'password': password}),
+    ).timeout(const Duration(seconds: 20));
+    final j = _parseResponse(r);
+    final token = (j['data'] as Map<String,dynamic>?)?['access'];
+    if (token is String) _token = token;
+    return j;
+  }
+
+  /// GET /api/farmers/warehouse/inventory/
+  static Future<List<Map<String,dynamic>>> getFarmerInventory() async {
+    final r = await http.get(
+        Uri.parse('$_base/api/farmers/warehouse/inventory/'),
+        headers: _authHdrs)
+        .timeout(const Duration(seconds: 20));
+    final j = jsonDecode(r.body);
+    if (j is Map && j['data'] is List) return (j['data'] as List).cast();
+    if (j is List) return j.cast();
+    return [];
+  }
+
+  /// POST /api/farmers/warehouse/racks/
+  static Future<Map<String,dynamic>> createRack({
+    required String rackCode,
+    required String capacityTons,
+    String status = 'empty',
+    String notes = '',
+  }) async {
+    final r = await http.post(
+      Uri.parse('$_base/api/farmers/warehouse/racks/'),
+      headers: _authHdrs,
+      body: jsonEncode({
+        'rack_code':     rackCode,
+        'capacity_tons': capacityTons,
+        'status':        status,
+        'notes':         notes,
+      }),
+    ).timeout(const Duration(seconds: 20));
+    return _parseResponse(r);
+  }
+
+  /// PATCH /api/farmers/warehouse/racks/<id>/
+  /// Body: { "status": "filled", "notes": "Stored wheat" }
+  static Future<Map<String, dynamic>> updateRack({
+    required int rackId,
+    required String status,
+    String notes = '',
+  }) async {
+    final r = await http.patch(
+      Uri.parse('$_base/api/farmers/warehouse/racks/$rackId/'),
+      headers: _authHdrs,
+      body: jsonEncode({
+        'status': status,
+        'notes':  notes,
+      }),
+    ).timeout(const Duration(seconds: 20));
+    return _parseResponse(r);
+  }
+
+  /// GET /api/farmers/warehouse/racks/
+  static Future<List<Map<String, dynamic>>> getRacks() async {
+    final r = await http.get(
+      Uri.parse('$_base/api/farmers/warehouse/racks/'),
+      headers: _authHdrs,
+    ).timeout(const Duration(seconds: 20));
+    final j = _parseResponse(r);
+    final data = j['data'];
+    if (data is List) {
+      return data
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList();
+    }
+    return [];
+  }
+
+  /// GET /api/farmers/warehouse/bookings/
+  static Future<List<Map<String, dynamic>>> getBookings() async {
+    final r = await http.get(
+      Uri.parse('$_base/api/farmers/warehouse/bookings/'),
+      headers: _authHdrs,
+    ).timeout(const Duration(seconds: 20));
+    final j = _parseResponse(r);
+    final data = j['data'];
+    if (data is List) {
+      return data
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList();
+    }
+    return [];
+  }
+
+  /// POST /api/farmers/warehouse/bookings/<id>/decision/
+  static Future<Map<String, dynamic>> bookingDecision({
+    required int bookingId,
+    required String action,
+    String ownerNote = '',
+  }) async {
+    final r = await http.post(
+      Uri.parse('$_base/api/farmers/warehouse/bookings/$bookingId/decision/'),
+      headers: _authHdrs,
+      body: jsonEncode({
+        'action':     action,
+        'owner_note': ownerNote,
+      }),
+    ).timeout(const Duration(seconds: 20));
+    return _parseResponse(r);
+  }
+
+  /// GET /api/farmers/summary/ — full dashboard summary data
+  /// Handles: plain list, {data:[...]}, {data:{...}}, or flat object
+  static Future<Map<String,dynamic>> getDashboardSummary() async {
+    final attempts = [_authHdrs, const {'Accept': 'application/json', 'Content-Type': 'application/json'}];
+    for (final hdrs in attempts) {
+      try {
+        final r = await http.get(
+            Uri.parse('$_base/api/farmers/summary/'),
+            headers: hdrs)
+            .timeout(const Duration(seconds: 20));
+        if (r.statusCode != 200) continue;
+        final j = jsonDecode(r.body);
+
+        // Case 1: API returns a plain list of farmers
+        if (j is List) {
+          return {
+            'farmers':          j.cast<Map<String,dynamic>>(),
+            'total_farmers':    j.length,
+            'active_farmers':   j.where((f) => (f as Map)['status'] == 'Active').length,
+          };
+        }
+
+        if (j is Map<String,dynamic>) {
+          // Case 2: {success, data: [...]}
+          if (j['data'] is List) {
+            final list = (j['data'] as List).cast<Map<String,dynamic>>();
+            return {
+              ...j,
+              'farmers':        list,
+              'total_farmers':  j['total_farmers'] ?? list.length,
+              'active_farmers': j['active_farmers'] ?? list.where((f) => f['status'] == 'Active').length,
+            };
+          }
+          // Case 3: {success, data: {farmers:[...], ...}}
+          if (j['data'] is Map<String,dynamic>) {
+            final inner = j['data'] as Map<String,dynamic>;
+            final list  = (inner['farmers'] as List?)?.cast<Map<String,dynamic>>() ?? [];
+            return {...inner, 'farmers': list};
+          }
+          // Case 4: flat object with farmers key or flat summary
+          return j;
+        }
+      } catch (_) { continue; }
+    }
+    return {};
+  }
+
+  static void logout() => _token = null;
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  WHOLESALER SERVICE  —  /api/farmers/wholesaler/
+// ═══════════════════════════════════════════════════════════════════════════
+class WholesalerService {
+  static String get _base => AppEnv.apiBaseUrl;
+  static String? _token;
+
+  static Map<String,String> get _hdrs => {
+    'Content-Type': 'application/json',
+    'Accept':       'application/json',
+  };
+  static Map<String,String> get _authHdrs => {
+    'Content-Type':  'application/json',
+    'Accept':        'application/json',
+    if (_token != null) 'Authorization': 'Bearer $_token',
+  };
+
+  /// GET /api/farmers/crop-types/ — returns [{id, name}, ...]
+  static Future<List<Map<String,dynamic>>> getCropTypes() async {
+    final r = await http.get(
+        Uri.parse('$_base/api/farmers/crop-types/'),
+        headers: {'Accept': 'application/json'})
+        .timeout(const Duration(seconds: 15));
+    final j = jsonDecode(r.body);
+    if (j is List) return j.cast();
+    return [];
+  }
+
+  /// POST /api/farmers/wholesaler/register/
+  static Future<Map<String,dynamic>> register({
+    required String username,
+    required String fullName,
+    required String businessName,
+    required String phone,
+    required String email,
+    required String password,
+    required String city,
+    required String licenseNumber,
+    required List<int> cropInterestIds,  // INTEGER ids from crop-types API
+    String gstNumber = '',
+  }) async {
+    final r = await http.post(
+      Uri.parse('$_base/api/farmers/wholesaler/register/'),
+      headers: _hdrs,
+      body: jsonEncode({
+        'username':        username,
+        'password':        password,
+        'full_name':       fullName,
+        'business_name':   businessName,
+        'city':            city,
+        'phone':           phone,
+        'email':           email,
+        'license_number':  licenseNumber,
+        'gst_number':      gstNumber,
+        'crop_interests':  cropInterestIds,
+      }),
+    ).timeout(const Duration(seconds: 20));
+    final j = jsonDecode(r.body) as Map<String,dynamic>;
+    final token = (j['data'] as Map<String,dynamic>?)?['access'];
+    if (token is String) _token = token;
+    return j;
+  }
+
+  /// POST /api/farmers/wholesaler/login/
+  static Future<Map<String,dynamic>> login({
+    required String username,
+    required String password,
+  }) async {
+    final r = await http.post(
+      Uri.parse('$_base/api/farmers/wholesaler/login/'),
+      headers: _hdrs,
+      body: jsonEncode({'username': username, 'password': password}),
+    ).timeout(const Duration(seconds: 20));
+    final j = jsonDecode(r.body) as Map<String,dynamic>;
+    final token = (j['data'] as Map<String,dynamic>?)?['access'];
+    if (token is String) _token = token;
+    return j;
+  }
+
+  /// GET /api/farmers/wholesaler/farmers/
+  static Future<List<Map<String,dynamic>>> getFarmerListings() async {
+    final r = await http.get(
+        Uri.parse('$_base/api/farmers/wholesaler/farmers/'),
+        headers: _authHdrs)
+        .timeout(const Duration(seconds: 20));
+    final j = jsonDecode(r.body);
+    if (j is Map && j['data'] is List) return (j['data'] as List).cast();
+    if (j is List) return j.cast();
+    return [];
+  }
+
+  /// GET /api/farmers/wholesaler/crops/
+  static Future<List<Map<String,dynamic>>> getAvailableCrops() async {
+    final r = await http.get(
+        Uri.parse('$_base/api/farmers/wholesaler/crops/'),
+        headers: _authHdrs)
+        .timeout(const Duration(seconds: 20));
+    final j = jsonDecode(r.body);
+    if (j is Map && j['data'] is List) return (j['data'] as List).cast();
+    if (j is List) return j.cast();
+    return [];
+  }
+
+  static void logout() => _token = null;
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  TRANSPORT SERVICE  —  /api/transport/
+// ═══════════════════════════════════════════════════════════════════════════
+class TransportService {
+  static String get _base => AppEnv.apiBaseUrl;
+  static String? _token;
+  static String? _refresh;
+
+  static Map<String,String> get _hdrs => {
+    'Content-Type': 'application/json',
+    'Accept':       'application/json',
+  };
+  static Map<String,String> get _authHdrs => {
+    'Content-Type':  'application/json',
+    'Accept':        'application/json',
+    if (_token != null) 'Authorization': 'Bearer $_token',
+  };
+
+  /// POST /api/transport/register/
+  static Future<Map<String,dynamic>> register({
+    required String username,
+    required String password,
+    required String name,
+    required String location,
+    required String phone,
+    required String email,
+    required String licenseNumber,
+    required String vehicleNumber,
+    required String vehicleCategory,
+  }) async {
+    final r = await http.post(
+      Uri.parse('$_base/api/transport/register/'),
+      headers: _hdrs,
+      body: jsonEncode({
+        'username':         username,
+        'password':         password,
+        'name':             name,
+        'location':         location,
+        'phone':            phone,
+        'email':            email,
+        'license_number':   licenseNumber,
+        'vehicle_number':   vehicleNumber,
+        'vehicle_category': vehicleCategory,
+      }),
+    ).timeout(const Duration(seconds: 20));
+    final j = jsonDecode(r.body) as Map<String,dynamic>;
+    _cacheTokens(j);
+    return j;
+  }
+
+  /// POST /api/transport/login/
+  /// Tries username first; if invalid credentials, retries with phone_number
+  static Future<Map<String,dynamic>> login({
+    required String credential,  // accepts username OR phone number
+    required String password,
+  }) async {
+    // Try 1: send as username
+    var r = await http.post(
+      Uri.parse('$_base/api/transport/login/'),
+      headers: _hdrs,
+      body: jsonEncode({'username': credential, 'password': password}),
+    ).timeout(const Duration(seconds: 20));
+    var j = jsonDecode(r.body) as Map<String,dynamic>;
+
+    // If invalid credentials and looks like a phone number, retry with phone_number field
+    final failed = j['success'] == false ||
+        r.statusCode == 400 || r.statusCode == 401;
+    final looksLikePhone = RegExp(r'^\d{10,}$').hasMatch(credential);
+    if (failed && looksLikePhone) {
+      r = await http.post(
+        Uri.parse('$_base/api/transport/login/'),
+        headers: _hdrs,
+        body: jsonEncode({'phone_number': credential, 'password': password}),
+      ).timeout(const Duration(seconds: 20));
+      j = jsonDecode(r.body) as Map<String,dynamic>;
+    }
+
+    _cacheTokens(j);
+    return j;
+  }
+
+  /// GET /api/transport/profile/
+  static Future<Map<String,dynamic>> getProfile() async {
+    final r = await http.get(
+        Uri.parse('$_base/api/transport/profile/'),
+        headers: _authHdrs)
+        .timeout(const Duration(seconds: 20));
+    final j = jsonDecode(r.body) as Map<String,dynamic>;
+    return (j['data'] as Map<String,dynamic>?) ?? j;
+  }
+
+  /// PATCH /api/transport/profile/
+  static Future<Map<String,dynamic>> updateProfile(Map<String,dynamic> fields) async {
+    final r = await http.patch(
+      Uri.parse('$_base/api/transport/profile/'),
+      headers: _authHdrs,
+      body: jsonEncode(fields),
+    ).timeout(const Duration(seconds: 20));
+    return jsonDecode(r.body) as Map<String,dynamic>;
+  }
+
+  /// POST /api/farmers/token/refresh/
+  static Future<void> refreshToken() async {
+    if (_refresh == null) return;
+    final r = await http.post(
+      Uri.parse('$_base/api/farmers/token/refresh/'),
+      headers: _hdrs,
+      body: jsonEncode({'refresh': _refresh}),
+    ).timeout(const Duration(seconds: 15));
+    final j = jsonDecode(r.body) as Map<String,dynamic>;
+    if (j['access'] is String) _token = j['access'];
+  }
+
+  /// POST /api/farmers/logout/
+  static Future<void> logout() async {
+    if (_refresh != null) {
+      try {
+        await http.post(Uri.parse('$_base/api/farmers/logout/'),
+            headers: _authHdrs,
+            body: jsonEncode({'refresh': _refresh}))
+            .timeout(const Duration(seconds: 10));
+      } catch (_) {}
+    }
+    _token   = null;
+    _refresh = null;
+  }
+
+  static void _cacheTokens(Map<String,dynamic> j) {
+    final data = j['data'] as Map<String,dynamic>?;
+    _token   = data?['access']  as String? ?? j['access']  as String?;
+    _refresh = data?['refresh'] as String? ?? j['refresh'] as String?;
+  }
+}
