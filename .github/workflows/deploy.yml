@@ -46,18 +46,18 @@ jobs:
           GEMINI_KEY:    ${{ secrets.GEMINI_API_KEY }}
           WEATHER_KEY:   ${{ secrets.OPENWEATHER_API_KEY }}
         run: |
-          printf "GEMINI_API_KEY=%s\n"         "$GEMINI_KEY"    >  $GITHUB_WORKSPACE/assets/.env
-          printf "OPENWEATHER_API_KEY=%s\n"    "$WEATHER_KEY"   >> $GITHUB_WORKSPACE/assets/.env
-          printf "API_BASE_URL=%s\n"           "https://cropeye-mobilebackend-production.up.railway.app" >> $GITHUB_WORKSPACE/assets/.env
-          printf "PLOT_LAYER_BASE_URL=%s\n"    "https://cropoappapis.up.railway.app"  >> $GITHUB_WORKSPACE/assets/.env
-          printf "AGMARKNET_API_KEY=%s\n"      "579b464db66ec23bdd000001cdd3946e44ce4aad7209ff7b23ac571b" >> $GITHUB_WORKSPACE/assets/.env
-          printf "GOOGLE_PLACES_API_KEY=%s\n"  "AIzaSyB2PQz5VYlloUGJEQBAw0hXhBLxO51EIrE" >> $GITHUB_WORKSPACE/assets/.env
-          printf "HF_SCANNER_BASE_URL=%s\n"    "https://sarveshaiml-fruit-grape-counter.hf.space" >> $GITHUB_WORKSPACE/assets/.env
-          printf "CHATBOT_URL=%s\n"            "https://planetdevm-mobile-chatbot.hf.space" >> $GITHUB_WORKSPACE/assets/.env
-          printf "SOIL_PARAM_API_URL=%s\n"     "https://cropoappapis.up.railway.app"  >> $GITHUB_WORKSPACE/assets/.env
-          printf "FACE_AUTH_URL=%s\n"          "http://192.168.42.58:5000"            >> $GITHUB_WORKSPACE/assets/.env
-          echo "✅ .env written:"
-          cat $GITHUB_WORKSPACE/assets/.env | sed 's/=.*/=***/' # print keys only, hide values
+          printf "GEMINI_API_KEY=%s\n"         "$GEMINI_KEY"    >  $GITHUB_WORKSPACE/assets/app.env
+          printf "OPENWEATHER_API_KEY=%s\n"    "$WEATHER_KEY"   >> $GITHUB_WORKSPACE/assets/app.env
+          printf "API_BASE_URL=%s\n"           "https://cropeye-mobilebackend-production.up.railway.app" >> $GITHUB_WORKSPACE/assets/app.env
+          printf "PLOT_LAYER_BASE_URL=%s\n"    "https://cropoappapis.up.railway.app"  >> $GITHUB_WORKSPACE/assets/app.env
+          printf "AGMARKNET_API_KEY=%s\n"      "579b464db66ec23bdd000001cdd3946e44ce4aad7209ff7b23ac571b" >> $GITHUB_WORKSPACE/assets/app.env
+          printf "GOOGLE_PLACES_API_KEY=%s\n"  "AIzaSyB2PQz5VYlloUGJEQBAw0hXhBLxO51EIrE" >> $GITHUB_WORKSPACE/assets/app.env
+          printf "HF_SCANNER_BASE_URL=%s\n"    "https://sarveshaiml-fruit-grape-counter.hf.space" >> $GITHUB_WORKSPACE/assets/app.env
+          printf "CHATBOT_URL=%s\n"            "https://planetdevm-mobile-chatbot.hf.space" >> $GITHUB_WORKSPACE/assets/app.env
+          printf "SOIL_PARAM_API_URL=%s\n"     "https://cropoappapis.up.railway.app"  >> $GITHUB_WORKSPACE/assets/app.env
+          printf "FACE_AUTH_URL=%s\n"          "http://192.168.42.58:5000"            >> $GITHUB_WORKSPACE/assets/app.env
+          echo "✅ app.env written:"
+          cat $GITHUB_WORKSPACE/assets/app.env | sed 's/=.*/=***/' # print keys only, hide values
 
       # ── 6. Install dependencies ───────────────────────────────────────────────
       - name: Flutter pub get
