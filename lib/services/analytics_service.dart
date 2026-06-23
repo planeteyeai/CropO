@@ -1,8 +1,8 @@
 import 'package:firebase_analytics/firebase_analytics.dart';
-import 'package:firebase_crashlytics/firebase_crashlytics.dart';
+import 'package:flutter/foundation.dart';
 
 /// Central analytics service for CropO.
-/// Wraps Firebase Analytics + Crashlytics.
+/// Wraps Firebase Analytics.
 class AnalyticsService {
   AnalyticsService._();
   static final AnalyticsService instance = AnalyticsService._();
@@ -146,15 +146,15 @@ class AnalyticsService {
     );
   }
 
-  // ─── Errors / Crashes ─────────────────────────────────────────────────────
+  // ─── Errors ───────────────────────────────────────────────────────────────
 
   Future<void> recordError(dynamic error, StackTrace? stack,
       {String? reason}) async {
-    await FirebaseCrashlytics.instance
-        .recordError(error, stack, reason: reason, fatal: false);
+    // Crashlytics removed — log to console only
+    debugPrint('Analytics error: $error');
   }
 
   Future<void> setFarmerIdForCrashlytics(int farmerId) async {
-    await FirebaseCrashlytics.instance.setUserIdentifier(farmerId.toString());
+    // Crashlytics removed — no-op
   }
 }
