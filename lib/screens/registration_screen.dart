@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'dart:async' show unawaited;
 import '../constants/app_strings.dart';
 import 'package:intl/intl.dart';
 import 'package:latlong2/latlong.dart';
@@ -6,6 +7,7 @@ import '../constants/app_constants.dart';
 import '../constants/crop_data.dart';
 import '../services/api_service.dart';
 import '../widgets/common_widgets.dart';
+import '../services/analytics_service.dart';
 import 'map_plot_screen.dart';
 import 'face_auth_screen.dart';
 
@@ -121,6 +123,18 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
       // ── Step 3: Proceed directly to dashboard — skip face enroll at registration
       // User can register face later from Profile Settings.
       setState(() { _loading = false; _showMap = false; });
+
+      // Analytics: log registration + plot added with geo data
+      unawaited(AnalyticsService.instance.logSignUp(method: 'phone'));
+      unawaited(AnalyticsService.instance.logPlotAdded(
+        cropType: _cropType,
+        irrigationType: _irrigation,
+        state: _state.text.trim(),
+        district: _district.text.trim(),
+        taluka: _taluka.text.trim(),
+        village: _village.text.trim(),
+      ));
+
       widget.onComplete(completeData);
     } catch (e) {
       setState(() { _loading = false; _error = ApiService.friendlyError(e); _showMap = false; });

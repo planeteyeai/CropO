@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_crashlytics/firebase_crashlytics.dart';
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:convert';
 import 'dart:math' as math;
@@ -20,6 +23,8 @@ import 'services/api_service.dart';
 import 'services/soil_param_api.dart';
 import 'services/streak_service.dart';
 import 'services/notification_service.dart';
+import 'services/analytics_service.dart';
+import 'firebase_options.dart';
 
 // Global locale notifier — persisted in SharedPreferences
 final ValueNotifier<Locale> appLocale = ValueNotifier(const Locale('en'));
@@ -30,6 +35,7 @@ const _kLocaleKey = 'app_locale_code';
 Future<void> saveLocale(String languageCode) async {
   final prefs = await SharedPreferences.getInstance();
   await prefs.setString(_kLocaleKey, languageCode);
+  AnalyticsService.instance.logLanguageChanged(languageCode: languageCode);
 }
 
 /// Load persisted locale — called once in main() before runApp
@@ -42,6 +48,19 @@ Future<Locale> loadLocale() async {
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // Firebase init — must be before runApp
+  await Firebase.initializeApp(
+    options: DefaultFirebaseOptions.currentPlatform,
+  );
+
+  // Send Flutter errors to Crashlytics automatically
+  FlutterError.onError = FirebaseCrashlytics.instance.recordFlutterFatalError;
+  PlatformDispatcher.instance.onError = (error, stack) {
+    FirebaseCrashlytics.instance.recordError(error, stack, fatal: true);
+    return true;
+  };
+
   await dotenv.load(fileName: 'assets/app.env', isOptional: true);
   SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
@@ -77,6 +96,7 @@ class CropEyeApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: AppTheme.theme,
       locale: locale,
+      navigatorObservers: [AnalyticsService.instance.observer],
       supportedLocales: const [
         Locale('en'),
         Locale('hi'),

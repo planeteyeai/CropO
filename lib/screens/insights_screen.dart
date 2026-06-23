@@ -10,6 +10,7 @@ import '../services/water_remain_api.dart';
 import 'ai_recommendation_centre.dart';
 import 'alert_feed_screen.dart' show ActionableAlert;
 import 'market_storage_screen.dart';
+import '../services/analytics_service.dart';
 
 // ═══════════════════════════════════════════════════════════════════════════
 //  FARM INSIGHTS  —  Live data from PlotLayerApi + WeatherService
@@ -94,6 +95,9 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
   @override
   void initState() {
     super.initState();
+    // Log insights opened
+    AnalyticsService.instance.logInsightsOpened(
+        cropType: widget.field?.crop ?? 'Unknown');
     _loadAll();
     _entryCtrl = AnimationController(vsync: this,
         duration: const Duration(milliseconds: 1000))..forward();

@@ -11,6 +11,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../config/app_env.dart';
 import '../constants/app_constants.dart';
 import '../services/api_service.dart';
+import '../services/analytics_service.dart';
 
 // ═══════════════════════════════════════════════════════════════════════════
 //  MARKET & STORAGE FINDER  —  powered by OpenStreetMap / Overpass API
@@ -276,6 +277,7 @@ class _MarketStorageScreenState extends State<MarketStorageScreen>
     super.initState();
     _entryCtrl = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 700))..forward();
+    AnalyticsService.instance.logMarketViewed();
     _fetchPlaces();
     _fetchHistory();
     _fetchRegisteredWarehouses();

@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 import '../constants/app_constants.dart';
 import '../config/app_env.dart';
 import '../services/api_service.dart';
+import '../services/analytics_service.dart';
 
 // ═══════════════════════════════════════════════════════════════════════════
 //  CROPEYE CHATBOT SCREEN
@@ -42,6 +43,9 @@ class _ChatbotScreenState extends State<ChatbotScreen>
     _typingCtrl = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 600))
       ..repeat(reverse: true);
+
+    // Log chatbot opened
+    AnalyticsService.instance.logChatbotOpened();
 
     // Welcome message
     _messages.add(_ChatMessage(

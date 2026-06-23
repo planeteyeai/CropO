@@ -9,6 +9,7 @@ import 'package:speech_to_text/speech_to_text.dart' as stt;
 import '../config/app_env.dart';
 import '../constants/app_constants.dart';
 import 'alert_feed_screen.dart';
+import '../services/analytics_service.dart';
 
 // ═══════════════════════════════════════════════════════════════════════════
 //  AI RECOMMENDATION CENTRE
@@ -47,6 +48,8 @@ class _AiRecommendationCentreState extends State<AiRecommendationCentre>
   void initState() {
     super.initState();
     _tabs = TabController(length: 3, vsync: this);
+    AnalyticsService.instance.logAiRecommendationViewed(
+        category: widget.field.crop);
   }
 
   @override
@@ -752,6 +755,7 @@ class _VisionTabState extends State<_VisionTab> {
   Future<void> _analyse() async {
     if (_processing || !_camReady) return;
     setState(() => _processing = true);
+    AnalyticsService.instance.logAiScanUsed(cropType: widget.field.crop);
 
     try {
       final xfile = await _cam!.takePicture();
