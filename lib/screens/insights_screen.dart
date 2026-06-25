@@ -10,7 +10,11 @@ import '../services/water_remain_api.dart';
 import 'ai_recommendation_centre.dart';
 import 'alert_feed_screen.dart' show ActionableAlert;
 import 'market_storage_screen.dart';
-import '../services/analytics_service.dart';
+
+// ── Global applied-recommendations store (survives panel navigation) ────────
+// Key = recommendation title. Value = applied timestamp string.
+final Map<String, String> appliedRecommendations = {};
+
 
 // ═══════════════════════════════════════════════════════════════════════════
 //  FARM INSIGHTS  —  Live data from PlotLayerApi + WeatherService
@@ -48,6 +52,8 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
 
   // ── Live data ─────────────────────────────────────────────────────────────
   WeatherData?        _weather;
+  TempForecastResult? _tempForecast;  // hourly + 7-day from TemperatureApi
+  bool _tempLoading = true;
   PlotLayerResponse?  _waterData;   // irrigation / NDWI
   PlotLayerResponse?  _pestData;    // pest analysis
   SoilNpkResult?      _npkData;     // nitrogen, phosphorus, potassium
@@ -95,9 +101,6 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
   @override
   void initState() {
     super.initState();
-    // Log insights opened
-    AnalyticsService.instance.logInsightsOpened(
-        cropType: widget.field?.crop ?? 'Unknown');
     _loadAll();
     _entryCtrl = AnimationController(vsync: this,
         duration: const Duration(milliseconds: 1000))..forward();
@@ -181,6 +184,13 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
       if (mounted) setState(() { _weather = d; _weatherLoading = false; });
     }).catchError((_) {
       if (mounted) setState(() { _weatherLoading = false; });
+    });
+
+    // Temperature API — hourly today + 7-day forecast
+    TemperatureApi.fetch(lat, lon).then((r) {
+      if (mounted) setState(() { _tempForecast = r; _tempLoading = false; });
+    }).catchError((_) {
+      if (mounted) setState(() { _tempLoading = false; });
     });
 
     // Water uptake → Irrigation Depth Analysis (existing NDWI layer)
@@ -624,6 +634,7 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
       pageBuilder: (_, __, ___) => _FieldDetailScreen(
         insight:             insight,
         weather:             _weather,
+        tempForecast:        _tempForecast,
         soilData:            widget.soilData,
         waterData:           _waterData,
         pestData:            _pestData,
@@ -743,46 +754,47 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
               padding: const EdgeInsets.fromLTRB(16, 20, 16, 32),
               sliver: SliverList(delegate: SliverChildListDelegate([
 
-                // ── Field Analysis Grid ──────────────────────────────────
+                // ── Field Analysis — premium animated micro-scenes ───────
                 _buildSectionHeader(0, 'Field Analysis', 'Tap for deep dive'),
-                const SizedBox(height: 10),
-                GridView.builder(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 2, crossAxisSpacing: 8,
-                    mainAxisSpacing: 8, childAspectRatio: 1.65,
-                  ),
-                  itemCount: insights.length,
-                  itemBuilder: (_, i) => _FieldAnalysisCard(
-                    data: insights[i],
-                    onTap: () => _openDetailScreen(context, insights[i]),
-                  ),
+                const SizedBox(height: 12),
+
+                // Irrigation card + inline recommendation
+                _PremiumFieldCard(
+                  data: insights[0],
+                  onTap: () => _openDetailScreen(context, insights[0]),
+                ),
+                _InlineRecommendationBanner(rec: recs[0]),
+                const SizedBox(height: 14),
+
+                // Pest card + inline recommendation
+                _PremiumFieldCard(
+                  data: insights[1],
+                  onTap: () => _openDetailScreen(context, insights[1]),
+                ),
+                _InlineRecommendationBanner(rec: recs[1]),
+                const SizedBox(height: 14),
+
+                // Nutrients card + inline recommendation
+                _PremiumFieldCard(
+                  data: insights[2],
+                  onTap: () => _openDetailScreen(context, insights[2]),
+                ),
+                _InlineRecommendationBanner(rec: recs[2]),
+                const SizedBox(height: 14),
+
+                // Weather card
+                _PremiumFieldCard(
+                  data: insights[3],
+                  onTap: () => _openDetailScreen(context, insights[3]),
                 ),
 
-                const SizedBox(height: 24),
+                const SizedBox(height: 28),
 
-                // ── AI Recommendations → opens AI Recommendation Centre ──
-                _buildSectionHeader(1, 'AI Recommendations', 'Prioritised actions'),
-                const SizedBox(height: 10),
-
-                // Show preview tiles
-                ...recs.asMap().entries.map((e) =>
-                    _buildRecommendationTile(e.value, e.key + 2)),
-
-                const SizedBox(height: 24),
-
-                // ── Soil summary ─────────────────────────────────────────
                 _buildSectionHeader(4, 'Soil Summary', '', key: _soilSummaryKey),
                 const SizedBox(height: 10),
                 _buildSoilTrendsGraph(),
 
                 const SizedBox(height: 28),
-
-                // ── Market & Storage ─────────────────────────────────────
-                _buildSectionHeader(5, 'Market & Storage', 'Nearby facilities'),
-                const SizedBox(height: 10),
-                _buildMarketStorageEntry(),
 
               ])),
             ),
@@ -1644,104 +1656,1193 @@ class _MoistureZonePainter extends CustomPainter {
   bool shouldRepaint(_) => false;
 }
 
+
 // ═══════════════════════════════════════════════════════════════════════════
-//  FIELD ANALYSIS CARD
+//  PREMIUM FIELD ANALYSIS CARD  — Animated micro-scene per crop metric
 // ═══════════════════════════════════════════════════════════════════════════
-class _FieldAnalysisCard extends StatefulWidget {
+
+class _PremiumFieldCard extends StatefulWidget {
   final Map<String, dynamic> data;
   final VoidCallback onTap;
-  const _FieldAnalysisCard({required this.data, required this.onTap});
-  @override State<_FieldAnalysisCard> createState() => _FieldAnalysisCardState();
+  const _PremiumFieldCard({required this.data, required this.onTap});
+  @override State<_PremiumFieldCard> createState() => _PremiumFieldCardState();
 }
 
-class _FieldAnalysisCardState extends State<_FieldAnalysisCard>
-    with SingleTickerProviderStateMixin {
-  late AnimationController _ctrl;
-  late Animation<double> _scale;
+class _PremiumFieldCardState extends State<_PremiumFieldCard>
+    with TickerProviderStateMixin {
+  late AnimationController _waveCtrl;
+  late AnimationController _pulseCtrl;
+  late AnimationController _floatCtrl;
+  late AnimationController _pressCtrl;
+  late Animation<double>   _scaleAnim;
+  bool _pressed = false;
+
   @override
   void initState() {
     super.initState();
-    _ctrl = AnimationController(vsync: this,
-        duration: const Duration(milliseconds: 150));
-    _scale = Tween<double>(begin: 1.0, end: 0.96)
-        .animate(CurvedAnimation(parent: _ctrl, curve: Curves.easeInOut));
+    _waveCtrl  = AnimationController(vsync: this, duration: const Duration(seconds: 3))..repeat();
+    _pulseCtrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 1400))..repeat(reverse: true);
+    _floatCtrl = AnimationController(vsync: this, duration: const Duration(seconds: 4))..repeat(reverse: true);
+    _pressCtrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 120));
+    _scaleAnim = Tween<double>(begin: 1.0, end: 0.97)
+        .animate(CurvedAnimation(parent: _pressCtrl, curve: Curves.easeInOut));
   }
-  @override void dispose() { _ctrl.dispose(); super.dispose(); }
+
+  @override
+  void dispose() {
+    _waveCtrl.dispose(); _pulseCtrl.dispose();
+    _floatCtrl.dispose(); _pressCtrl.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final d = widget.data;
-    final color      = d['color']       as Color;
-    final gradColors = d['gradColors']  as List<Color>;
-    final progress   = (d['progress']   as double).clamp(0.0, 1.0);
-    final loading    = d['loading']     as bool;
+    final d       = widget.data;
+    final apiType = d['apiType'] as String;
+    final color   = d['color'] as Color;
+    final status  = d['status'] as String;
+    final statusColor = d['statusColor'] as Color;
+    final progress    = (d['progress'] as double).clamp(0.0, 1.0);
+    final loading     = d['loading'] as bool;
 
     return ScaleTransition(
-      scale: _scale,
+      scale: _scaleAnim,
       child: GestureDetector(
-        onTapDown: (_) => _ctrl.forward(),
-        onTapUp: (_) { _ctrl.reverse(); widget.onTap(); },
-        onTapCancel: () => _ctrl.reverse(),
-        child: Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: Colors.transparent,
-            borderRadius: BorderRadius.circular(16),
-          ),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min, children: [
-            Row(children: [
-              Container(
-                width: 32, height: 32,
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(colors: gradColors,
-                      begin: Alignment.topLeft, end: Alignment.bottomRight),
-                  borderRadius: BorderRadius.circular(9),
-                ),
-                child: Center(child: Text(d['icon'] as String,
-                    style: const TextStyle(fontSize: 16))),
+        onTapDown: (_) { _pressCtrl.forward(); setState(() => _pressed = true); },
+        onTapUp:   (_) { _pressCtrl.reverse(); setState(() => _pressed = false); widget.onTap(); },
+        onTapCancel: () { _pressCtrl.reverse(); setState(() => _pressed = false); },
+        child: AnimatedBuilder(
+          animation: Listenable.merge([_waveCtrl, _pulseCtrl, _floatCtrl]),
+          builder: (context, _) {
+            return Container(
+              height: 200,
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(24),
+                boxShadow: [
+                  BoxShadow(color: color.withOpacity(0.18), blurRadius: 20, offset: const Offset(0, 8)),
+                  BoxShadow(color: Colors.black.withOpacity(0.06), blurRadius: 12, offset: const Offset(0, 3)),
+                ],
               ),
-              const Spacer(),
-              if (loading)
-                SizedBox(width: 14, height: 14,
-                    child: CircularProgressIndicator(strokeWidth: 2, color: color))
-              else
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              clipBehavior: Clip.hardEdge,
+              child: Stack(children: [
+                // Background gradient
+                Positioned.fill(child: Container(
                   decoration: BoxDecoration(
-                    color: (d['statusColor'] as Color).withOpacity(0.12),
-                    borderRadius: BorderRadius.circular(6),
+                    gradient: LinearGradient(
+                      colors: [color.withOpacity(0.08), color.withOpacity(0.02)],
+                      begin: Alignment.topLeft, end: Alignment.bottomRight,
+                    ),
                   ),
-                  child: Text(d['status'] as String,
-                      style: TextStyle(fontSize: 8, fontWeight: FontWeight.w900,
-                          color: d['statusColor'] as Color, letterSpacing: 0.5)),
+                )),
+
+                // Animated micro-scene
+                Positioned.fill(child: _buildMicroScene(apiType, color, progress, loading)),
+
+                // Glassmorphism overlay bottom
+                Positioned(left: 0, right: 0, bottom: 0,
+                  child: Container(
+                    padding: const EdgeInsets.fromLTRB(16, 20, 16, 14),
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [Colors.white.withOpacity(0.0), Colors.white.withOpacity(0.95)],
+                        begin: Alignment.topCenter, end: Alignment.bottomCenter,
+                      ),
+                    ),
+                    child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                        Text(d['label'] as String, style: TextStyle(
+                            fontSize: 9.5, fontWeight: FontWeight.w700,
+                            color: color, letterSpacing: 0.8)),
+                        const SizedBox(height: 2),
+                        Text(d['title'] as String, style: const TextStyle(
+                            fontSize: 15, fontWeight: FontWeight.w900,
+                            color: AppColors.textDark, height: 1.2)),
+                      ])),
+                      const SizedBox(width: 10),
+                      Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: [
+                        if (loading)
+                          SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: color))
+                        else
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: statusColor.withOpacity(0.13),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: statusColor.withOpacity(0.3)),
+                            ),
+                            child: Text(status, style: TextStyle(
+                                fontSize: 9, fontWeight: FontWeight.w900,
+                                color: statusColor, letterSpacing: 0.6)),
+                          ),
+                        const SizedBox(height: 4),
+                        Row(children: [
+                          Text('Deep dive', style: TextStyle(fontSize: 9.5, color: color, fontWeight: FontWeight.w700)),
+                          const SizedBox(width: 2),
+                          Icon(Icons.arrow_forward_ios_rounded, size: 9, color: color),
+                        ]),
+                      ]),
+                    ]),
+                  ),
                 ),
-            ]),
-            const SizedBox(height: 6),
-            Text(d['label'] as String, style: const TextStyle(fontSize: 9,
-                fontWeight: FontWeight.w700, color: AppColors.textLight,
-                letterSpacing: 0.5)),
-            const SizedBox(height: 2),
-            Text(d['title'] as String, style: const TextStyle(fontSize: 11,
-                fontWeight: FontWeight.w900, color: AppColors.textDark, height: 1.2),
-                maxLines: 2, overflow: TextOverflow.ellipsis),
-            const Spacer(),
-            Row(children: [
-              Expanded(child: ClipRRect(
-                borderRadius: BorderRadius.circular(3),
-                child: LinearProgressIndicator(
-                  value: loading ? null : progress,
-                  minHeight: 4,
-                  backgroundColor: color.withOpacity(0.12),
-                  valueColor: AlwaysStoppedAnimation<Color>(color),
-                ),
-              )),
-              const SizedBox(width: 6),
-              const Icon(Icons.chevron_right, size: 14, color: AppColors.textLight),
-            ]),
-          ]),
+              ]),
+            );
+          },
         ),
       ),
+    );
+  }
+
+  Widget _buildMicroScene(String apiType, Color color, double progress, bool loading) {
+    switch (apiType) {
+      case 'water':     return _IrrigationScene(wave: _waveCtrl.value, pulse: _pulseCtrl.value, float: _floatCtrl.value, progress: progress, loading: loading);
+      case 'pest':      return _PestScene(wave: _waveCtrl.value, pulse: _pulseCtrl.value, float: _floatCtrl.value, progress: progress, loading: loading);
+      case 'nutrient':  return _NutrientScene(wave: _waveCtrl.value, pulse: _pulseCtrl.value, float: _floatCtrl.value, progress: progress, loading: loading);
+      case 'weather':   return _WeatherScene(wave: _waveCtrl.value, pulse: _pulseCtrl.value, float: _floatCtrl.value, progress: progress, loading: loading);
+      default:          return const SizedBox();
+    }
+  }
+}
+
+// ── Inline recommendation banner below each card ──────────────────────────
+class _InlineRecommendationBanner extends StatefulWidget {
+  final Map<String, dynamic> rec;
+  const _InlineRecommendationBanner({required this.rec});
+  @override State<_InlineRecommendationBanner> createState() => _InlineRecommendationBannerState();
+}
+
+class _InlineRecommendationBannerState extends State<_InlineRecommendationBanner>
+    with SingleTickerProviderStateMixin {
+  late AnimationController _checkCtrl;
+  late Animation<double> _checkScale;
+
+  bool get _applied => appliedRecommendations.containsKey(widget.rec['title']);
+
+  @override
+  void initState() {
+    super.initState();
+    _checkCtrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 300));
+    _checkScale = Tween<double>(begin: 0.0, end: 1.0)
+        .animate(CurvedAnimation(parent: _checkCtrl, curve: Curves.elasticOut));
+    if (_applied) _checkCtrl.value = 1.0;
+  }
+
+  @override void dispose() { _checkCtrl.dispose(); super.dispose(); }
+
+  void _toggleApplied() {
+    final title = widget.rec['title'] as String;
+    setState(() {
+      if (_applied) {
+        appliedRecommendations.remove(title);
+        _checkCtrl.reverse();
+      } else {
+        final now = DateTime.now();
+        appliedRecommendations[title] = '${now.day}/${now.month} ${now.hour.toString().padLeft(2,'0')}:${now.minute.toString().padLeft(2,'0')}';
+        _checkCtrl.forward();
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final color    = widget.rec['color'] as Color;
+    final priority = (widget.rec['priority'] as String).toUpperCase();
+    final applied  = _applied;
+
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 250),
+      margin: const EdgeInsets.only(top: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: applied ? const Color(0xFF1B5E20).withOpacity(0.07) : color.withOpacity(0.06),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: applied ? const Color(0xFF2E7D32).withOpacity(0.4) : color.withOpacity(0.18),
+          width: applied ? 1.5 : 1.0,
+        ),
+      ),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+        // Icon
+        Container(
+          width: 28, height: 28,
+          decoration: BoxDecoration(color: color.withOpacity(0.12), shape: BoxShape.circle),
+          child: Center(child: Text(widget.rec['icon'] as String,
+              style: const TextStyle(fontSize: 14))),
+        ),
+        const SizedBox(width: 10),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Text(widget.rec['title'] as String, style: TextStyle(
+                fontSize: 11.5, fontWeight: FontWeight.w800,
+                color: applied ? const Color(0xFF2E7D32) : color,
+                decoration: applied ? TextDecoration.lineThrough : null)),
+            const Spacer(),
+            if (applied)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                    color: const Color(0xFF2E7D32).withOpacity(0.12),
+                    borderRadius: BorderRadius.circular(5)),
+                child: const Text('APPLIED', style: TextStyle(
+                    fontSize: 8, fontWeight: FontWeight.w900,
+                    color: Color(0xFF2E7D32), letterSpacing: 0.5)),
+              )
+            else
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                    color: color.withOpacity(0.12), borderRadius: BorderRadius.circular(5)),
+                child: Text(priority, style: TextStyle(
+                    fontSize: 8, fontWeight: FontWeight.w900, color: color, letterSpacing: 0.5)),
+              ),
+          ]),
+          const SizedBox(height: 3),
+          Text(widget.rec['text'] as String, style: TextStyle(
+              fontSize: 11, fontWeight: FontWeight.w500,
+              color: applied ? AppColors.textLight : AppColors.textMedium,
+              height: 1.4),
+              maxLines: 2, overflow: TextOverflow.ellipsis),
+        ])),
+      ]),
+    );
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  MICRO-SCENE PAINTERS
+// ═══════════════════════════════════════════════════════════════════════════
+
+// ── 1. IRRIGATION SCENE ────────────────────────────────────────────────────
+class _IrrigationScene extends StatelessWidget {
+  final double wave, pulse, float, progress;
+  final bool loading;
+  const _IrrigationScene({required this.wave, required this.pulse, required this.float, required this.progress, required this.loading});
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      painter: _IrrigationPainter(wave: wave, pulse: pulse, float: float, progress: progress),
+      child: Container(),
+    );
+  }
+}
+
+class _IrrigationPainter extends CustomPainter {
+  final double wave, pulse, float, progress;
+  _IrrigationPainter({required this.wave, required this.pulse, required this.float, required this.progress});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rng = Random(42);
+    final w = size.width; final h = size.height;
+
+    // Sky gradient background
+    final skyGrad = Paint()..shader = LinearGradient(
+      colors: [const Color(0xFFE3F2FD), const Color(0xFFB3E5FC)],
+      begin: Alignment.topCenter, end: Alignment.bottomCenter,
+    ).createShader(Rect.fromLTWH(0, 0, w, h));
+    canvas.drawRect(Rect.fromLTWH(0, 0, w, h), skyGrad);
+
+    // Soil base
+    final soilY = h * 0.62;
+    final moisture = progress.clamp(0.0, 1.0);
+    final soilColor = Color.lerp(const Color(0xFFD7CCC8), const Color(0xFF5D4037), moisture)!;
+    final soilPaint = Paint()..color = soilColor;
+    canvas.drawRect(Rect.fromLTRB(0, soilY, w, h), soilPaint);
+
+    // Soil texture lines
+    final soilLinePaint = Paint()..color = Colors.black.withOpacity(0.06)..strokeWidth = 1;
+    for (var i = 0; i < 5; i++) {
+      final y = soilY + i * 8.0;
+      canvas.drawLine(Offset(0, y), Offset(w, y), soilLinePaint);
+    }
+
+    // Animated water level in soil
+    final waterLevel = soilY + (h - soilY) * (1 - moisture * 0.6);
+    final waterPaint = Paint()..shader = LinearGradient(
+      colors: [const Color(0xFF0288D1).withOpacity(0.35), const Color(0xFF0288D1).withOpacity(0.15)],
+      begin: Alignment.topCenter, end: Alignment.bottomCenter,
+    ).createShader(Rect.fromLTRB(0, waterLevel, w, h));
+    canvas.drawRect(Rect.fromLTRB(0, waterLevel, w, h), waterPaint);
+
+    // Water waves
+    for (var waveIdx = 0; waveIdx < 2; waveIdx++) {
+      final path = Path();
+      final waveY = waterLevel + waveIdx * 6.0;
+      path.moveTo(0, waveY);
+      for (var x = 0.0; x <= w; x += 2) {
+        final y = waveY + sin((x / w * 2 * pi) + wave * 2 * pi + waveIdx * pi) * 3.0;
+        path.lineTo(x, y);
+      }
+      path.lineTo(w, h); path.lineTo(0, h); path.close();
+      canvas.drawPath(path, Paint()
+        ..color = const Color(0xFF0288D1).withOpacity(0.18 - waveIdx * 0.06)
+        ..style = PaintingStyle.fill);
+    }
+
+    // Sprinkler arc
+    final spX = w * 0.72; final spY = h * 0.22;
+    final sprinklerBase = Paint()..color = const Color(0xFF455A64)..strokeWidth = 3..strokeCap = StrokeCap.round..style = PaintingStyle.stroke;
+    canvas.drawLine(Offset(spX, spY), Offset(spX, spY + 28), sprinklerBase);
+    canvas.drawLine(Offset(spX, spY), Offset(spX - 18, spY - 8), sprinklerBase);
+
+    // Sprinkler water droplets
+    final dropPaint = Paint()..color = const Color(0xFF29B6F6).withOpacity(0.8)..style = PaintingStyle.fill;
+    for (var i = 0; i < 12; i++) {
+      final t = (wave + i / 12.0) % 1.0;
+      final angle = -pi * 0.3 - i * (pi * 0.1);
+      final dist = t * 70;
+      final dx = spX - 18 + cos(angle) * dist;
+      final dy = spY - 8 + sin(angle) * dist + t * t * 30;
+      final r = (1 - t) * 2.5;
+      if (r > 0.3) canvas.drawCircle(Offset(dx, dy), r, dropPaint);
+    }
+
+    // Ripple rings on soil surface
+    final ripplePaint = Paint()..color = const Color(0xFF0288D1).withOpacity((1 - pulse) * 0.4)..style = PaintingStyle.stroke..strokeWidth = 1.2;
+    final rippleR = pulse * 18;
+    if (rippleR > 2) {
+      canvas.drawCircle(Offset(w * 0.3, waterLevel + 4), rippleR, ripplePaint);
+      canvas.drawCircle(Offset(w * 0.3, waterLevel + 4), rippleR * 0.55, ripplePaint..color = const Color(0xFF0288D1).withOpacity((1 - pulse) * 0.25));
+    }
+
+    // Small floating drops
+    for (var i = 0; i < 5; i++) {
+      final baseX = w * (0.1 + i * 0.18);
+      final floatY = soilY - 15 - float * 8 + i * 5.0;
+      canvas.drawCircle(Offset(baseX, floatY), 1.8,
+          Paint()..color = const Color(0xFF0288D1).withOpacity(0.5));
+    }
+  }
+
+  @override bool shouldRepaint(_IrrigationPainter old) => true;
+}
+
+// ── 2. PEST SCENE ─────────────────────────────────────────────────────────
+class _PestScene extends StatelessWidget {
+  final double wave, pulse, float, progress;
+  final bool loading;
+  const _PestScene({required this.wave, required this.pulse, required this.float, required this.progress, required this.loading});
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      painter: _PestPainter(wave: wave, pulse: pulse, float: float, progress: progress),
+    );
+  }
+}
+
+class _PestPainter extends CustomPainter {
+  final double wave, pulse, float, progress;
+  _PestPainter({required this.wave, required this.pulse, required this.float, required this.progress});
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width; final h = size.height;
+
+    // Sky/field background
+    canvas.drawRect(Rect.fromLTWH(0, 0, w, h), Paint()
+      ..shader = LinearGradient(colors: [const Color(0xFFFCE4EC), const Color(0xFFFFEBEE)],
+          begin: Alignment.topLeft, end: Alignment.bottomRight)
+          .createShader(Rect.fromLTWH(0, 0, w, h)));
+
+    // Ground
+    final groundY = h * 0.68;
+    canvas.drawRect(Rect.fromLTRB(0, groundY, w, h), Paint()..color = const Color(0xFF795548));
+
+    // Crop plant stem
+    final plantX = w * 0.38; final plantY = groundY;
+    final stemPaint = Paint()..color = const Color(0xFF388E3C)..strokeWidth = 4..strokeCap = StrokeCap.round..style = PaintingStyle.stroke;
+    final leafShake = sin(wave * 2 * pi) * 3;
+    canvas.drawLine(Offset(plantX, plantY), Offset(plantX + leafShake * 0.3, plantY - 80), stemPaint);
+
+    // Leaves (shake with wind)
+    void drawLeaf(double baseX, double baseY, bool left) {
+      final leafPath = Path();
+      final lx = left ? -1 : 1;
+      final lShake = leafShake * lx;
+      leafPath.moveTo(baseX, baseY);
+      leafPath.quadraticBezierTo(baseX + lx * 28 + lShake, baseY - 14, baseX + lx * 18 + lShake, baseY - 28);
+      leafPath.quadraticBezierTo(baseX + lx * 8, baseY - 18, baseX, baseY);
+      canvas.drawPath(leafPath, Paint()..color = const Color(0xFF43A047)..style = PaintingStyle.fill);
+      canvas.drawPath(leafPath, Paint()..color = const Color(0xFF2E7D32)..strokeWidth = 0.8..style = PaintingStyle.stroke);
+    }
+    drawLeaf(plantX, plantY - 40, true);
+    drawLeaf(plantX, plantY - 55, false);
+    drawLeaf(plantX, plantY - 22, true);
+
+    // Top of plant
+    final topPaint = Paint()..color = const Color(0xFF66BB6A)..style = PaintingStyle.fill;
+    canvas.drawCircle(Offset(plantX + leafShake * 0.5, plantY - 88), 10, topPaint);
+
+    // Animated insects crawling on leaves
+    final severityCount = (progress * 6).ceil().clamp(1, 6);
+    for (var i = 0; i < severityCount; i++) {
+      final t = (wave + i / 6.0) % 1.0;
+      final insectX = plantX - 30 + t * 60;
+      final insectY = plantY - 35 - (i % 3) * 18.0 + sin(t * pi * 4 + i) * 4;
+      _drawBug(canvas, insectX, insectY, i, t, progress);
+    }
+
+    // Flying insect
+    final flyT = (wave * 0.7 + 0.3) % 1.0;
+    final flyX = w * (0.1 + flyT * 0.5);
+    final flyY = h * 0.25 + sin(flyT * pi * 6) * 10 + float * 8;
+    _drawFlyingBug(canvas, flyX, flyY, wave);
+
+    // Scanning ring warning pulse
+    final scanR = 28 + pulse * 20;
+    final scanPaint = Paint()
+      ..color = const Color(0xFFD32F2F).withOpacity((1 - pulse) * 0.5)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5;
+    canvas.drawCircle(Offset(plantX, plantY - 50), scanR, scanPaint);
+    final scanR2 = 18 + pulse * 12;
+    canvas.drawCircle(Offset(plantX, plantY - 50), scanR2,
+        scanPaint..color = const Color(0xFFE53935).withOpacity((1 - pulse) * 0.3));
+  }
+
+  void _drawBug(Canvas canvas, double x, double y, int idx, double t, double severity) {
+    final colors = [const Color(0xFF4E342E), const Color(0xFF37474F), const Color(0xFF1B5E20)];
+    final c = colors[idx % 3];
+    canvas.drawOval(Rect.fromCenter(center: Offset(x, y), width: 7, height: 4.5),
+        Paint()..color = c);
+    canvas.drawOval(Rect.fromCenter(center: Offset(x + 2, y - 2.5), width: 4.5, height: 3.5),
+        Paint()..color = c.withOpacity(0.85));
+    // Legs
+    final legPaint = Paint()..color = c.withOpacity(0.7)..strokeWidth = 0.8..style = PaintingStyle.stroke;
+    for (var l = 0; l < 3; l++) {
+      final legSway = sin(t * pi * 8 + l * 2) * 2;
+      canvas.drawLine(Offset(x - 2 + l, y), Offset(x - 5 + l + legSway, y + 3), legPaint);
+      canvas.drawLine(Offset(x - 2 + l, y), Offset(x - 5 + l - legSway, y - 3), legPaint);
+    }
+    // Spot pattern
+    if (severity > 0.5) {
+      canvas.drawCircle(Offset(x - 1, y), 1.0, Paint()..color = Colors.red.withOpacity(0.6));
+    }
+  }
+
+  void _drawFlyingBug(Canvas canvas, double x, double y, double wave) {
+    canvas.drawOval(Rect.fromCenter(center: Offset(x, y), width: 9, height: 5.5),
+        Paint()..color = const Color(0xFF4A148C).withOpacity(0.75));
+    // Wings
+    final wingAngle = sin(wave * pi * 16) * 0.4;
+    final wingPaint = Paint()..color = const Color(0xFF9575CD).withOpacity(0.5)..style = PaintingStyle.fill;
+    final leftWing = Path()
+      ..moveTo(x, y - 1)
+      ..quadraticBezierTo(x - 12, y - 8 - wingAngle * 4, x - 16, y - 2)
+      ..quadraticBezierTo(x - 8, y + 2, x, y - 1);
+    final rightWing = Path()
+      ..moveTo(x, y - 1)
+      ..quadraticBezierTo(x + 12, y - 8 - wingAngle * 4, x + 16, y - 2)
+      ..quadraticBezierTo(x + 8, y + 2, x, y - 1);
+    canvas.drawPath(leftWing, wingPaint);
+    canvas.drawPath(rightWing, wingPaint);
+  }
+
+  @override bool shouldRepaint(_PestPainter old) => true;
+}
+
+// ── 3. NUTRIENT SCENE ─────────────────────────────────────────────────────
+class _NutrientScene extends StatelessWidget {
+  final double wave, pulse, float, progress;
+  final bool loading;
+  const _NutrientScene({required this.wave, required this.pulse, required this.float, required this.progress, required this.loading});
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      painter: _NutrientPainter(wave: wave, pulse: pulse, float: float, progress: progress),
+    );
+  }
+}
+
+class _NutrientPainter extends CustomPainter {
+  final double wave, pulse, float, progress;
+  _NutrientPainter({required this.wave, required this.pulse, required this.float, required this.progress});
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width; final h = size.height;
+
+    // Background
+    canvas.drawRect(Rect.fromLTWH(0, 0, w, h), Paint()
+      ..shader = LinearGradient(colors: [const Color(0xFFE8F5E9), const Color(0xFFF1F8E9)],
+          begin: Alignment.topLeft, end: Alignment.bottomRight)
+          .createShader(Rect.fromLTWH(0, 0, w, h)));
+
+    final groundY = h * 0.55;
+
+    // Underground root zone (semi-transparent soil)
+    canvas.drawRect(Rect.fromLTRB(0, groundY, w, h), Paint()
+      ..color = const Color(0xFF6D4C41).withOpacity(0.55));
+
+    // Soil layers
+    final layerPaint = Paint()..color = Colors.black.withOpacity(0.04);
+    for (var i = 0; i < 4; i++) {
+      canvas.drawLine(Offset(0, groundY + i * 12.0), Offset(w, groundY + i * 12.0), layerPaint..strokeWidth = 1.0);
+    }
+
+    // Plant stem above ground
+    final plantX = w * 0.45;
+    final stemPaint = Paint()..color = const Color(0xFF33691E)..strokeWidth = 3.5..strokeCap = StrokeCap.round..style = PaintingStyle.stroke;
+    final leafBob = sin(wave * 2 * pi) * 2;
+    canvas.drawLine(Offset(plantX, groundY), Offset(plantX + leafBob * 0.2, groundY - 72), stemPaint);
+
+    // Leaves that pulse/grow
+    final leafScale = 0.8 + pulse * 0.2;
+    void drawNutrientLeaf(double bx, double by, bool left, double scale) {
+      final lx = left ? -1.0 : 1.0;
+      final path = Path()
+        ..moveTo(bx, by)
+        ..quadraticBezierTo(bx + lx * 22 * scale, by - 10 * scale, bx + lx * 14 * scale, by - 22 * scale)
+        ..quadraticBezierTo(bx + lx * 4, by - 14 * scale, bx, by);
+      canvas.drawPath(path, Paint()..color = const Color(0xFF558B2F)..style = PaintingStyle.fill);
+    }
+    drawNutrientLeaf(plantX + leafBob * 0.3, groundY - 38, true, leafScale);
+    drawNutrientLeaf(plantX + leafBob * 0.3, groundY - 52, false, leafScale * 0.9);
+    drawNutrientLeaf(plantX + leafBob * 0.2, groundY - 20, true, leafScale * 0.7);
+    canvas.drawCircle(Offset(plantX + leafBob * 0.4, groundY - 80), 9 * leafScale,
+        Paint()..color = const Color(0xFF689F38));
+
+    // Root system
+    void drawRoot(double startX, double startY, double angle, int depth, double thickness) {
+      if (depth <= 0 || thickness < 0.5) return;
+      final len = 18.0 + depth * 5;
+      final endX = startX + cos(angle) * len;
+      final endY = startY + sin(angle) * len;
+      canvas.drawLine(Offset(startX, startY), Offset(endX, endY),
+          Paint()..color = const Color(0xFF8D6E63).withOpacity(0.6)..strokeWidth = thickness..strokeCap = StrokeCap.round..style = PaintingStyle.stroke);
+      drawRoot(endX, endY, angle - 0.5, depth - 1, thickness * 0.7);
+      drawRoot(endX, endY, angle + 0.5, depth - 1, thickness * 0.6);
+    }
+    drawRoot(plantX, groundY + 2, pi * 0.5, 3, 2.5);
+    drawRoot(plantX, groundY + 2, pi * 0.35, 3, 2.0);
+    drawRoot(plantX, groundY + 2, pi * 0.65, 3, 2.0);
+    drawRoot(plantX, groundY + 2, pi * 0.2, 2, 1.5);
+    drawRoot(plantX, groundY + 2, pi * 0.8, 2, 1.5);
+
+    // Glowing nutrient particles flowing up roots
+    final nutrientColors = [const Color(0xFF00C853), const Color(0xFF2196F3), const Color(0xFFFFD600)];
+    final particleCount = (progress * 14).round().clamp(3, 14);
+    for (var i = 0; i < particleCount; i++) {
+      final t = (wave + i / particleCount) % 1.0;
+      // Particles travel up the root system
+      final rootAngle = [-pi * 0.5, -pi * 0.35, -pi * 0.65][i % 3];
+      final px = plantX + cos(rootAngle + pi) * t * 35;
+      final py = groundY + sin(rootAngle + pi) * t * 35 - t * 30;
+      final pColor = nutrientColors[i % 3];
+      final glow = Paint()..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4.0);
+      glow.color = pColor.withOpacity((1 - t) * 0.4);
+      canvas.drawCircle(Offset(px, py), 4, glow);
+      canvas.drawCircle(Offset(px, py), 2.5, Paint()..color = pColor.withOpacity(0.9 - t * 0.4));
+    }
+
+    // Root glow illumination
+    if (progress > 0.3) {
+      canvas.drawCircle(Offset(plantX, groundY + 22),
+          18 + pulse * 8,
+          Paint()
+            ..color = const Color(0xFF66BB6A).withOpacity(0.12 + pulse * 0.08)
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 12.0));
+    }
+  }
+  @override bool shouldRepaint(_NutrientPainter old) => true;
+}
+
+// ── 4. WEATHER SCENE ──────────────────────────────────────────────────────
+class _WeatherScene extends StatelessWidget {
+  final double wave, pulse, float, progress;
+  final bool loading;
+  const _WeatherScene({required this.wave, required this.pulse, required this.float, required this.progress, required this.loading});
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      painter: _WeatherPainter(wave: wave, pulse: pulse, float: float, progress: progress),
+    );
+  }
+}
+
+class _WeatherPainter extends CustomPainter {
+  final double wave, pulse, float, progress;
+  _WeatherPainter({required this.wave, required this.pulse, required this.float, required this.progress});
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width; final h = size.height;
+    // progress: high = good weather (sunny), low = bad (rainy/stormy)
+    final sunny = progress;
+
+    // Sky gradient — transitions between stormy and sunny
+    final skyTop = Color.lerp(const Color(0xFF37474F), const Color(0xFF1565C0), sunny)!;
+    final skyBot = Color.lerp(const Color(0xFF546E7A), const Color(0xFF42A5F5), sunny)!;
+    canvas.drawRect(Rect.fromLTWH(0, 0, w, h), Paint()
+      ..shader = LinearGradient(colors: [skyTop, skyBot],
+          begin: Alignment.topCenter, end: Alignment.bottomCenter)
+          .createShader(Rect.fromLTWH(0, 0, w, h)));
+
+    // Sun
+    if (sunny > 0.3) {
+      final sunX = w * 0.7; final sunY = h * 0.22;
+      final sunR = 22.0;
+      final sunOpacity = ((sunny - 0.3) / 0.7).clamp(0.0, 1.0);
+      // Sun glow
+      canvas.drawCircle(Offset(sunX, sunY), sunR + 10 + pulse * 6,
+          Paint()..color = const Color(0xFFFFEB3B).withOpacity(sunOpacity * 0.25)..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8));
+      canvas.drawCircle(Offset(sunX, sunY), sunR,
+          Paint()..color = const Color(0xFFFDD835).withOpacity(sunOpacity));
+      // Sun rays
+      final rayPaint = Paint()..color = const Color(0xFFFFF176).withOpacity(sunOpacity * 0.6)..strokeWidth = 2..strokeCap = StrokeCap.round..style = PaintingStyle.stroke;
+      for (var i = 0; i < 8; i++) {
+        final angle = i * pi / 4 + wave * pi * 0.5;
+        final inner = sunR + 4;
+        final outer = sunR + 12 + sin(wave * pi * 2 + i) * 3;
+        canvas.drawLine(
+          Offset(sunX + cos(angle) * inner, sunY + sin(angle) * inner),
+          Offset(sunX + cos(angle) * outer, sunY + sin(angle) * outer),
+          rayPaint,
+        );
+      }
+    }
+
+    // Clouds — float gently
+    void drawCloud(double cx, double cy, double scale, double opacity) {
+      final cp = Paint()..color = Colors.white.withOpacity(opacity);
+      canvas.drawCircle(Offset(cx, cy), 14 * scale, cp);
+      canvas.drawCircle(Offset(cx + 14 * scale, cy + 4 * scale), 11 * scale, cp);
+      canvas.drawCircle(Offset(cx - 12 * scale, cy + 4 * scale), 10 * scale, cp);
+      canvas.drawCircle(Offset(cx + 6 * scale, cy - 6 * scale), 9 * scale, cp);
+      canvas.drawCircle(Offset(cx - 4 * scale, cy - 4 * scale), 8 * scale, cp);
+    }
+    final cloud1X = w * 0.2 + float * 6;
+    drawCloud(cloud1X, h * 0.22 + float * 3, 1.0, sunny < 0.7 ? 0.9 : 0.5);
+    drawCloud(w * 0.55 + float * 4, h * 0.18 - float * 2, 0.7, 0.6);
+
+    // Rain drops (when progress low)
+    if (sunny < 0.6) {
+      final rainOpacity = ((0.6 - sunny) / 0.6).clamp(0.0, 1.0);
+      final rainPaint = Paint()..color = const Color(0xFF90CAF9).withOpacity(rainOpacity * 0.8)..strokeWidth = 1.5..strokeCap = StrokeCap.round..style = PaintingStyle.stroke;
+      for (var i = 0; i < 18; i++) {
+        final col = (i % 6) * (w / 6);
+        final t = (wave * 1.5 + i * 0.17) % 1.0;
+        final rainY = t * h;
+        canvas.drawLine(Offset(col + sin(i * 1.3) * 8, rainY), Offset(col + sin(i * 1.3) * 8 - 3, rainY + 10), rainPaint);
+      }
+    }
+
+    // Wind particles
+    final windPaint = Paint()..color = Colors.white.withOpacity(0.25)..strokeWidth = 1..strokeCap = StrokeCap.round..style = PaintingStyle.stroke;
+    for (var i = 0; i < 5; i++) {
+      final t = (wave * 0.8 + i * 0.2) % 1.0;
+      final windY = h * (0.3 + i * 0.08);
+      final windX = t * (w + 40) - 20;
+      final len = 15 + i * 5.0;
+      canvas.drawLine(Offset(windX, windY), Offset(windX + len, windY + sin(t * pi) * 3), windPaint);
+    }
+
+    // Ground / farm field
+    final fieldColor = Color.lerp(const Color(0xFF33691E), const Color(0xFF558B2F), sunny)!;
+    canvas.drawRect(Rect.fromLTRB(0, h * 0.72, w, h), Paint()..color = fieldColor);
+    // Crop rows on field
+    final cropPaint = Paint()..color = Colors.black.withOpacity(0.08)..strokeWidth = 2;
+    for (var i = 0; i < 6; i++) {
+      final rx = w * 0.08 + i * (w / 6);
+      canvas.drawLine(Offset(rx, h * 0.72), Offset(rx + 8, h), cropPaint);
+    }
+  }
+  @override bool shouldRepaint(_WeatherPainter old) => true;
+}
+
+
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  WEATHER TEMPERATURE & RAIN CHART
+//  Shows today's hourly temp curve + rain % bars, plus 7-day summary row.
+// ═══════════════════════════════════════════════════════════════════════════
+class _WeatherTempChart extends StatefulWidget {
+  final TempForecastResult? tempForecast;
+  final WeatherData?        weather;
+  final Color               color;
+  const _WeatherTempChart({this.tempForecast, this.weather, required this.color});
+  @override State<_WeatherTempChart> createState() => _WeatherTempChartState();
+}
+
+class _WeatherTempChartState extends State<_WeatherTempChart> {
+  int _selectedDay = 0; // which day's hourly data to show
+
+  @override
+  Widget build(BuildContext context) {
+    final tf    = widget.tempForecast;
+    final color = widget.color;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.05),
+            blurRadius: 12, offset: const Offset(0, 4))],
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+
+        // ── Header ────────────────────────────────────────────────────
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+          child: Row(children: [
+            Container(
+              width: 28, height: 28,
+              decoration: BoxDecoration(
+                color: color.withOpacity(0.12), shape: BoxShape.circle),
+              child: const Center(child: Text('🌡', style: TextStyle(fontSize: 14))),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              tf != null && tf.days.isNotEmpty && _selectedDay == 0
+                  ? "Today's Hourly Temperature"
+                  : tf != null && tf.days.length > _selectedDay
+                      ? '${tf.days[_selectedDay].dayLabel} — Hourly (N/A)'
+                      : 'Temperature Forecast',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: color),
+            ),
+            const Spacer(),
+            if (tf != null)
+              Text(
+                tf.days.isNotEmpty
+                    ? '${tf.days[0].minTempC?.toStringAsFixed(0) ?? "--"}° / ${tf.days[0].maxTempC?.toStringAsFixed(0) ?? "--"}°C'
+                    : '',
+                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700,
+                    color: AppColors.textLight),
+              ),
+          ]),
+        ),
+
+        // ── Hourly chart ──────────────────────────────────────────────
+        _buildHourlyChart(tf, color),
+
+        // ── 7-day summary strip ───────────────────────────────────────
+        if (tf != null && tf.days.length > 1)
+          _build7DayStrip(tf, color),
+
+        const SizedBox(height: 12),
+      ]),
+    );
+  }
+
+  Widget _buildHourlyChart(TempForecastResult? tf, Color color) {
+    // Get hourly data for selected day
+    List<TempHourPoint> hourly = [];
+    if (tf != null && tf.days.length > _selectedDay) {
+      hourly = tf.days[_selectedDay].hourly;
+    }
+
+    // Fall back to single OWM point if no hourly data
+    if (hourly.isEmpty) {
+      if (widget.weather == null) {
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+          child: Container(
+            height: 100,
+            alignment: Alignment.center,
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Icon(Icons.cloud_off_outlined, color: color.withOpacity(0.4), size: 28),
+              const SizedBox(height: 8),
+              const Text('Hourly data not yet available',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600,
+                      color: AppColors.textLight)),
+            ]),
+          ),
+        );
+      }
+      // Single OWM reading
+      hourly = [TempHourPoint(
+        time: '${DateTime.now().hour.toString().padLeft(2,'0')}:00',
+        tempC: widget.weather!.tempC,
+        rainPct: widget.weather!.cloudCoverPct.toInt(),
+      )];
+    }
+
+    // Build FlSpots for temp line
+    final tempSpots = List.generate(hourly.length,
+        (i) => FlSpot(i.toDouble(), hourly[i].tempC));
+    final minTemp = hourly.map((h) => h.tempC).reduce((a, b) => a < b ? a : b);
+    final maxTemp = hourly.map((h) => h.tempC).reduce((a, b) => a > b ? a : b);
+    final tempPad = (maxTemp - minTemp) < 2 ? 2.0 : (maxTemp - minTemp) * 0.15;
+
+    // X-axis labels: every 3 hours
+    final labels = hourly.asMap().entries
+        .where((e) => e.key % 3 == 0)
+        .map((e) => MapEntry(e.key.toDouble(), e.value.hourLabel.substring(0, 2) + 'h'))
+        .toList();
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        // Temperature line chart
+        SizedBox(
+          height: 130,
+          child: LineChart(LineChartData(
+            clipData: const FlClipData.all(),
+            minY: minTemp - tempPad,
+            maxY: maxTemp + tempPad,
+            gridData: FlGridData(
+              show: true,
+              drawVerticalLine: false,
+              getDrawingHorizontalLine: (_) =>
+                  FlLine(color: color.withOpacity(0.08), strokeWidth: 1),
+            ),
+            titlesData: FlTitlesData(
+              topTitles:    const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+              rightTitles:  const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+              leftTitles: AxisTitles(sideTitles: SideTitles(
+                showTitles: true,
+                reservedSize: 34,
+                getTitlesWidget: (v, _) => Text('${v.toStringAsFixed(0)}°',
+                    style: TextStyle(fontSize: 9, color: color.withOpacity(0.7),
+                        fontWeight: FontWeight.w700)),
+              )),
+              bottomTitles: AxisTitles(sideTitles: SideTitles(
+                showTitles: true,
+                reservedSize: 22,
+                interval: 3,
+                getTitlesWidget: (v, _) {
+                  final entry = labels.where((e) => (e.key - v).abs() < 0.1).firstOrNull;
+                  if (entry == null) return const SizedBox();
+                  return Text(entry.value, style: const TextStyle(
+                      fontSize: 8.5, fontWeight: FontWeight.w700,
+                      color: AppColors.textLight));
+                },
+              )),
+            ),
+            borderData: FlBorderData(show: false),
+            lineBarsData: [
+              LineChartBarData(
+                spots: tempSpots,
+                isCurved: true,
+                curveSmoothness: 0.4,
+                color: color,
+                barWidth: 2.5,
+                dotData: FlDotData(
+                  show: true,
+                  getDotPainter: (spot, _, __, ___) {
+                    // Highlight rain >50%
+                    final idx = spot.x.toInt().clamp(0, hourly.length - 1);
+                    final isRainy = hourly[idx].rainPct >= 50;
+                    return FlDotCirclePainter(
+                      radius: isRainy ? 4.5 : 2.5,
+                      color: isRainy ? const Color(0xFF0288D1) : color,
+                      strokeWidth: 1.5,
+                      strokeColor: Colors.white,
+                    );
+                  },
+                ),
+                belowBarData: BarAreaData(
+                  show: true,
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter, end: Alignment.bottomCenter,
+                    colors: [color.withOpacity(0.18), color.withOpacity(0.01)],
+                  ),
+                ),
+              ),
+            ],
+            lineTouchData: LineTouchData(
+              touchTooltipData: LineTouchTooltipData(
+                getTooltipItems: (spots) => spots.map((s) {
+                  final idx = s.x.toInt().clamp(0, hourly.length - 1);
+                  final h = hourly[idx];
+                  return LineTooltipItem(
+                    '${h.hourLabel}\n${h.tempC.toStringAsFixed(1)}°C\n🌧 ${h.rainPct}%',
+                    const TextStyle(fontSize: 10, fontWeight: FontWeight.w700,
+                        color: Colors.white, height: 1.4),
+                  );
+                }).toList(),
+              ),
+            ),
+          )),
+        ),
+
+        const SizedBox(height: 6),
+
+        // ── Rain % bar row ─────────────────────────────────────────────
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              const SizedBox(
+                width: 34,
+                child: Text('🌧', style: TextStyle(fontSize: 10)),
+              ),
+              Expanded(
+                child: SizedBox(
+                  height: 28,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: List.generate(hourly.length, (i) {
+                      final pct = hourly[i].rainPct.clamp(0, 100) / 100.0;
+                      final isHigh = hourly[i].rainPct >= 50;
+                      return Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 0.5),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.end,
+                            children: [
+                              if (i % 3 == 0 && hourly[i].rainPct > 0)
+                                Text('${hourly[i].rainPct}',
+                                    style: TextStyle(
+                                        fontSize: 6.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: isHigh
+                                            ? const Color(0xFF0277BD)
+                                            : AppColors.textLight)),
+                              Container(
+                                height: (pct * 22).clamp(2.0, 22.0),
+                                decoration: BoxDecoration(
+                                  color: isHigh
+                                      ? const Color(0xFF0288D1).withOpacity(0.7)
+                                      : const Color(0xFF90CAF9).withOpacity(0.5),
+                                  borderRadius: BorderRadius.circular(2),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    }),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 4),
+        Padding(
+          padding: const EdgeInsets.only(left: 34, right: 4),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text('Rain chance %',
+                  style: TextStyle(fontSize: 8.5, color: AppColors.textLight,
+                      fontWeight: FontWeight.w600)),
+              Row(children: [
+                Container(width: 8, height: 8,
+                    decoration: BoxDecoration(
+                        color: const Color(0xFF0288D1).withOpacity(0.7),
+                        borderRadius: BorderRadius.circular(2))),
+                const SizedBox(width: 3),
+                const Text('≥50%  ', style: TextStyle(fontSize: 8, color: AppColors.textLight)),
+                Container(width: 8, height: 8,
+                    decoration: BoxDecoration(
+                        color: const Color(0xFF90CAF9).withOpacity(0.5),
+                        borderRadius: BorderRadius.circular(2))),
+                const SizedBox(width: 3),
+                const Text('<50%', style: TextStyle(fontSize: 8, color: AppColors.textLight)),
+              ]),
+            ],
+          ),
+        ),
+      ]),
+    );
+  }
+
+  Widget _build7DayStrip(TempForecastResult tf, Color color) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 10, 8, 0),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Padding(
+          padding: const EdgeInsets.only(left: 8, bottom: 6),
+          child: Text('7-Day Forecast', style: TextStyle(
+              fontSize: 10.5, fontWeight: FontWeight.w800, color: color)),
+        ),
+        Row(
+          children: tf.days.map((d) {
+            final idx   = tf.days.indexOf(d);
+            final isSel = idx == _selectedDay;
+            final rain  = d.avgRainPct;
+            return Expanded(
+              child: GestureDetector(
+                onTap: () => setState(() => _selectedDay = idx),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  margin: const EdgeInsets.symmetric(horizontal: 2),
+                  padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 2),
+                  decoration: BoxDecoration(
+                    color: isSel ? color.withOpacity(0.12) : Colors.transparent,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: isSel ? color.withOpacity(0.4) : Colors.transparent,
+                      width: 1.2,
+                    ),
+                  ),
+                  child: Column(children: [
+                    Text(d.dayLabel, style: TextStyle(
+                        fontSize: 9, fontWeight: FontWeight.w800,
+                        color: isSel ? color : AppColors.textLight)),
+                    const SizedBox(height: 4),
+                    Text(rain >= 50 ? '🌧' : rain >= 20 ? '🌦' : '☀️',
+                        style: const TextStyle(fontSize: 12)),
+                    const SizedBox(height: 3),
+                    Text('${d.avgTempC.toStringAsFixed(0)}°',
+                        style: TextStyle(
+                            fontSize: 10, fontWeight: FontWeight.w900,
+                            color: isSel ? color : AppColors.textDark)),
+                    Text('${rain.toStringAsFixed(0)}%',
+                        style: TextStyle(
+                            fontSize: 8, color: rain >= 50
+                                ? const Color(0xFF0288D1)
+                                : AppColors.textLight,
+                            fontWeight: FontWeight.w600)),
+                  ]),
+                ),
+              ),
+            );
+          }).toList(),
+        ),
+      ]),
+    );
+  }
+}
+
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  AI ACTION PLAN CARD — with checkbox to mark as applied
+// ═══════════════════════════════════════════════════════════════════════════
+class _AiActionPlanCard extends StatefulWidget {
+  final Map<String, dynamic> insight;
+  final Color color;
+  final List<Color> gradColors;
+  const _AiActionPlanCard({
+    required this.insight,
+    required this.color,
+    required this.gradColors,
+  });
+  @override State<_AiActionPlanCard> createState() => _AiActionPlanCardState();
+}
+
+class _AiActionPlanCardState extends State<_AiActionPlanCard>
+    with SingleTickerProviderStateMixin {
+  late AnimationController _checkCtrl;
+  late Animation<double> _checkScale;
+
+  bool get _applied => appliedRecommendations.containsKey(widget.insight['title']);
+
+  @override
+  void initState() {
+    super.initState();
+    _checkCtrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 350));
+    _checkScale = Tween<double>(begin: 0.0, end: 1.0)
+        .animate(CurvedAnimation(parent: _checkCtrl, curve: Curves.elasticOut));
+    if (_applied) _checkCtrl.value = 1.0;
+  }
+
+  @override void dispose() { _checkCtrl.dispose(); super.dispose(); }
+
+  void _toggleApplied() {
+    final title = widget.insight['title'] as String;
+    setState(() {
+      if (_applied) {
+        appliedRecommendations.remove(title);
+        _checkCtrl.reverse();
+      } else {
+        final now = DateTime.now();
+        appliedRecommendations[title] = '${now.day}/${now.month} ${now.hour.toString().padLeft(2,'0')}:${now.minute.toString().padLeft(2,'0')}';
+        _checkCtrl.forward();
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final applied = _applied;
+    final color = widget.color;
+    final gradColors = widget.gradColors;
+    final action = widget.insight['action'] as String;
+
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 250),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: applied
+              ? [const Color(0xFF1B5E20).withOpacity(0.08), const Color(0xFF2E7D32).withOpacity(0.04)]
+              : [gradColors[0].withOpacity(0.08), gradColors[1].withOpacity(0.05)],
+          begin: Alignment.topLeft, end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: applied ? const Color(0xFF2E7D32).withOpacity(0.4) : color.withOpacity(0.20),
+          width: applied ? 1.5 : 1.0,
+        ),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        // Header row with checkbox
+        Row(children: [
+          Expanded(child: Row(children: [
+            Container(
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(colors: gradColors,
+                    begin: Alignment.topLeft, end: Alignment.bottomRight),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: const Icon(Icons.auto_awesome, color: Colors.white, size: 13),
+            ),
+            const SizedBox(width: 8),
+            const Text('AI ACTION PLAN', style: TextStyle(fontSize: 10,
+                fontWeight: FontWeight.w900, color: AppColors.textDark,
+                letterSpacing: 1)),
+          ])),
+          const SizedBox(width: 10),
+          // Mark as applied checkbox
+          GestureDetector(
+            onTap: _toggleApplied,
+            child: AnimatedBuilder(
+              animation: _checkScale,
+              builder: (_, __) => Row(mainAxisSize: MainAxisSize.min, children: [
+                if (applied)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: Text('Applied',
+                        style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700,
+                            color: Color(0xFF2E7D32))),
+                  ),
+                Stack(alignment: Alignment.center, children: [
+                  Container(
+                    width: 28, height: 28,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: applied ? const Color(0xFF2E7D32) : Colors.transparent,
+                      border: Border.all(
+                        color: applied ? const Color(0xFF2E7D32) : color.withOpacity(0.5),
+                        width: 2,
+                      ),
+                      boxShadow: applied ? [BoxShadow(
+                        color: const Color(0xFF2E7D32).withOpacity(0.3),
+                        blurRadius: 8, spreadRadius: 1,
+                      )] : [],
+                    ),
+                  ),
+                  if (applied)
+                    Transform.scale(
+                      scale: _checkScale.value,
+                      child: const Icon(Icons.check_rounded, color: Colors.white, size: 16),
+                    ),
+                ]),
+              ]),
+            ),
+          ),
+        ]),
+        const SizedBox(height: 12),
+        Text(action,
+            style: TextStyle(
+                fontSize: 13, fontWeight: FontWeight.w600,
+                color: applied ? AppColors.textLight : AppColors.textDark,
+                height: 1.55,
+                decoration: applied ? TextDecoration.lineThrough : null,
+                decorationColor: const Color(0xFF2E7D32))),
+        if (applied) ...[
+          const SizedBox(height: 8),
+          Row(children: [
+            const Icon(Icons.check_circle_rounded, color: Color(0xFF2E7D32), size: 14),
+            const SizedBox(width: 6),
+            Text('Marked as applied · ${appliedRecommendations[widget.insight['title']] ?? ''}',
+                style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700,
+                    color: Color(0xFF2E7D32))),
+          ]),
+        ],
+      ]),
     );
   }
 }
@@ -1752,6 +2853,7 @@ class _FieldAnalysisCardState extends State<_FieldAnalysisCard>
 class _FieldDetailScreen extends StatefulWidget {
   final Map<String, dynamic> insight;
   final WeatherData?         weather;
+  final TempForecastResult?  tempForecast;
   final SoilData             soilData;
   final PlotLayerResponse?   waterData;
   final PlotLayerResponse?   pestData;
@@ -1766,6 +2868,7 @@ class _FieldDetailScreen extends StatefulWidget {
   const _FieldDetailScreen({
     required this.insight,
     required this.weather,
+    this.tempForecast,
     required this.soilData,
     this.waterData,
     this.pestData,
@@ -2023,25 +3126,37 @@ class _FieldDetailScreenState extends State<_FieldDetailScreen>
     return [];
   }
 
-  // ── Weather 7-day using live data ─────────────────────────────────────
+  // ── Weather — real data from TemperatureApi ───────────────────────────
   List<FlSpot> _buildWeatherTrend() {
-    // Only current temperature is available — no 7-day forecast API connected.
-    final w = widget.weather;
-    if (w == null) return [];
-    // Show single point — current reading only
-    return [FlSpot(3, w.tempC)]; // single dot at midpoint
+    final tf = widget.tempForecast;
+    if (tf == null) {
+      // Fall back to current temp single point
+      final w = widget.weather;
+      return w != null ? [FlSpot(0, w.tempC)] : [];
+    }
+    // 7-day daily average temperatures
+    return List.generate(tf.days.length,
+        (i) => FlSpot(i.toDouble(), tf.days[i].avgTempC));
   }
 
   List<Map<String, String>> _buildWeatherHistory() {
-    // No historical weather API connected — only current conditions available.
+    final tf = widget.tempForecast;
+    if (tf != null && tf.days.isNotEmpty) {
+      return tf.days.map((d) => {
+        'date':  d.dayLabel,
+        'val':   '${d.avgTempC.toStringAsFixed(1)}°C',
+        'delta': 'Rain ${d.avgRainPct.toStringAsFixed(0)}%',
+      }).toList();
+    }
+    // Fallback to OWM current data
     final w = widget.weather;
     if (w == null) return [];
     return [
-      {'date': 'Now',      'val': '${w.tempC.round()}°C',              'delta': '${w.humidity}% RH'},
-      {'date': 'Wind',     'val': '${w.windSpeedMs.toStringAsFixed(1)} m/s', 'delta': w.description},
-      {'date': 'Cloud',    'val': '${w.cloudCoverPct.round()}%',        'delta': 'Cover'},
-      {'date': 'Rain 1h',  'val': w.rainMmLastHour != null ? '${w.rainMmLastHour!.toStringAsFixed(1)}mm' : '0mm', 'delta': 'Precipitation'},
-      {'date': 'Feels',    'val': '${w.feelsLikeC.round()}°C',          'delta': 'Feels like'},
+      {'date': 'Now',     'val': '${w.tempC.round()}°C',                      'delta': '${w.humidity}% RH'},
+      {'date': 'Wind',    'val': '${w.windSpeedMs.toStringAsFixed(1)} m/s',   'delta': w.description},
+      {'date': 'Cloud',   'val': '${w.cloudCoverPct.round()}%',               'delta': 'Cover'},
+      {'date': 'Rain 1h', 'val': w.rainMmLastHour != null ? '${w.rainMmLastHour!.toStringAsFixed(1)}mm' : '0mm', 'delta': 'Precipitation'},
+      {'date': 'Feels',   'val': '${w.feelsLikeC.round()}°C',                 'delta': 'Feels like'},
     ];
   }
 
@@ -2306,15 +3421,23 @@ class _FieldDetailScreenState extends State<_FieldDetailScreen>
                 ),
               ],
 
-              // 7-Day Trend chart (not shown for pest)
-              if (apiType != 'pest') ...[
+              // Weather gets its own dedicated temperature chart ───────────
+              if (apiType == 'weather') ...[
+                _WeatherTempChart(
+                  tempForecast: widget.tempForecast,
+                  weather:      widget.weather,
+                  color:        color,
+                ),
+                const SizedBox(height: 14),
+              ],
+
+              // 7-Day Trend chart (not shown for pest or weather)
+              if (apiType != 'pest' && apiType != 'weather') ...[
               _sectionCard(
                 header: Text(
                   apiType == 'nutrient'
                       ? 'N-P-K Trend (3 months)'
-                      : apiType == 'water'
-                          ? 'Field Moisture Distribution'
-                          : '7-Day Trend',
+                      : 'Field Moisture Distribution',
                   style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: color)),
                 child: apiType == 'water'
                   ? _buildMoistureDistributionChart(widget.waterData, color)
@@ -2466,92 +3589,64 @@ class _FieldDetailScreenState extends State<_FieldDetailScreen>
                   )),
                 ),
               ),
-              ], // end if apiType != 'pest'
+              ], // end if apiType != 'pest' && != 'weather'
               const SizedBox(height: 14),
 
-              // AI Action Plan
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [gradColors[0].withOpacity(0.08), gradColors[1].withOpacity(0.05)],
-                    begin: Alignment.topLeft, end: Alignment.bottomRight,
-                  ),
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: color.withOpacity(0.20)),
-                ),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  _cardHeader(Icons.auto_awesome, 'AI ACTION PLAN', gradColors),
-                  const SizedBox(height: 12),
-                  Text(ins['action'] as String,
-                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600,
-                          color: AppColors.textDark, height: 1.55)),
-                ]),
+              // AI Action Plan with checkbox
+              _AiActionPlanCard(
+                insight: ins,
+                color: color,
+                gradColors: gradColors,
               ),
               const SizedBox(height: 14),
 
-              // Historical Data
-              _sectionCard(
-                header: Text(
-                  apiType == 'water' ? 'Pixel Zone Breakdown' : 'Historical Data',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: color)),
-                child: histRows.isEmpty
-                  ? Container(
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      child: Column(mainAxisSize: MainAxisSize.min, children: [
-                        Icon(Icons.history_toggle_off, color: color.withOpacity(0.4), size: 22),
-                        const SizedBox(height: 6),
-                        Text('Historical data not available',
-                            style: TextStyle(fontSize: 12, color: color.withOpacity(0.55),
-                                fontWeight: FontWeight.w600)),
-                        Text('API does not provide historical records for this metric',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(fontSize: 10, color: Colors.grey.shade400)),
-                      ]),
-                    )
-                  : Column(children: histRows.map((row) => Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 5),
-                  child: Row(children: [
-                    Text(row['date']!, style: const TextStyle(fontSize: 11,
-                        fontWeight: FontWeight.w700, color: AppColors.textLight)),
-                    const Spacer(),
-                    Text(row['val']!, style: const TextStyle(fontSize: 12,
-                        fontWeight: FontWeight.w900, color: AppColors.textDark)),
-                    const SizedBox(width: 10),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: (row['delta']!.startsWith('+') || !row['delta']!.contains('%'))
-                            ? const Color(0xFFE8F5E9) : const Color(0xFFFFEBEE),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: Text(row['delta']!, style: TextStyle(
-                          fontSize: 9, fontWeight: FontWeight.w900,
+              // Historical Data — not shown for pest
+              if (apiType != 'pest') ...[
+                _sectionCard(
+                  header: Text(
+                    apiType == 'water' ? 'Pixel Zone Breakdown' : 'Historical Data',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: color)),
+                  child: histRows.isEmpty
+                    ? Container(
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        child: Column(mainAxisSize: MainAxisSize.min, children: [
+                          Icon(Icons.history_toggle_off, color: color.withOpacity(0.4), size: 22),
+                          const SizedBox(height: 6),
+                          Text('Historical data not available',
+                              style: TextStyle(fontSize: 12, color: color.withOpacity(0.55),
+                                  fontWeight: FontWeight.w600)),
+                          Text('API does not provide historical records for this metric',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(fontSize: 10, color: Colors.grey.shade400)),
+                        ]),
+                      )
+                    : Column(children: histRows.map((row) => Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 5),
+                    child: Row(children: [
+                      Text(row['date']!, style: const TextStyle(fontSize: 11,
+                          fontWeight: FontWeight.w700, color: AppColors.textLight)),
+                      const Spacer(),
+                      Text(row['val']!, style: const TextStyle(fontSize: 12,
+                          fontWeight: FontWeight.w900, color: AppColors.textDark)),
+                      const SizedBox(width: 10),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
                           color: (row['delta']!.startsWith('+') || !row['delta']!.contains('%'))
-                              ? const Color(0xFF2E7D32) : const Color(0xFFD32F2F))),
-                    ),
-                  ]),
-                )).toList()),
-              ),
-              SizedBox(height: 14),
-
-              // Apply button
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: color,
-                    foregroundColor: Colors.white,
-                    elevation: 0,
-                    shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16)),
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                  ),
-                  child: Text(AppStrings.of(context).applyRecommendation,
-                      style: TextStyle(fontWeight: FontWeight.w900, fontSize: 14)),
+                              ? const Color(0xFFE8F5E9) : const Color(0xFFFFEBEE),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(row['delta']!, style: TextStyle(
+                            fontSize: 9, fontWeight: FontWeight.w900,
+                            color: (row['delta']!.startsWith('+') || !row['delta']!.contains('%'))
+                                ? const Color(0xFF2E7D32) : const Color(0xFFD32F2F))),
+                      ),
+                    ]),
+                  )).toList()),
                 ),
-              ),
+                const SizedBox(height: 14),
+              ],
+
             ]),
           )),
         ]),

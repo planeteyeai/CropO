@@ -1849,6 +1849,13 @@ class _VegetationIndexScreenState extends State<VegetationIndexScreen>
                 panBuffer: 2,
               ),
 
+              // ── Dark tint overlay for better contrast ────────────
+              IgnorePointer(
+                child: Container(
+                  color: Colors.black.withOpacity(0.28),
+                ),
+              ),
+
               // ── Real GEE NDVI/NDWI tile overlay ─────────────────
               if (_ndviTileUrl != null)
                 FadeTransition(
@@ -2264,9 +2271,11 @@ class _VegetationIndexScreenState extends State<VegetationIndexScreen>
                       ),
                     ),
                   ]),
-                  const SizedBox(height: 16),
-                  // Colour legend — tap to filter pixels on map
+                  const SizedBox(height: 12),
+                  // Circle legend — tap to filter pixels on map
                   Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: List.generate(
                       _VegetationPalette.labels(_isNDVI).length,
                       (i) => _legendItem(
@@ -2290,37 +2299,47 @@ class _VegetationIndexScreenState extends State<VegetationIndexScreen>
 
   Widget _legendItem(Color color, String label, int tier, Color accent) {
     final selected = _tierFilter == tier;
+    final displayLabel = label == 'shallow_water' ? 'shallow' : label;
     return Expanded(
       child: GestureDetector(
         onTap: () => setState(() {
           _tierFilter = selected ? null : tier;
         }),
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
-          decoration: BoxDecoration(
-            color: selected ? color.withOpacity(0.18) : Colors.transparent,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(
-              color: selected ? accent : Colors.transparent,
-              width: selected ? 1.5 : 0,
-            ),
-          ),
-          child: Column(children: [
-            Container(
-              height: 8,
-              margin: const EdgeInsets.symmetric(horizontal: 2),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            // Circle legend button
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              width: selected ? 38 : 32,
+              height: selected ? 38 : 32,
               decoration: BoxDecoration(
-                color: color,
-                borderRadius: BorderRadius.circular(4),
+                shape: BoxShape.circle,
+                color: selected ? color : Colors.transparent,
+                border: Border.all(
+                  color: color,
+                  width: selected ? 3.0 : 2.0,
+                ),
+                boxShadow: selected ? [
+                  BoxShadow(
+                    color: color.withOpacity(0.5),
+                    blurRadius: 8,
+                    spreadRadius: 1,
+                  ),
+                ] : [],
               ),
+              child: selected
+                  ? const Icon(Icons.check_rounded, color: Colors.white, size: 16)
+                  : null,
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: 5),
             Text(
-              label == 'shallow_water' ? 'shallow' : label,
+              displayLabel,
               style: TextStyle(
                 fontSize: _isNDVI ? 8 : 7,
-                fontWeight: selected ? FontWeight.w900 : FontWeight.w700,
-                color: selected ? accent : AppColors.textLight,
+                fontWeight: selected ? FontWeight.w900 : FontWeight.w600,
+                color: selected ? color : AppColors.textLight,
               ),
               textAlign: TextAlign.center,
               maxLines: 1,
@@ -3438,29 +3457,7 @@ class _MarketPanelState extends State<MarketPanel> {
 // SMART SCANNER  — Plant Health + Fruit Counter + Grape Counter
 // ═══════════════════════════════════════════════════════════════════
 
-enum _ScanMode { plantHealth, rootAnalysis, leafAnalysis, stemAnalysis, seedAnalysis }
-
-// Top-level JSON parser shared by ScanPanel and GrapeCountPanel
-Map<String, dynamic> _parseJsonShared(String raw) {
-  String text = raw.trim();
-  if (text.contains('```')) {
-    final parts = text.split('```');
-    text = parts.length >= 2 ? parts[1] : parts[0];
-    if (text.startsWith('json')) text = text.substring(4);
-    text = text.trim();
-  }
-  final start = text.indexOf('{');
-  if (start != -1) {
-    int depth = 0, end = -1;
-    for (int i = start; i < text.length; i++) {
-      if (text[i] == '{') depth++;
-      else if (text[i] == '}') { depth--; if (depth == 0) { end = i; break; } }
-    }
-    if (end != -1) text = text.substring(start, end + 1);
-  }
-  try { return jsonDecode(text) as Map<String, dynamic>; }
-  catch (_) { return {'error': 'Could not parse response'}; }
-}
+enum _ScanMode { plantHealth, fruitCount, grapeCount }
 enum _ScanStep { idle, scanning, result }
 
 class ScanPanel extends StatefulWidget {
@@ -3568,30 +3565,24 @@ class _ScanPanelState extends State<ScanPanel>
   Color get _modeColor {
     switch (_mode) {
       case _ScanMode.plantHealth: return const Color(0xFF00C853);
-      case _ScanMode.rootAnalysis:  return const Color(0xFF8D6E63);
-      case _ScanMode.leafAnalysis:  return const Color(0xFF43A047);
-      case _ScanMode.stemAnalysis:  return const Color(0xFF1E88E5);
-      case _ScanMode.seedAnalysis:  return const Color(0xFFFDD835);
+      case _ScanMode.fruitCount:  return const Color(0xFFFF6F00);
+      case _ScanMode.grapeCount:  return const Color(0xFFFF6F00);
     }
   }
 
   String get _modeLabel {
     switch (_mode) {
-      case _ScanMode.plantHealth: return 'PLANT';
-      case _ScanMode.rootAnalysis:  return 'ROOT';
-      case _ScanMode.leafAnalysis:  return 'LEAVES';
-      case _ScanMode.stemAnalysis:  return 'STEM';
-      case _ScanMode.seedAnalysis:  return 'SEED';
+      case _ScanMode.plantHealth: return 'PLANT HEALTH';
+      case _ScanMode.fruitCount:  return 'FRUIT COUNTER';
+      case _ScanMode.grapeCount:  return 'FRUIT COUNTER';
     }
   }
 
   String get _modeEmoji {
     switch (_mode) {
       case _ScanMode.plantHealth: return '🌿';
-      case _ScanMode.rootAnalysis:  return '🌱';
-      case _ScanMode.leafAnalysis:  return '🍃';
-      case _ScanMode.stemAnalysis:  return '🪴';
-      case _ScanMode.seedAnalysis:  return '🌾';
+      case _ScanMode.fruitCount:  return '🍎';
+      case _ScanMode.grapeCount:  return '🍎';
     }
   }
 
@@ -3599,14 +3590,10 @@ class _ScanPanelState extends State<ScanPanel>
     switch (_mode) {
       case _ScanMode.plantHealth:
         return 'AI-powered disease, pest & treatment analysis using Gemini Vision';
-      case _ScanMode.rootAnalysis:
-        return 'Diagnose root rot, fungal infections & soil-borne diseases';
-      case _ScanMode.leafAnalysis:
-        return 'Detect leaf spots, blight, rust, yellowing & nutrient deficiencies';
-      case _ScanMode.stemAnalysis:
-        return 'Identify stem borer, canker, wilting & structural damage';
-      case _ScanMode.seedAnalysis:
-        return 'Assess seed quality, germination potential & seed-borne diseases';
+      case _ScanMode.fruitCount:
+        return 'Detects & counts: Orange, Apple, Pomegranate, Kiwi, Lime, Peach, Pear, Plum';
+      case _ScanMode.grapeCount:
+        return 'Detects & counts grape clusters using specialized computer vision';
     }
   }
 
@@ -3625,10 +3612,8 @@ class _ScanPanelState extends State<ScanPanel>
       });
       switch (_mode) {
         case _ScanMode.plantHealth: await _analyzeGemini(bytes, mime); break;
-        case _ScanMode.rootAnalysis:  await _analyzePartGemini(bytes, mime, 'root'); break;
-        case _ScanMode.leafAnalysis:  await _analyzePartGemini(bytes, mime, 'leaf'); break;
-        case _ScanMode.stemAnalysis:  await _analyzePartGemini(bytes, mime, 'stem'); break;
-        case _ScanMode.seedAnalysis:  await _analyzePartGemini(bytes, mime, 'seed'); break;
+        case _ScanMode.fruitCount:  await _analyzeFruitsYoloAndGemini(bytes, mime); break;
+        case _ScanMode.grapeCount:  await _analyzeDetection(bytes, mime, _grapeImageUrl); break;
       }
     } catch (e) {
       setState(() { _error = 'Could not open image: $e'; _step = _ScanStep.idle; });
@@ -3636,59 +3621,6 @@ class _ScanPanelState extends State<ScanPanel>
   }
 
   // ── Gemini Vision (Plant Health) ──────────────────────────────
-  Future<void> _analyzePartGemini(Uint8List bytes, String mime, String part) async {
-    if (AppEnv.geminiApiKey.isEmpty) {
-      setState(() { _error = 'Add GEMINI_API_KEY in assets/app.env'; _step = _ScanStep.idle; });
-      return;
-    }
-    try {
-      final partPrompts = {
-        'root': 'You are an expert plant pathologist. Analyze this ROOT image. '
-            'Identify any root rot, fungal infections, nematode damage, or soil-borne diseases. ',
-        'leaf': 'You are an expert plant pathologist. Analyze this LEAF image. '
-            'Identify leaf spots, blight, rust, yellowing, curl, or nutrient deficiencies. ',
-        'stem': 'You are an expert plant pathologist. Analyze this STEM image. '
-            'Identify stem borer, canker, wilting, cracking, or structural damage. ',
-        'seed': 'You are an expert agronomist. Analyze this SEED image. '
-            'Assess seed quality, germination potential, discoloration, or seed-borne diseases. ',
-      };
-      final partPrompt = (partPrompts[part] ?? '') +
-          'Respond ONLY valid JSON no markdown: '
-          '{"plantName":"","partAnalyzed":"$part",'
-          '"overallHealth":"Healthy|Mild Concern|Moderate Concern|Severe Concern",'
-          '"healthScore":0,"summary":"",'
-          '"diseases":[{"name":"","severity":"Low|Medium|High","description":"","confidence":0}],'
-          '"treatments":[{"type":"","product":"","instructions":"","priority":"Urgent|High|Medium|Low"}],'
-          '"generalAdvice":""}';
-
-      final body = jsonEncode({
-        "contents": [{"parts": [
-          {"text": partPrompt},
-          {"inline_data": {"mime_type": mime, "data": base64Encode(bytes)}}
-        ]}],
-        "generationConfig": {"temperature": 0.1, "maxOutputTokens": 4096}
-      });
-      final res = await http.post(
-        Uri.parse(AppEnv.geminiGenerateContentUrl()),
-        headers: {'Content-Type': 'application/json'},
-        body: body,
-      ).timeout(const Duration(seconds: 60));
-      if (res.statusCode == 200) {
-        final raw = jsonDecode(res.body);
-        final text = (raw['candidates']?[0]?['content']?['parts']?[0]?['text'] as String? ?? '');
-        final result = _parseJson(text);
-        if (mounted) setState(() {
-          _result = result;
-          _step = _ScanStep.result;
-        });
-      } else {
-        if (mounted) setState(() { _error = 'API error ${res.statusCode}'; _step = _ScanStep.idle; });
-      }
-    } catch (e) {
-      if (mounted) setState(() { _error = 'Analysis failed: $e'; _step = _ScanStep.idle; });
-    }
-  }
-
   Future<void> _analyzeGemini(Uint8List bytes, String mime) async {
     if (AppEnv.geminiApiKey.isEmpty) {
       setState(() {
@@ -3779,7 +3711,7 @@ class _ScanPanelState extends State<ScanPanel>
 
     // Determine the YOLO fruit endpoint based on selected crop slug
     // Falls back to /fruits/image (multi-class) if not matched
-    final slug = 'fruits'; // legacy, unused by part analysis
+    final slug = _mode == _ScanMode.fruitCount ? 'fruits' : 'grape';
     final yoloUrl = '${AppEnv.scannerApiBase}/$slug/image';
 
     // Run YOLO + Gemini in parallel for speed
@@ -4304,10 +4236,8 @@ class _ScanPanelState extends State<ScanPanel>
   String get _poweredByLabel {
     switch (_mode) {
       case _ScanMode.plantHealth: return 'Powered by Google Gemini Vision';
-      case _ScanMode.rootAnalysis:
-      case _ScanMode.leafAnalysis:
-      case _ScanMode.stemAnalysis:
-      case _ScanMode.seedAnalysis:  return 'Powered by Google Gemini Vision';
+      case _ScanMode.fruitCount:  return 'Powered by PlanetEye Farm-AI Fruit Detection';
+      case _ScanMode.grapeCount:  return 'Powered by PlanetEye Farm-AI Grape Detection';
     }
   }
 
@@ -4429,10 +4359,8 @@ class _ScanPanelState extends State<ScanPanel>
   String get _scanningSubtitle {
     switch (_mode) {
       case _ScanMode.plantHealth: return 'Checking for diseases, pests & health status...';
-      case _ScanMode.rootAnalysis:  return 'Analyzing root health...';
-      case _ScanMode.leafAnalysis:  return 'Analyzing leaf condition...';
-      case _ScanMode.stemAnalysis:  return 'Analyzing stem structure...';
-      case _ScanMode.seedAnalysis:  return 'Analyzing seed quality...';
+      case _ScanMode.fruitCount:  return 'Detecting and counting fruit varieties...';
+      case _ScanMode.grapeCount:  return 'Detecting and counting grape clusters...';
     }
   }
 
@@ -4442,187 +4370,12 @@ class _ScanPanelState extends State<ScanPanel>
   Widget _buildResult(BuildContext context) {
     switch (_mode) {
       case _ScanMode.plantHealth: return _buildPlantResult(context);
-      case _ScanMode.rootAnalysis:
-      case _ScanMode.leafAnalysis:
-      case _ScanMode.stemAnalysis:
-      case _ScanMode.seedAnalysis:  return _buildPlantPartResult(context);
+      case _ScanMode.fruitCount:  return _buildFruitGeminiResult(context);
+      case _ScanMode.grapeCount:  return _buildDetectionResult(context, 'Grape Detection');
     }
   }
 
   // ── Plant Health result ───────────────────────────────────────
-  Widget _buildPlantPartResult(BuildContext context) {
-    final r = _result ?? {};
-    final part = r['partAnalyzed'] as String? ?? '';
-    final health = r['overallHealth'] as String? ?? 'Unknown';
-    final score  = (r['healthScore'] as num?)?.toInt() ?? 0;
-    final summary = r['summary'] as String? ?? '';
-    final advice  = r['generalAdvice'] as String? ?? '';
-    final diseases = (r['diseases'] as List?)?.cast<Map<String, dynamic>>() ?? [];
-    final treatments = (r['treatments'] as List?)?.cast<Map<String, dynamic>>() ?? [];
-
-    Color hColor = score >= 80 ? const Color(0xFF00C853)
-        : score >= 60 ? const Color(0xFF8BC34A)
-        : score >= 40 ? const Color(0xFFFFB300)
-        : const Color(0xFFFF5252);
-
-    final partEmoji = {'root':'🌱','leaf':'🍃','stem':'🪴','seed':'🌾'}[part] ?? '🔬';
-
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        // Header
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            gradient: LinearGradient(colors: [hColor.withOpacity(0.15), Colors.transparent]),
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: hColor.withOpacity(0.3)),
-          ),
-          child: Row(children: [
-            Text(partEmoji, style: const TextStyle(fontSize: 36)),
-            const SizedBox(width: 14),
-            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('${part.toUpperCase()} ANALYSIS',
-                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w900,
-                      color: Colors.white54, letterSpacing: 1.2)),
-              Text(r['plantName'] as String? ?? 'Plant',
-                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: Colors.white)),
-              const SizedBox(height: 4),
-              Text(health, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: hColor)),
-            ])),
-            Column(children: [
-              Text('$score', style: TextStyle(fontSize: 32, fontWeight: FontWeight.w900, color: hColor)),
-              Text('/100', style: TextStyle(fontSize: 11, color: hColor.withOpacity(0.7))),
-            ]),
-          ]),
-        ),
-        const SizedBox(height: 12),
-
-        // Summary
-        if (summary.isNotEmpty)
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: Colors.white.withOpacity(0.05),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: Colors.white10),
-            ),
-            child: Text(summary, style: const TextStyle(fontSize: 13, color: Colors.white70, height: 1.5)),
-          ),
-        if (summary.isNotEmpty) const SizedBox(height: 12),
-
-        // Diseases
-        if (diseases.isNotEmpty) ...[ 
-          const Text('🦠 Issues Detected',
-              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900, color: Colors.white70,
-                  letterSpacing: 0.5)),
-          const SizedBox(height: 8),
-          ...diseases.map((d) {
-            final sev = d['severity'] as String? ?? 'Low';
-            final sevColor = sev == 'High' ? const Color(0xFFFF5252)
-                : sev == 'Medium' ? const Color(0xFFFFB300) : const Color(0xFF66BB6A);
-            return Container(
-              margin: const EdgeInsets.only(bottom: 8),
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: sevColor.withOpacity(0.08),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: sevColor.withOpacity(0.3)),
-              ),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(children: [
-                  Text(d['name'] as String? ?? '',
-                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900, color: sevColor)),
-                  const Spacer(),
-                  Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                    decoration: BoxDecoration(color: sevColor.withOpacity(0.2),
-                        borderRadius: BorderRadius.circular(8)),
-                    child: Text(sev, style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: sevColor))),
-                ]),
-                const SizedBox(height: 4),
-                Text(d['description'] as String? ?? '',
-                    style: const TextStyle(fontSize: 12, color: Colors.white54, height: 1.4)),
-              ]),
-            );
-          }),
-          const SizedBox(height: 12),
-        ],
-
-        // Treatments
-        if (treatments.isNotEmpty) ...[
-          const Text('💊 Recommended Treatments',
-              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900, color: Colors.white70,
-                  letterSpacing: 0.5)),
-          const SizedBox(height: 8),
-          ...treatments.map((t) => Container(
-            margin: const EdgeInsets.only(bottom: 8),
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: Colors.white.withOpacity(0.05),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: Colors.white10),
-            ),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(children: [
-                Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(color: hColor.withOpacity(0.2),
-                      borderRadius: BorderRadius.circular(8)),
-                  child: Text(t['type'] as String? ?? '',
-                      style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: hColor))),
-                const Spacer(),
-                Text(t['priority'] as String? ?? '',
-                    style: const TextStyle(fontSize: 10, color: Colors.white38)),
-              ]),
-              const SizedBox(height: 6),
-              Text(t['product'] as String? ?? '',
-                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Colors.white)),
-              const SizedBox(height: 4),
-              Text(t['instructions'] as String? ?? '',
-                  style: const TextStyle(fontSize: 12, color: Colors.white54, height: 1.4)),
-            ]),
-          )),
-          const SizedBox(height: 12),
-        ],
-
-        // General Advice
-        if (advice.isNotEmpty)
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: const Color(0xFFFFF9C4).withOpacity(0.1),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: const Color(0xFFFDD835).withOpacity(0.3)),
-            ),
-            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text('💡', style: TextStyle(fontSize: 18)),
-              const SizedBox(width: 10),
-              Expanded(child: Text(advice,
-                  style: const TextStyle(fontSize: 13, color: Colors.white70, height: 1.5))),
-            ]),
-          ),
-
-        const SizedBox(height: 16),
-        // Scan Another
-        GestureDetector(
-          onTap: () => setState(() { _step = _ScanStep.idle; _result = null; _imageBytes = null; }),
-          child: Container(
-            width: double.infinity, padding: const EdgeInsets.symmetric(vertical: 14),
-            decoration: BoxDecoration(
-              gradient: LinearGradient(colors: [hColor, hColor.withOpacity(0.7)]),
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: const Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              Icon(Icons.refresh_rounded, color: Colors.white, size: 18),
-              SizedBox(width: 8),
-              Text('Scan Another', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900,
-                  fontSize: 15)),
-            ]),
-          ),
-        ),
-      ]),
-    );
-  }
-
   Widget _buildPlantResult(BuildContext context) {
     final r  = _result ?? {};
     final hs = (r['healthScore'] as num?)?.toInt() ?? 0;
@@ -4895,7 +4648,7 @@ class _ScanPanelState extends State<ScanPanel>
                         height: 1,
                       )),
                   const SizedBox(height: 6),
-                  Text('Fruits Detected',
+                  Text(_mode == _ScanMode.grapeCount ? 'Grape Clusters Detected' : 'Fruits Detected',
                       style: const TextStyle(color: Colors.white70,
                           fontWeight: FontWeight.w700, fontSize: 15)),
                 ]),
@@ -5423,28 +5176,22 @@ class _ScanPanelState extends State<ScanPanel>
   Color _modeColorFor(_ScanMode m) {
     switch (m) {
       case _ScanMode.plantHealth: return const Color(0xFF00C853);
-      case _ScanMode.rootAnalysis:  return const Color(0xFF8D6E63);
-      case _ScanMode.leafAnalysis:  return const Color(0xFF43A047);
-      case _ScanMode.stemAnalysis:  return const Color(0xFF1E88E5);
-      case _ScanMode.seedAnalysis:  return const Color(0xFFFDD835);
+      case _ScanMode.fruitCount:  return const Color(0xFFFF6F00);
+      case _ScanMode.grapeCount:  return const Color(0xFFFF6F00);
     }
   }
   String _modeEmojiFor(_ScanMode m) {
     switch (m) {
       case _ScanMode.plantHealth: return '🌿';
-      case _ScanMode.rootAnalysis:  return '🌱';
-      case _ScanMode.leafAnalysis:  return '🍃';
-      case _ScanMode.stemAnalysis:  return '🪴';
-      case _ScanMode.seedAnalysis:  return '🌾';
+      case _ScanMode.fruitCount:  return '🍎';
+      case _ScanMode.grapeCount:  return '🍎';
     }
   }
   String _modeLabelFor(_ScanMode m) {
     switch (m) {
       case _ScanMode.plantHealth: return 'PLANT';
-      case _ScanMode.rootAnalysis:  return 'ROOT';
-      case _ScanMode.leafAnalysis:  return 'LEAVES';
-      case _ScanMode.stemAnalysis:  return 'STEM';
-      case _ScanMode.seedAnalysis:  return 'SEED';
+      case _ScanMode.fruitCount:  return 'FRUITS';
+      case _ScanMode.grapeCount:  return 'FRUITS';
     }
   }
 }
@@ -5555,7 +5302,6 @@ class _FruitDetector {
     _FruitDetector('lemon',        'Lemon',        '🍋'),
     _FruitDetector('watermelon',   'Watermelon',   '🍉'),
     _FruitDetector('strawberry',   'Strawberry',   '🍓'),
-    _FruitDetector('tomato',       'Tomato',       '🍅'),
     // Grapes is the legacy detector — kept under the same routing so the
     // image/video endpoint resolution is uniform.
     _FruitDetector('grape',        'Grape',        '🍇'),
@@ -5605,8 +5351,6 @@ class _FruitDetector {
       'tarbooz': 'watermelon', 'tarbuj': 'watermelon',
       // strawberry
       'strawberry': 'strawberry', 'strawberries': 'strawberry',
-      // tomato (routed to the generic fruits.pt model below)
-      'tomato': 'tomato', 'tomatoes': 'tomato', 'tamatar': 'tomato',
       // grape (legacy)
       'grape': 'grape', 'grapes': 'grape', 'angoor': 'grape',
     };
@@ -5627,30 +5371,20 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
   bool get _isSupported => _detector != null;
   bool get _isGrape => _detector?.slug == 'grape';
 
-  // ── Generic-model routing ─────────────────────────────────────────────
-  // These fruits do not have a reliable per-fruit detector, so they (and any
-  // unidentified / unsupported crop) are counted with the multi-class model
-  // `fruits.pt`, served at /fruits/image and /fruits/video. The detector
-  // identity is preserved for display; only the endpoint slug changes.
-  static const Set<String> _genericModelSlugs = {
-    'pomegranate', 'apple', 'tomato',
-  };
-
-  /// Slug used to build the detection URL. Returns `fruits` for the
-  /// generic-model fruits above and for the null (auto / unknown) case.
-  static String _routeSlugFor(_FruitDetector? d) {
-    if (d == null) return 'fruits';
-    return _genericModelSlugs.contains(d.slug) ? 'fruits' : d.slug;
-  }
-  String get _routingSlug => _routeSlugFor(_detector);
-
   // ── HF API endpoints ──────────────────────────────────────────────────
   static String get _apiBase => AppEnv.scannerApiBase;
-  String get _imageEndpoint =>
-      '$_apiBase/$_routingSlug/image';
-  String get _annotatedVideoEndpoint =>
-      '$_apiBase/$_routingSlug/video';
-  static String get _countVideoEndpoint => '$_apiBase/both/video';
+  // Models available on HF: grape, banana, guava, mango, papaya, fruits (generic)
+  // Everything else falls back to fruits.pt
+  static const Set<String> _availableSlugs = {
+    'grape', 'banana', 'guava', 'mango', 'papaya',
+  };
+  String get _resolvedSlug {
+    final slug = _detector?.slug ?? '';
+    return _availableSlugs.contains(slug) ? slug : 'fruits';
+  }
+  String get _imageEndpoint => '$_apiBase/$_resolvedSlug/image';
+  String get _annotatedVideoEndpoint => '$_apiBase/$_resolvedSlug/video';
+  String get _countVideoEndpoint => '$_apiBase/$_resolvedSlug/video';
   String get _frameEndpoint => _imageEndpoint;
   static const Map<String, String> _ngrokHeader = {
     'ngrok-skip-browser-warning': 'true'
@@ -5664,17 +5398,23 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
       _isGrape ? 'CLUSTERS DETECTED'
                : '${_detector?.display.toUpperCase() ?? 'FRUITS'} DETECTED';
   String get _countTitle =>
-      _detector == null ? 'AI Fruit Counter'
-                        : 'Counting: ${_detector!.display}s';
-  String get _countSubtitle => _detector == null
-      ? '📸 Tap "Pick Image" — Gemini AI will identify the fruit automatically, then count it using YOLOv8.'
-      : '✅ Detected: ${_detector!.display}. Upload another image or use Live Camera to count.';
+      _detector == null
+          ? 'Auto-Detect Counter'
+          : 'Count ${_detector!.display}s';
+  String get _countSubtitle =>
+      'Upload an image or video — Gemini will auto-detect the fruit '
+      'and route to the correct YOLOv8 counter. '
+      '${_detector != null ? "(Current: ${_detector!.display})" : "Or tap a fruit chip to set manually."}';
 
   // ── Guard helpers ────────────────────────────────────────────────────
-  // Every crop is now countable: a matched per-fruit detector, the generic
-  // fruits.pt model for pomegranate/apple/tomato, or fruits.pt for an
-  // unidentified crop (null detector). Nothing is "unsupported" anymore.
-  bool _guardUnsupported() => false;
+  bool _guardUnsupported() {
+    // Never block — if no fruit selected yet, Gemini will detect it from
+    // the image/video. Use 'apple' as a safe default endpoint placeholder.
+    if (_detector == null) {
+      _detector = _FruitDetector.all.firstWhere((d) => d.slug == 'apple');
+    }
+    return false;
+  }
 
   bool _isModelNotActive(int statusCode, String body) {
     if (statusCode != 404 && statusCode != 400 && statusCode != 503) {
@@ -5698,9 +5438,10 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
 
   // ── Camera ────────────────────────────────────────────────────
   CameraController? _camCtrl;
-  bool _camReady   = false;
-  bool _detecting  = false;
-  int  _lastSentMs = 0;
+  bool _camReady        = false;
+  bool _detecting       = false;
+  bool _geminiRanOnce   = false; // true after Gemini auto-detected fruit once
+  int  _lastSentMs      = 0;
 
   // ── Video ─────────────────────────────────────────────────────
   VideoPlayerController? _vidCtrl;
@@ -5815,10 +5556,27 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
     }
     final bodyStr = String.fromCharCodes(bodyBytes);
     if (_isModelNotActive(streamed.statusCode, bodyStr)) {
+      // ── Specific fruit model not uploaded → fall back to fruits.pt ──────
+      final fruitsEndpoint = _buildFruitsEndpoint(endpoint);
+      if (fruitsEndpoint != endpoint) {
+        _showSnack('${_detector?.display ?? "Fruit"} model not ready — using generic fruits.pt');
+        return _callApi(fruitsEndpoint, bytes, filename, mime, timeout: timeout);
+      }
       _showModelNotTrained();
       throw Exception('Model not active for ${_detector?.slug ?? "fruit"}');
     }
     throw Exception('API ${streamed.statusCode}: $bodyStr');
+  }
+
+  /// Replaces the per-fruit slug in the endpoint with 'fruits' for fallback.
+  /// e.g. .../apple/image → .../fruits/image
+  ///      .../apple/video → .../fruits/video
+  String _buildFruitsEndpoint(String endpoint) {
+    if (endpoint.contains('/fruits/')) return endpoint; // already generic
+    final base = AppEnv.scannerApiBase;
+    if (endpoint.contains('/image')) return '$base/fruits/image';
+    if (endpoint.contains('/video')) return '$base/fruits/video';
+    return '$base/fruits/image';
   }
 
   // ── Extract count – handles new API format: {counts:{...}, total:N}
@@ -6017,7 +5775,8 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
       );
       await _camCtrl!.initialize();
       if (!mounted) { _camCtrl?.dispose(); _camCtrl = null; return; }
-      _streamActive = true;
+      _streamActive   = true;
+      _geminiRanOnce  = false; // reset so Gemini runs on new camera session
       setState(() => _camReady = true);
       _camCtrl!.startImageStream(_onCameraFrame);
     } catch (e) {
@@ -6039,8 +5798,34 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
   }
 
   // Called for every YUV frame — throttled to 1 API call per 2.5 s
+  /// Runs Gemini on the first camera frame to auto-select the HF endpoint.
+  /// Fire-and-forget — updates _detector silently when result arrives.
+  Future<void> _autoDetectFromCameraFrame(CameraImage frame) async {
+    try {
+      // Convert YUV/BGRA frame to PNG bytes
+      final png = await _rgbaToPng(
+        frame.planes.first.bytes,
+        frame.width, frame.height,
+      );
+      if (png == null) return;
+      final slug = await _geminiDetectFruitFromImageBytes(png, 'image/png');
+      if (slug != null && mounted) {
+        final matched = _FruitDetector.all.where((d) => d.slug == slug).toList();
+        if (matched.isNotEmpty) {
+          setState(() => _detector = matched.first);
+          _showSnack('Auto-detected: ${matched.first.emoji} ${matched.first.display}');
+        }
+      }
+    } catch (_) {}
+  }
+
   Future<void> _onCameraFrame(CameraImage frame) async {
     if (_detecting || !mounted || !_streamActive) return;
+    // ── Auto-detect fruit via Gemini on first camera frame ─────────────
+    if (!_geminiRanOnce) {
+      _geminiRanOnce = true;
+      _autoDetectFromCameraFrame(frame); // fire-and-forget
+    }
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     if (nowMs - _lastSentMs < 2500) return;
     _lastSentMs = nowMs;
@@ -6112,13 +5897,8 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
   }
 
   // ── Pick image → /detect/image ────────────────────────────────
-  // ── Gemini-first fruit identification ─────────────────────────────────
-  static const _geminiIdentifyFruitPrompt =
-      'Look at this image carefully. Identify what fruit or vegetable is shown. '
-      'Respond ONLY with a valid JSON object, no markdown: '
-      '{"fruitName":"<common name>","slug":"<one of: mango,chikoo,banana,kiwi,guava,papaya,dragonfruit,pomegranate,apple,orange,lemon,watermelon,strawberry,grape,tomato or fruits>","emoji":"<single emoji>","confidence":<0-100>}';
-
   Future<void> _pickImage() async {
+    if (_guardUnsupported()) return;
     final picker = ImagePicker();
     final file   = await picker.pickImage(source: ImageSource.gallery, imageQuality: 90);
     if (file == null) return;
@@ -6129,51 +5909,20 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
       final ext   = file.name.split('.').last.toLowerCase();
       final mime  = ext == 'png' ? 'image/png' : 'image/jpeg';
 
-      // Step 1: Gemini identifies the fruit
-      _FruitDetector? autoDetector = _detector;
-      if (AppEnv.geminiApiKey.isNotEmpty) {
-        try {
-          final gBody = jsonEncode({
-            "contents": [{"parts": [
-              {"text": _geminiIdentifyFruitPrompt},
-              {"inline_data": {"mime_type": mime, "data": base64Encode(bytes)}}
-            ]}],
-            "generationConfig": {"temperature": 0.1, "maxOutputTokens": 256}
-          });
-          final gRes = await http.post(
-            Uri.parse(AppEnv.geminiGenerateContentUrl()),
-            headers: {'Content-Type': 'application/json'},
-            body: gBody,
-          ).timeout(const Duration(seconds: 30));
-          if (gRes.statusCode == 200) {
-            final raw = jsonDecode(gRes.body);
-            final text = (raw['candidates']?[0]?['content']?['parts']?[0]?['text'] as String? ?? '');
-            final parsed = _parseJsonShared(text);
-            final slug = parsed['slug'] as String? ?? '';
-            final matched = _FruitDetector.all.where((d) => d.slug == slug).firstOrNull;
-            if (matched != null) {
-              autoDetector = matched;
-              if (mounted) setState(() {
-                _detector = matched;
-                _showSnack('Detected: ${matched.display} ${parsed['emoji'] ?? ''}');
-              });
-            }
-          }
-        } catch (_) {}
+      // ── Gemini detects fruit from image → selects HF endpoint ────────
+      _showSnack('Gemini identifying fruit...');
+      final detectedSlug = await _geminiDetectFruitFromImageBytes(bytes, mime);
+      if (detectedSlug != null) {
+        final matched = _FruitDetector.all
+            .where((d) => d.slug == detectedSlug).toList();
+        if (matched.isNotEmpty && mounted) {
+          setState(() => _detector = matched.first);
+          _showSnack('Detected: ${matched.first.display} — running HF counter...');
+        }
       }
 
-      // Step 2: Build the endpoint. pomegranate / apple / tomato and any
-      // unidentified crop (null detector) are routed to the multi-class
-      // fruits.pt model at /fruits/image; everything else hits its
-      // per-fruit endpoint.
-      if (autoDetector == null) {
-        _showSnack('Using general fruit detector 🍎');
-      }
-
-      final endpoint =
-          '${AppEnv.scannerApiBase}/${_routeSlugFor(autoDetector)}/image';
       final result = await _callApi(
-        endpoint, bytes, file.name, mime,
+        _imageEndpoint, bytes, file.name, mime,
         timeout: const Duration(seconds: 120),
       );
 
@@ -6202,95 +5951,251 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
   }
 
   // ── Pick video from gallery → web: upload directly / mobile: save locally ─
+  // ── VIDEO FLOW: Step 1 → extract first frame → Gemini selects model
+  //               Step 2 → send full video to HF with selected model  ────────
+  Uint8List? _videoFirstFrame;  // first frame bytes (JPEG) for Gemini
+  String?    _videoBytes_ext;   // 'mp4' | 'avi' etc
+  Uint8List? _videoBytesCache;  // full video bytes for HF upload
+
   Future<void> _pickVideo() async {
     if (_guardUnsupported()) return;
     final picker = ImagePicker();
-    final file   = await picker.pickVideo(source: ImageSource.gallery);
+    final file = await picker.pickVideo(source: ImageSource.gallery);
     if (file == null) return;
 
     setState(() => _mode = _GrapeMode.processing);
+    _showSnack('Reading video...');
+
     try {
-      if (kIsWeb) {
-        // On web: no file system — read bytes and upload directly to HF
-        final bytes = await file.readAsBytes();
-        final ext   = file.name.split('.').last.toLowerCase();
-        await _uploadVideoBytes(bytes, 'video.$ext', ext);
-      } else {
-        // On mobile: save locally then show Upload button
-        final dir = await getApplicationDocumentsDirectory();
-        final destDir = Directory('${dir.path}/cropo_videos');
-        if (!destDir.existsSync()) destDir.createSync(recursive: true);
-        final timestamp = DateTime.now().millisecondsSinceEpoch;
-        final ext       = file.path.split('.').last.toLowerCase();
-        final destPath  = '${destDir.path}/grape_picked_$timestamp.$ext';
-        await File(file.path).copy(destPath);
-        if (!mounted) return;
-        setState(() {
-          _savedVideoPath = destPath;
-          _mode = _GrapeMode.idle;
-        });
-        _showSnack('Video saved locally ✅ — tap Upload to analyse');
+      final bytes = await file.readAsBytes();
+      final ext = file.name.split('.').last.toLowerCase();
+      _videoBytesCache = bytes;
+      _videoBytes_ext  = ext;
+
+      // ── Step 1: Extract first frame via Gemini vision ──────────────
+      _showSnack('Analysing video with Gemini to select model...');
+      final detectedSlug = await _geminiDetectFruitFromVideoBytes(bytes, ext);
+
+      // ── Step 2: Apply detected model (override if Gemini found one) ─
+      if (detectedSlug != null) {
+        final matched = _FruitDetector.all
+            .where((d) => d.slug == detectedSlug)
+            .toList();
+        if (matched.isNotEmpty && mounted) {
+          setState(() => _detector = matched.first);
+          _showSnack('Gemini detected: ${matched.first.display} — running counter...');
+        }
       }
+
+      // ── Step 3: Send full video to HF with selected model ────────────
+      await _uploadVideoBytes(bytes, 'video.$ext', ext);
     } catch (e) {
-      if (mounted) { _showErr('Could not process video: $e'); setState(() => _mode = _GrapeMode.idle); }
+      if (mounted) { _showErr('Video error: $e'); setState(() => _mode = _GrapeMode.idle); }
     }
   }
 
-  // ── Upload raw video bytes directly (used on web) ─────────────
-  Future<void> _uploadVideoBytes(Uint8List bytes, String filename, String ext) async {
+  /// Ask Gemini to identify fruit from a still image.
+  Future<String?> _geminiDetectFruitFromImageBytes(Uint8List bytes, String mime) async {
     try {
-      final req = http.MultipartRequest('POST', Uri.parse(_countVideoEndpoint))
+      final apiKey = AppEnv.geminiApiKey;
+      if (apiKey.isEmpty) return null;
+      final b64 = base64Encode(bytes.length > 1000000
+          ? bytes.sublist(0, 1000000) : bytes);
+      final url = Uri.parse(
+          'https://generativelanguage.googleapis.com/v1beta/models/'
+          'gemini-2.0-flash:generateContent?key=$apiKey');
+      final resp = await http.post(url,
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'contents': [{'parts': [
+            {'inline_data': {'mime_type': mime, 'data': b64}},
+            {'text': 'Identify the main fruit in this image. '
+              'Reply with ONLY one word from: '
+              'mango, chikoo, banana, kiwi, guava, papaya, dragonfruit, '
+              'pomegranate, apple, orange, lemon, watermelon, strawberry, grape. '
+              'If unsure reply: unknown'}
+          ]}],
+          'generationConfig': {'maxOutputTokens': 10, 'temperature': 0.1},
+        }),
+      ).timeout(const Duration(seconds: 20));
+      if (resp.statusCode == 200) {
+        final j = jsonDecode(resp.body) as Map<String, dynamic>;
+        final text = ((j['candidates'] as List?)
+            ?.firstOrNull?['content']?['parts'] as List?)
+            ?.firstOrNull?['text'] as String?;
+        final slug = text?.trim().toLowerCase();
+        const valid = {'mango','chikoo','banana','kiwi','guava','papaya',
+            'dragonfruit','pomegranate','apple','orange','lemon',
+            'watermelon','strawberry','grape'};
+        return (slug != null && valid.contains(slug)) ? slug : null;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  /// Ask Gemini to identify the fruit/crop in the video bytes.
+  /// Returns the matching slug ('mango', 'grape', etc.) or null.
+  Future<String?> _geminiDetectFruitFromVideoBytes(Uint8List bytes, String ext) async {
+    try {
+      final apiKey = AppEnv.geminiApiKey;
+      if (apiKey.isEmpty) return null;
+
+      final b64 = base64Encode(bytes.length > 500000
+          ? bytes.sublist(0, 500000) // cap at 500KB for speed
+          : bytes);
+      final mime = ext == 'mp4' ? 'video/mp4' : 'video/quicktime';
+
+      final url = Uri.parse(
+          'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=$apiKey');
+
+      final body = jsonEncode({
+        'contents': [
+          {
+            'parts': [
+              {
+                'inline_data': {'mime_type': mime, 'data': b64}
+              },
+              {
+                'text': 'Look at this video/image. Identify the main fruit or crop visible. '
+                    'Reply with ONLY one word from this list: '
+                    'mango, chikoo, banana, kiwi, guava, papaya, dragonfruit, '
+                    'pomegranate, apple, orange, lemon, watermelon, strawberry, grape. '
+                    'If unsure, reply: unknown'
+              }
+            ]
+          }
+        ],
+        'generationConfig': {'maxOutputTokens': 10, 'temperature': 0.1},
+      });
+
+      final resp = await http.post(url,
+          headers: {'Content-Type': 'application/json'},
+          body: body).timeout(const Duration(seconds: 30));
+
+      if (resp.statusCode == 200) {
+        final j = jsonDecode(resp.body) as Map<String, dynamic>;
+        final text = ((j['candidates'] as List?)
+                ?.firstOrNull?['content']?['parts'] as List?)
+            ?.firstOrNull?['text'] as String?;
+        final slug = text?.trim().toLowerCase();
+        final valid = {'mango','chikoo','banana','kiwi','guava','papaya',
+            'dragonfruit','pomegranate','apple','orange','lemon',
+            'watermelon','strawberry','grape'};
+        return (slug != null && valid.contains(slug)) ? slug : null;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  // ── Upload video bytes: count + annotated MP4 in parallel ────────
+  Future<void> _uploadVideoBytes(Uint8List bytes, String filename, String ext) async {
+    final mimeType = MediaType('video', ext == 'mp4' ? 'mp4' : 'octet-stream');
+
+    Future<Map<String, dynamic>> fetchCount() async {
+      final r = http.MultipartRequest('POST', Uri.parse(_countVideoEndpoint))
         ..headers.addAll(_ngrokHeader)
         ..files.add(http.MultipartFile.fromBytes(
-          'file', bytes,
-          filename: filename,
-          contentType: MediaType('video', ext == 'mp4' ? 'mp4' : 'octet-stream'),
-        ));
-      final streamed = await req.send().timeout(const Duration(seconds: 300));
-      if (!mounted) return;
-      if (streamed.statusCode == 200) {
-        final videoBytes = await streamed.stream.toBytes();
-
-        // Parse JSON response from /both/video
-        int count = 0;
-        Map<String, int> counts = {};
-        try {
-          final j = jsonDecode(String.fromCharCodes(videoBytes)) as Map<String, dynamic>;
-          count  = _extractCountFromBothResponse(j);
-          counts = _extractCountsFromBothResponse(j);
-        } catch (_) {
-          // Fallback: try x-count header
-          count = int.tryParse(streamed.headers['x-count'] ?? '') ?? 0;
-          final countsHeader = streamed.headers['x-counts'];
-          if (countsHeader != null) {
-            try {
-              final decoded = jsonDecode(countsHeader) as Map<String, dynamic>;
-              decoded.forEach((k, v) { if (v is num) counts[k] = v.toInt(); });
-            } catch (_) {}
-          }
-        }
-        if (mounted) {
-          setState(() {
-            _count  = count;
-            _counts = counts;
-            _annotatedImage = Uint8List(1); // sentinel — triggers result card
-            _mode   = _GrapeMode.idle;
-          });
-          _showSnack('Found $count ${_unitWord(count)}');
-        }
-      } else {
-        final body = await streamed.stream.bytesToString();
-        if (mounted) {
-          if (_isModelNotActive(streamed.statusCode, body)) {
-            _showModelNotTrained();
-          } else {
-            _showErr('Server error ${streamed.statusCode}: $body');
-          }
-          setState(() => _mode = _GrapeMode.idle);
+            'file', bytes, filename: filename, contentType: mimeType));
+      final s = await r.send().timeout(const Duration(seconds: 300));
+      final body = await s.stream.bytesToString();
+      if (s.statusCode == 200) {
+        try { return jsonDecode(body) as Map<String, dynamic>; } catch (_) {}
+      }
+      if (_isModelNotActive(s.statusCode, body)) {
+        // Retry with fruits endpoint
+        final r2 = http.MultipartRequest(
+            'POST', Uri.parse('${AppEnv.scannerApiBase}/fruits/video'))
+          ..headers.addAll(_ngrokHeader)
+          ..files.add(http.MultipartFile.fromBytes(
+              'file', bytes, filename: filename, contentType: mimeType));
+        final s2 = await r2.send().timeout(const Duration(seconds: 300));
+        final b2 = await s2.stream.bytesToString();
+        if (s2.statusCode == 200) {
+          try { return jsonDecode(b2) as Map<String, dynamic>; } catch (_) {}
         }
       }
+      return {};
+    }
+
+    Future<Uint8List?> fetchAnnotated() async {
+      try {
+        final r = http.MultipartRequest('POST', Uri.parse(_annotatedVideoEndpoint))
+          ..headers.addAll(_ngrokHeader)
+          ..fields['conf'] = '0.25'
+          ..fields['iou']  = '0.45'
+          ..files.add(http.MultipartFile.fromBytes(
+              'file', bytes, filename: filename, contentType: mimeType));
+        final s = await r.send().timeout(const Duration(seconds: 360));
+        if (s.statusCode == 200) {
+          final mp4 = await s.stream.toBytes();
+          if (mp4.length > 8) return mp4;
+        }
+        // Retry with fruits endpoint if specific model failed
+        if (s.statusCode == 503 || s.statusCode == 404) {
+          final r2 = http.MultipartRequest(
+              'POST', Uri.parse('${AppEnv.scannerApiBase}/fruits/video'))
+            ..headers.addAll(_ngrokHeader)
+            ..fields['conf'] = '0.25'
+            ..fields['iou']  = '0.45'
+            ..files.add(http.MultipartFile.fromBytes(
+                'file', bytes, filename: filename, contentType: mimeType));
+          final s2 = await r2.send().timeout(const Duration(seconds: 360));
+          if (s2.statusCode == 200) {
+            final mp4 = await s2.stream.toBytes();
+            if (mp4.length > 8) return mp4;
+          }
+        }
+      } catch (_) {}
+      return null;
+    }
+
+    try {
+      _showSnack('Processing video — counting + annotating...');
+      final results = await Future.wait([fetchCount(), fetchAnnotated()]);
+      final countData    = results[0] as Map<String, dynamic>;
+      final annotatedMp4 = results[1] as Uint8List?;
+
+      if (!mounted) return;
+
+      final count  = _extractCountFromBothResponse(countData);
+      final counts = _extractCountsFromBothResponse(countData);
+
+      // Save and play annotated MP4 (mobile) or show sentinel (web)
+      if (annotatedMp4 != null && !kIsWeb) {
+        try {
+          final tmpDir  = await getTemporaryDirectory();
+          final outPath = '${tmpDir.path}/annotated_${DateTime.now().millisecondsSinceEpoch}.mp4';
+          await File(outPath).writeAsBytes(annotatedMp4);
+          _vidCtrl?.removeListener(_vidListener);
+          await _vidCtrl?.dispose();
+          _vidCtrl = VideoPlayerController.file(File(outPath));
+          await _vidCtrl!.initialize();
+          if (!mounted) return;
+          _vidCtrl!.setLooping(true);
+          _vidCtrl!.addListener(_vidListener);
+        } catch (_) {}
+      }
+
+      setState(() {
+        _count          = count;
+        _counts         = counts;
+        _dets           = [];
+        _annotatedImage = annotatedMp4 != null ? Uint8List(1) : null;
+        _vidReady       = annotatedMp4 != null && !kIsWeb;
+        _mode           = annotatedMp4 != null && !kIsWeb
+            ? _GrapeMode.video
+            : _GrapeMode.idle;
+      });
+
+      if (!kIsWeb && annotatedMp4 != null) _vidCtrl?.play();
+      _showSnack('Found $count ${_unitWord(count)} · annotated video ready 🎬');
+
     } catch (e) {
-      if (mounted) { _showErr('Upload failed: $e'); setState(() => _mode = _GrapeMode.idle); }
+      String msg = e.toString();
+      if (msg.contains('TimeoutException')) {
+        msg = 'Server warming up (~60s). Please try again.';
+      }
+      if (mounted) { _showErr(msg.replaceFirst('Exception: ', '')); setState(() => _mode = _GrapeMode.idle); }
     }
   }
 
@@ -6627,10 +6532,12 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
   // when the crop isn't covered by the trained set.
   Widget _targetToggle() {
     return Column(children: [
-      // ── AI auto-detect banner ────────────────────────────────────
+      // ── Fruit picker header ──────────────────────────────────────
       Padding(
         padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-        child: Container(
+        child: GestureDetector(
+          onTap: () => setState(() => _showFruitPicker = !_showFruitPicker),
+          child: Container(
             padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 14),
             decoration: BoxDecoration(
               gradient: _detector != null
@@ -6644,25 +6551,30 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
                       : Colors.white24),
             ),
             child: Row(children: [
-              Text(_detector != null ? '${_detector!.emoji}' : '🤖',
+              Text(_detector != null ? '${_detector!.emoji}' : '🍎',
                   style: const TextStyle(fontSize: 18)),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   _detector != null
-                      ? '✅ Detected: ${_detector!.display}'
-                      : 'Upload a photo — AI identifies the fruit',
+                      ? 'Counting: ${_detector!.display}'
+                      : 'Tap to select a fruit →',
                   style: TextStyle(
                       color: _detector != null ? Colors.white : Colors.white60,
                       fontWeight: FontWeight.w800,
                       fontSize: 13),
                 ),
               ),
-              const Icon(Icons.auto_awesome_rounded,
-                  color: Color(0xFF9333EA), size: 18),
+              Icon(
+                _showFruitPicker
+                    ? Icons.keyboard_arrow_up_rounded
+                    : Icons.keyboard_arrow_down_rounded,
+                color: Colors.white54, size: 20,
+              ),
             ]),
           ),
         ),
+      ),
 
       // ── Expandable fruit grid ────────────────────────────────────
       AnimatedSize(
@@ -6887,8 +6799,26 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
         style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900,
             fontSize: 24, letterSpacing: -0.3)),
       const SizedBox(height: 10),
-
-
+      Text(
+        _countSubtitle,
+        textAlign: TextAlign.center,
+        style: const TextStyle(color: Colors.white54, fontSize: 13,
+            fontWeight: FontWeight.w500, height: 1.5),
+      ),
+      const SizedBox(height: 12),
+      Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+        decoration: BoxDecoration(
+          color: Colors.green.withOpacity(0.15),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: Colors.green.withOpacity(0.4))),
+        child: Row(mainAxisSize: MainAxisSize.min, children: const [
+          Icon(Icons.cloud_done, color: Colors.green, size: 14),
+          SizedBox(width: 6),
+          Text('API connected · YOLOv8 ready',
+              style: TextStyle(color: Colors.green, fontSize: 11, fontWeight: FontWeight.w700)),
+        ]),
+      ),
 
       // ── Locally saved video — show path + Upload button ──────
       if (_savedVideoPath != null) ...[

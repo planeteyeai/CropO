@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'package:firebase_core/firebase_core.dart';
-import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:convert';
 import 'dart:math' as math;
@@ -24,6 +23,7 @@ import 'services/streak_service.dart';
 import 'services/notification_service.dart';
 import 'services/analytics_service.dart';
 import 'firebase_options.dart';
+import 'widgets/asko_chatbot.dart';
 
 // Global locale notifier — persisted in SharedPreferences
 final ValueNotifier<Locale> appLocale = ValueNotifier(const Locale('en'));
@@ -34,7 +34,6 @@ const _kLocaleKey = 'app_locale_code';
 Future<void> saveLocale(String languageCode) async {
   final prefs = await SharedPreferences.getInstance();
   await prefs.setString(_kLocaleKey, languageCode);
-  AnalyticsService.instance.logLanguageChanged(languageCode: languageCode);
 }
 
 /// Load persisted locale — called once in main() before runApp
@@ -47,7 +46,6 @@ Future<Locale> loadLocale() async {
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-
   // Firebase init — must be before runApp
   await Firebase.initializeApp(
     options: DefaultFirebaseOptions.currentPlatform,
@@ -85,10 +83,11 @@ class CropEyeApp extends StatelessWidget {
     valueListenable: appLocale,
     builder: (_, locale, __) => MaterialApp(
       title: 'cropO',
+      navigatorKey: _rootNavKey,
       debugShowCheckedModeBanner: false,
+      navigatorObservers: [AnalyticsService.instance.observer],
       theme: AppTheme.theme,
       locale: locale,
-      navigatorObservers: [AnalyticsService.instance.observer],
       supportedLocales: const [
         Locale('en'),
         Locale('hi'),
@@ -104,6 +103,9 @@ class CropEyeApp extends StatelessWidget {
     ),
   );
 }
+
+/// Global navigator key — used by the AskO overlay to pop back to root
+final GlobalKey<NavigatorState> _rootNavKey = GlobalKey<NavigatorState>();
 
 enum AppView { onboarding, registration, addPlot, dashboard, noPlots, faceAuth, faceEnroll, alertFeed }
 
@@ -937,9 +939,39 @@ class _AppNavigatorState extends State<AppNavigator> {
   );
 
   @override
+  // Post-login views that should show the global AskO back button
+  // (not dashboard — it has AskO in its own bottom bar already)
+  bool get _showGlobalAskO =>
+      _view == AppView.noPlots;
+
   Widget build(BuildContext context) {
     if (_loading) return _buildLoader('Loading your fields...');
 
+    // Build the current screen first, then optionally wrap with AskO overlay
+    final screen = _buildScreen(context);
+    if (_showGlobalAskO && _currentField != null) {
+      return Stack(children: [
+        screen,
+        // ── Global AskO back-to-dashboard button ─────────────────
+        // Always visible after login on every screen.
+        // Tapping pops all Navigator routes back to the root dashboard.
+        Positioned(
+          bottom: 24,
+          left: 0,
+          right: 0,
+          child: IgnorePointer(
+            ignoring: false,
+            child: Center(
+              child: _GlobalAskOBackButton(field: _currentField!),
+            ),
+          ),
+        ),
+      ]);
+    }
+    return screen;
+  }
+
+  Widget _buildScreen(BuildContext context) {
     switch (_view) {
       // ── Face enroll (optional, after first-time registration) ─────────
       case AppView.faceAuth:
@@ -1038,7 +1070,54 @@ class _AppNavigatorState extends State<AppNavigator> {
           pendingAlert:    _pendingAlert,
           actionableAlerts: _actionableAlerts,
         );
-    }
+    } // end switch
+  } // end _buildScreen
+}
+
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  GLOBAL ASKO BACK BUTTON
+//  Floats over every post-login screen. Tapping pops all Navigator routes
+//  back to the root DashboardScreen (the first/base route).
+// ═══════════════════════════════════════════════════════════════════════════
+class _GlobalAskOBackButton extends StatefulWidget {
+  final FieldModel field;
+  const _GlobalAskOBackButton({required this.field});
+  @override State<_GlobalAskOBackButton> createState() => _GlobalAskOBackButtonState();
+}
+
+class _GlobalAskOBackButtonState extends State<_GlobalAskOBackButton>
+    with SingleTickerProviderStateMixin {
+  late AnimationController _pulse;
+  late Animation<double> _anim;
+
+  @override
+  void initState() {
+    super.initState();
+    _pulse = AnimationController(
+        vsync: this, duration: const Duration(milliseconds: 1800))
+      ..repeat(reverse: true);
+    _anim = Tween<double>(begin: 1.0, end: 1.08)
+        .animate(CurvedAnimation(parent: _pulse, curve: Curves.easeInOut));
+  }
+
+  @override void dispose() { _pulse.dispose(); super.dispose(); }
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: () => _rootNavKey.currentState?.popUntil((route) => route.isFirst),
+      child: AnimatedBuilder(
+        animation: _anim,
+        builder: (_, child) => Transform.scale(scale: _anim.value, child: child),
+        child: Image.asset(
+          'assets/images/asko_chatbot.gif',
+          width: 56,
+          height: 56,
+          fit: BoxFit.contain,
+        ),
+      ),
+    );
   }
 }
 

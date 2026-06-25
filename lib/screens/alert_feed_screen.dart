@@ -687,10 +687,37 @@ class _AlertFeedScreenState extends State<AlertFeedScreen>
     final hasCrit   = filtered.any((a) => a.severity == 'critical' || a.severity == 'high');
 
     return Scaffold(
-      backgroundColor: Colors.white,
-      body: FadeTransition(
-        opacity: _fade,
-        child: SafeArea(child: Column(children: [
+      backgroundColor: const Color(0xFF0A1A0F),
+      body: Stack(children: [
+        // ── Blurred green field background ────────────────────────
+        Positioned.fill(
+          child: Image.asset(
+            'assets/images/farmstatus.png',
+            fit: BoxFit.cover,
+            color: const Color(0xFF0A2010).withOpacity(0.72),
+            colorBlendMode: BlendMode.darken,
+          ),
+        ),
+        // ── Green bokeh overlay ────────────────────────────────────
+        Positioned.fill(
+          child: Container(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                colors: [
+                  const Color(0xFF0D2B15).withOpacity(0.85),
+                  const Color(0xFF0A1A0F).withOpacity(0.70),
+                  const Color(0xFF0D2B15).withOpacity(0.90),
+                ],
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+              ),
+            ),
+          ),
+        ),
+        // ── Content ───────────────────────────────────────────────
+        FadeTransition(
+          opacity: _fade,
+          child: SafeArea(child: Column(children: [
 
           // ── Header ───────────────────────────────────────────────────────
           Container(
@@ -828,6 +855,8 @@ class _AlertFeedScreenState extends State<AlertFeedScreen>
                     ))))),
 
         ])),
+        ), // FadeTransition
+      ], // Stack
       ),
     );
   }

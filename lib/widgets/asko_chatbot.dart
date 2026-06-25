@@ -2,8 +2,11 @@ import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:audioplayers/audioplayers.dart';
+import 'package:flutter_tts/flutter_tts.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
+import 'package:speech_to_text/speech_to_text.dart' as stt;
 import '../config/app_env.dart';
 import '../constants/app_constants.dart';
 import '../screens/alert_feed_screen.dart';
@@ -65,7 +68,7 @@ class _AskOFloatingButtonState extends State<AskOFloatingButton>
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       barrierColor: Colors.black.withOpacity(0.35),
-      builder: (_) => _AskOSheet(
+      builder: (_) => AskOSheet(
         field: widget.field,
         weather: widget.weather,
         alerts: widget.alerts,
@@ -85,42 +88,11 @@ class _AskOFloatingButtonState extends State<AskOFloatingButton>
           scale: _isOpen ? 1.0 : _pulseAnim.value,
           child: child,
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Image.asset(
-              'assets/images/asko_chatbot.gif',
-              width: 72,
-              height: 72,
-              fit: BoxFit.contain,
-            ),
-            // Static cloud badge
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-              decoration: BoxDecoration(
-                color: Colors.white.withOpacity(0.92),
-                borderRadius: BorderRadius.circular(10),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withOpacity(0.15),
-                    blurRadius: 4,
-                    offset: const Offset(0, 1),
-                  ),
-                ],
-              ),
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
-                const Text('☁️', style: TextStyle(fontSize: 9)),
-                const SizedBox(width: 3),
-                Text('Ask O',
-                    style: TextStyle(
-                      fontSize: 8,
-                      fontWeight: FontWeight.w900,
-                      color: const Color(0xFF1565C0),
-                      letterSpacing: 0.3,
-                    )),
-              ]),
-            ),
-          ],
+        child: Image.asset(
+          'assets/images/asko_chatbot.gif',
+          width: 72,
+          height: 72,
+          fit: BoxFit.contain,
         ),
       ),
     );
@@ -130,22 +102,22 @@ class _AskOFloatingButtonState extends State<AskOFloatingButton>
 // ─────────────────────────────────────────────────────────────────────────
 //  CHAT SHEET
 // ─────────────────────────────────────────────────────────────────────────
-class _AskOSheet extends StatefulWidget {
+class AskOSheet extends StatefulWidget {
   final FieldModel field;
   final WeatherData? weather;
   final List<ActionableAlert> alerts;
 
-  const _AskOSheet({
+  const AskOSheet({
     required this.field,
     this.weather,
     this.alerts = const [],
   });
 
   @override
-  State<_AskOSheet> createState() => _AskOSheetState();
+  State<AskOSheet> createState() => _AskOSheetState();
 }
 
-class _AskOSheetState extends State<_AskOSheet>
+class _AskOSheetState extends State<AskOSheet>
     with SingleTickerProviderStateMixin {
   final List<_AskOMessage> _messages = [];
   final TextEditingController _ctrl = TextEditingController();
@@ -155,6 +127,26 @@ class _AskOSheetState extends State<_AskOSheet>
   Uint8List? _attachedImage;
   String? _attachedImageName;
   String _soilSummary = '';
+
+  // ── Voice / Language ──────────────────────────────────────────────────
+  // Primary: Google Cloud TTS Neural2 (realistic)
+  // Fallback: flutter_tts device engine
+  final FlutterTts _tts = FlutterTts();          // fallback only
+  final AudioPlayer _audioPlayer = AudioPlayer(); // for Google TTS mp3 playback
+  final stt.SpeechToText _speech = stt.SpeechToText();
+  bool _listening = false;
+  bool _ttsPlaying = false;
+  String _speakingMsgId = '';
+  String _selectedLang = 'en-IN'; // default English
+
+  static const Map<String, String> _languages = {
+    'EN': 'en-IN',
+    'हिं': 'hi-IN',
+    'मर': 'mr-IN',
+    'ಕನ': 'kn-IN',
+  };
+
+  // Gemini TTS voice names are in _geminiVoiceForLang()
   late AnimationController _typingCtrl;
 
   // Colour palette
@@ -165,12 +157,14 @@ class _AskOSheetState extends State<_AskOSheet>
 
   // Quick prompts
   static const _quickPrompts = [
+    ('🌧️', 'Rain today?'),
     ('🌱', 'Crop health?'),
     ('🪲', 'Pest risk?'),
     ('💧', 'Water status?'),
-    ('🌿', 'Fertilizer advice?'),
-    ('🌡️', 'Weather impact?'),
-    ('🔬', 'Soil analysis?'),
+    ('🌿', 'Fertilizer?'),
+    ('📍', 'How to use AI CAM?'),
+    ('🗺️', 'How to see NDVI?'),
+    ('🔬', 'Soil NPK?'),
   ];
 
   @override
@@ -179,12 +173,187 @@ class _AskOSheetState extends State<_AskOSheet>
     _typingCtrl = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 900))
       ..repeat();
+    _initVoice();
     _addWelcome();
     _loadContext();
   }
 
+  Future<void> _initVoice() async {
+    await _speech.initialize();
+    // Get available voices and pick the most natural-sounding one per language
+    await _tts.setLanguage(_selectedLang);
+    await _tts.setSpeechRate(0.42);   // slightly slower = more natural
+    await _tts.setVolume(1.0);
+    await _tts.setPitch(0.95);        // slightly lower pitch = warmer voice
+    // On Android: prefer neural/enhanced voices when available
+    try {
+      final voices = await _tts.getVoices as List?;
+      if (voices != null) {
+        // Prefer voices with 'neural', 'enhanced', 'premium', 'wavenet' in name
+        final preferred = voices.where((v) {
+          final name = (v['name'] as String? ?? '').toLowerCase();
+          final lang = (v['locale'] as String? ?? '').toLowerCase();
+          return lang.startsWith(_selectedLang.toLowerCase().substring(0, 2)) &&
+              (name.contains('neural') ||
+               name.contains('enhanced') ||
+               name.contains('premium') ||
+               name.contains('wavenet') ||
+               name.contains('google'));
+        }).toList();
+        if (preferred.isNotEmpty) {
+          await _tts.setVoice({
+            'name': preferred.first['name'],
+            'locale': preferred.first['locale'],
+          });
+        }
+      }
+    } catch (_) {} // voices API not always available on web
+    _tts.setCompletionHandler(() {
+      if (mounted) setState(() { _ttsPlaying = false; _speakingMsgId = ''; });
+    });
+  }
+
+  /// Switch language and reload best voice for that language
+  Future<void> _setLanguage(String langCode) async {
+    setState(() => _selectedLang = langCode);
+    await _tts.stop();
+    await _tts.setLanguage(langCode);
+    await _tts.setSpeechRate(0.42);
+    await _tts.setPitch(0.95);
+    // Re-pick best voice for new language
+    try {
+      final voices = await _tts.getVoices as List?;
+      if (voices != null) {
+        final preferred = voices.where((v) {
+          final name = (v['name'] as String? ?? '').toLowerCase();
+          final lang = (v['locale'] as String? ?? '').toLowerCase();
+          return lang.startsWith(langCode.toLowerCase().substring(0, 2)) &&
+              (name.contains('neural') || name.contains('enhanced') ||
+               name.contains('premium') || name.contains('wavenet') ||
+               name.contains('google'));
+        }).toList();
+        if (preferred.isNotEmpty) {
+          await _tts.setVoice({
+            'name': preferred.first['name'],
+            'locale': preferred.first['locale'],
+          });
+        }
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _speak(String text, String msgId) async {
+    if (_ttsPlaying && _speakingMsgId == msgId) {
+      await _audioPlayer.stop();
+      await _tts.stop();
+      setState(() { _ttsPlaying = false; _speakingMsgId = ''; });
+      return;
+    }
+    await _audioPlayer.stop();
+    await _tts.stop();
+
+    // Clean markdown for speech
+    final clean = text
+        .replaceAll(RegExp(r'[*#•]+'), '')
+        .replaceAll(RegExp(r'[\[\]()]+'), '')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    if (clean.isEmpty) return;
+
+    setState(() { _ttsPlaying = true; _speakingMsgId = msgId; });
+
+    // ── Gemini 2.5 Flash TTS (free, same API key, realistic voices) ───────
+    // Uses existing GEMINI_API_KEY — no extra billing or setup needed.
+    final geminiKey = AppEnv.geminiApiKey;
+    if (geminiKey.isNotEmpty) {
+      try {
+        // Pick voice name based on language
+        // Gemini TTS supports natural multilingual voices
+        final voiceName = _geminiVoiceForLang(_selectedLang);
+        final url = Uri.parse(
+          'https://generativelanguage.googleapis.com/v1beta/models/'
+          'gemini-2.5-flash-preview-tts:generateContent?key=${geminiKey}',
+        );
+        final resp = await http.post(url,
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'contents': [{'parts': [{'text': clean}]}],
+            'generationConfig': {
+              'responseModalities': ['AUDIO'],
+              'speechConfig': {
+                'voiceConfig': {
+                  'prebuiltVoiceConfig': {'voiceName': voiceName},
+                },
+              },
+            },
+          }),
+        ).timeout(const Duration(seconds: 20));
+
+        if (resp.statusCode == 200) {
+          final j = jsonDecode(resp.body) as Map<String, dynamic>;
+          final parts = (j['candidates'] as List?)
+              ?.firstOrNull?['content']?['parts'] as List?;
+          final audioData = parts?.firstOrNull?['inlineData']?['data'] as String?;
+          if (audioData != null) {
+            final audioBytes = base64Decode(audioData);
+            await _audioPlayer.play(BytesSource(audioBytes));
+            _audioPlayer.onPlayerComplete.first.then((_) {
+              if (mounted) setState(() { _ttsPlaying = false; _speakingMsgId = ''; });
+            });
+            return; // ✓ Gemini TTS played successfully
+          }
+        }
+      } catch (_) {} // fall through to flutter_tts
+    }
+
+    // ── Fallback: device flutter_tts (always works, less realistic) ───────
+    await _tts.setLanguage(_selectedLang);
+    _tts.setCompletionHandler(() {
+      if (mounted) setState(() { _ttsPlaying = false; _speakingMsgId = ''; });
+    });
+    await _tts.speak(clean);
+  }
+
+  /// Pick the best Gemini TTS built-in voice for each language.
+  /// Gemini voices: Zephyr, Puck, Charon, Kore, Fenrir, Aoede, Orbit, Vega etc.
+  /// For Indian languages, Gemini auto-transliterates — we just pick a warm voice.
+  String _geminiVoiceForLang(String lang) {
+    switch (lang) {
+      case 'hi-IN': return 'Kore';    // warm female, works well for Hindi
+      case 'mr-IN': return 'Aoede';   // natural female, handles Devanagari
+      case 'kn-IN': return 'Orbit';   // clear, handles Kannada script
+      case 'en-IN': return 'Zephyr';  // natural Indian-accent female
+      default:      return 'Zephyr';
+    }
+  }
+
+  void _toggleListen() async {
+    if (_listening) {
+      await _speech.stop();
+      setState(() => _listening = false);
+    } else {
+      final ok = await _speech.initialize();
+      if (!ok) return;
+      setState(() => _listening = true);
+      await _speech.listen(
+        localeId: _selectedLang,
+        onResult: (r) {
+          if (r.finalResult && r.recognizedWords.isNotEmpty) {
+            _speech.stop();
+            setState(() => _listening = false);
+            _ctrl.text = r.recognizedWords;
+            _send(r.recognizedWords);
+          }
+        },
+      );
+    }
+  }
+
   @override
   void dispose() {
+    _audioPlayer.dispose();
+    _tts.stop();
+    _speech.stop();
     _typingCtrl.dispose();
     _ctrl.dispose();
     _scroll.dispose();
@@ -338,11 +507,26 @@ $alertsStr
     });
   }
 
+  /// Detect language from text and auto-set TTS if different
+  String _detectLang(String text) {
+    // Devanagari (Hindi/Marathi)
+    if (RegExp(r'[\u0900-\u097F]').hasMatch(text)) {
+      // Marathi-specific words
+      if (RegExp(r'(आहे|मला|आपण|शेत|पाऊस|माती)').hasMatch(text)) return 'mr-IN';
+      return 'hi-IN';
+    }
+    // Kannada
+    if (RegExp(r'[\u0C80-\u0CFF]').hasMatch(text)) return 'kn-IN';
+    return 'en-IN';
+  }
+
   Future<void> _send(String text) async {
     final img = _attachedImage;
     final hasImg = img != null;
     if (text.trim().isEmpty && !hasImg) return;
     _ctrl.clear();
+    // Auto-detect language from user input
+    if (text.trim().isNotEmpty) _autoDetectAndSetLang(text.trim());
     setState(() {
       _messages.add(_AskOMessage(
           text: text.trim().isEmpty && hasImg ? '📸 Image attached' : text.trim(),
@@ -367,19 +551,36 @@ $alertsStr
       final List<Map<String, dynamic>> parts = [];
 
       final prompt = '''
-You are Ask O, a farm AI assistant in the CropO app. Answer farming, agriculture, AND weather/rain/climate questions — weather directly affects farming decisions.
+You are Ask O, an expert farm AI assistant in the CropO app. You help farmers with crops, weather, soil, pests, and navigating the app.
 
-Rules:
-- Be SHORT and DIRECT. Max 4-5 lines. No essays.
-- For simple questions: 1-2 sentences only.
-- For diagnosis/treatment: 3 bullet points max.
-- Never repeat the question. No filler like "Great question!" or "Certainly!".
-- If image attached: look carefully and give a direct practical answer. For sky/cloud images, estimate rain likelihood based on cloud type and coverage.
-- Always finish your sentence completely.
+APP FEATURE GUIDE (answer navigation questions accurately):
+- Dashboard: Main screen with map, weather animation, Live badge top-left, field boundary overlay, FAB menu (hamburger bottom-left)
+- AI HELP cluster (open FAB → AI HELP): AI SCAN (scan plant disease), MEASURE (measure field area), AI CAM (count fruits/yield)
+- FARM BOARD cluster (open FAB → FARM BOARD): INSIGHTS (soil nutrients, pest, irrigation, weather cards), SOIL (soil health map), MARKET (mandi prices, storage)
+- FARM STATUS cluster (open FAB → FARM STATUS): NDVI (crop growth layer), NDWI (water uptake layer), tap circles to filter zones
+- Top-right AA button: Profile, streak, today's plan, logout
+- Bottom bar: 💧 irrigation %, AskO GIF (back to main screen), 🌿 field score, Assist button (opens this chat)
+- Weather badge (Live, top area): shows real-time weather animation on map
 
-Farm data: ${_buildContext()}
+RAIN PREDICTION from image:
+- Dark grey heavy clouds → high rain probability (>70%)
+- Light grey scattered clouds → moderate chance (30-60%)
+- White fluffy cumulus → low chance (<20%)
+- Clear blue sky → very low (<5%)
+- Orange/red sunset clouds → possible next 12-18 hours
 
-${text.trim().isNotEmpty ? text.trim() : 'Analyze this image briefly and give one key observation.'}
+RULES:
+- Answer in the language the user writes in (Hindi/Marathi/Kannada/English)
+- Be SHORT and DIRECT. Max 5 lines. No essays.
+- For navigation questions: give exact step-by-step taps.
+- For diagnosis: 3 bullet points max with remedy.
+- For weather/rain image: give % probability and reason.
+- Never say "Great question!" or repeat the question.
+- Always finish your sentence.
+
+Farm context: ${_buildContext()}
+
+${text.trim().isNotEmpty ? text.trim() : 'Analyze this image. If it shows sky/clouds, predict rain chance with reasoning. Otherwise give key farming observation.'}
 ''';
 
       parts.add({'text': prompt});
@@ -433,6 +634,13 @@ ${text.trim().isNotEmpty ? text.trim() : 'Analyze this image briefly and give on
     _scrollToBottom();
   }
 
+  void _autoDetectAndSetLang(String userInput) {
+    final detected = _detectLang(userInput);
+    if (detected != _selectedLang) {
+      _setLanguage(detected);
+    }
+  }
+
   void _scrollToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_scroll.hasClients) {
@@ -448,16 +656,22 @@ ${text.trim().isNotEmpty ? text.trim() : 'Analyze this image briefly and give on
   @override
   Widget build(BuildContext context) {
     final h = MediaQuery.of(context).size.height;
-    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
-    return Padding(
-      padding: EdgeInsets.only(bottom: bottomInset),
-      child: Container(
-      height: h * 0.94,
+    final keyboardH = MediaQuery.of(context).viewInsets.bottom;
+    // Keep the sheet at a comfortable share of the screen when the
+    // keyboard is hidden, but grow it to also cover the keyboard once
+    // it opens so the input bar sits just above the keys instead of
+    // being squeezed/covered by them.
+    final sheetHeight = (h * 0.88) + keyboardH;
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 120),
+      height: sheetHeight > h ? h : sheetHeight,
       decoration: const BoxDecoration(
         color: _bgLight,
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
-      child: Column(children: [
+      child: Padding(
+        padding: EdgeInsets.only(bottom: keyboardH),
+        child: Column(children: [
         // ── Drag handle ────────────────────────────────────────────
         Center(
           child: Container(
@@ -491,15 +705,14 @@ ${text.trim().isNotEmpty ? text.trim() : 'Analyze this image briefly and give on
           child: Row(children: [
             // GIF avatar
             Container(
-              width: 50, height: 50,
+              width: 46, height: 46,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                border: Border.all(color: const Color(0xFF2E7D32).withOpacity(0.6), width: 2.5),
-                boxShadow: [BoxShadow(color: const Color(0xFF2E7D32).withOpacity(0.4), blurRadius: 12)],
+                border: Border.all(color: Colors.white.withOpacity(0.3), width: 2),
               ),
               child: ClipOval(
                 child: Image.asset(
-                  'assets/images/asko_logo.png',
+                  'assets/images/asko_chatbot.gif',
                   fit: BoxFit.cover,
                 ),
               ),
@@ -566,6 +779,49 @@ ${text.trim().isNotEmpty ? text.trim() : 'Analyze this image briefly and give on
           ]),
         ),
 
+        // ── Language selector row ────────────────────────────────
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
+          child: Row(children: [
+            const Icon(Icons.language_rounded, size: 14, color: Colors.grey),
+            const SizedBox(width: 6),
+            ..._languages.entries.map((e) {
+              final selected = _selectedLang == e.value;
+              return GestureDetector(
+                onTap: () => _setLanguage(e.value),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 180),
+                  margin: const EdgeInsets.only(right: 6),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: selected ? _blue : Colors.transparent,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: selected ? _blue : Colors.grey.shade300,
+                      width: 1.5,
+                    ),
+                  ),
+                  child: Text(e.key,
+                      style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w800,
+                          color: selected ? Colors.white : Colors.grey.shade600)),
+                ),
+              );
+            }),
+            const Spacer(),
+            // Mic live indicator
+            if (_listening)
+              Row(children: [
+                Container(width: 8, height: 8,
+                    decoration: const BoxDecoration(
+                        shape: BoxShape.circle, color: Colors.red)),
+                const SizedBox(width: 4),
+                const Text('Listening…', style: TextStyle(fontSize: 10, color: Colors.red, fontWeight: FontWeight.w700)),
+              ]),
+          ]),
+        ),
+
         // ── Quick prompts row ──────────────────────────────────────
         SizedBox(
           height: 40,
@@ -616,7 +872,12 @@ ${text.trim().isNotEmpty ? text.trim() : 'Analyze this image briefly and give on
               if (i == _messages.length && _loading) {
                 return _TypingBubble(ctrl: _typingCtrl);
               }
-              return _MessageBubble(msg: _messages[i]);
+              final m = _messages[i];
+              return _MessageBubble(
+                msg: m,
+                onSpeak: m.isUser ? null : () => _speak(m.text, m.id),
+                isSpeaking: _ttsPlaying && _speakingMsgId == m.id,
+              );
             },
           ),
         ),
@@ -713,7 +974,30 @@ ${text.trim().isNotEmpty ? text.trim() : 'Analyze this image briefly and give on
                 textInputAction: TextInputAction.send,
               ),
             ),
-            const SizedBox(width: 8),
+            // ── Mic button ─────────────────────────────────────
+            GestureDetector(
+              onTap: _toggleListen,
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 200),
+                width: 38, height: 38,
+                margin: const EdgeInsets.only(right: 4),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: _listening
+                      ? Colors.red.withOpacity(0.15)
+                      : Colors.grey.shade100,
+                  border: Border.all(
+                      color: _listening ? Colors.red : Colors.grey.shade300,
+                      width: 1.5),
+                ),
+                child: Icon(
+                  _listening ? Icons.mic_rounded : Icons.mic_none_rounded,
+                  color: _listening ? Colors.red : Colors.grey.shade500,
+                  size: 18,
+                ),
+              ),
+            ),
+            // ── Send button ─────────────────────────────────────
             GestureDetector(
               onTap: () => _send(_ctrl.text),
               child: Container(
@@ -735,16 +1019,14 @@ ${text.trim().isNotEmpty ? text.trim() : 'Analyze this image briefly and give on
                         offset: const Offset(0, 3)),
                   ],
                 ),
-                child: Icon(
-                  _attachedImage != null ? Icons.send_rounded : Icons.send_rounded,
-                  color: Colors.white, size: 18),
+                child: const Icon(Icons.send_rounded, color: Colors.white, size: 18),
               ),
             ),
           ]),
         ),
       ]),
-      ), // end Container
-    ); // end Padding
+      ),
+    );
   }
 }
 
@@ -753,7 +1035,9 @@ ${text.trim().isNotEmpty ? text.trim() : 'Analyze this image briefly and give on
 // ─────────────────────────────────────────────────────────────────────────
 class _MessageBubble extends StatelessWidget {
   final _AskOMessage msg;
-  const _MessageBubble({required this.msg});
+  final VoidCallback? onSpeak;
+  final bool isSpeaking;
+  const _MessageBubble({required this.msg, this.onSpeak, this.isSpeaking = false});
 
   // Parse **bold** markdown
   List<TextSpan> _parseText(String text, Color baseColor) {
@@ -796,14 +1080,11 @@ class _MessageBubble extends StatelessWidget {
         children: [
           if (!isUser) ...[
             Container(
-              width: 34, height: 34,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(color: const Color(0xFF2E7D32).withOpacity(0.4), width: 1.5),
-              ),
+              width: 32, height: 32,
+              decoration: const BoxDecoration(shape: BoxShape.circle),
               child: ClipOval(
                 child: Image.asset(
-                  'assets/images/asko_logo.png',
+                  'assets/images/asko_chatbot.gif',
                   fit: BoxFit.cover,
                 ),
               ),
@@ -813,7 +1094,7 @@ class _MessageBubble extends StatelessWidget {
           Flexible(
             child: Container(
               padding: const EdgeInsets.symmetric(
-                  horizontal: 16, vertical: 14),
+                  horizontal: 14, vertical: 11),
               decoration: BoxDecoration(
                 gradient: isUser
                     ? const LinearGradient(
@@ -861,125 +1142,55 @@ class _MessageBubble extends StatelessWidget {
                       const SizedBox(height: 6),
                   ],
                   if (msg.text.isNotEmpty && msg.text != '📸 Image attached')
-                    _buildFormattedText(msg.text, isUser, botTextColor),
+                    RichText(
+                      text: TextSpan(
+                        style: const TextStyle(
+                            fontSize: 13.5, height: 1.55,
+                            fontWeight: FontWeight.w500),
+                        children: _parseText(
+                          msg.text,
+                          isUser ? Colors.white : botTextColor,
+                        ),
+                      ),
+                    ),
                 ],
               ),
             ),
           ),
+          // ── Speak button for bot messages ──────────────────────
+          if (!isUser && onSpeak != null)
+            Padding(
+              padding: const EdgeInsets.only(left: 4, bottom: 2),
+              child: GestureDetector(
+                onTap: onSpeak,
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  padding: const EdgeInsets.all(5),
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: isSpeaking
+                        ? const Color(0xFF1565C0).withOpacity(0.12)
+                        : Colors.grey.shade100,
+                    border: Border.all(
+                        color: isSpeaking
+                            ? const Color(0xFF1565C0).withOpacity(0.4)
+                            : Colors.grey.shade300,
+                        width: 1),
+                  ),
+                  child: Icon(
+                    isSpeaking ? Icons.stop_rounded : Icons.volume_up_rounded,
+                    size: 14,
+                    color: isSpeaking
+                        ? const Color(0xFF1565C0)
+                        : Colors.grey.shade500,
+                  ),
+                ),
+              ),
+            ),
           if (isUser) const SizedBox(width: 6),
         ],
       ),
     );
-  }
-
-  // Renders bot messages with paragraph formatting, numbered lists, bullets, bold
-  Widget _buildFormattedText(String text, bool isUser, Color botColor) {
-    if (isUser) {
-      return RichText(
-        text: TextSpan(
-          style: const TextStyle(fontSize: 15, height: 1.6, fontWeight: FontWeight.w500, color: Colors.white),
-          children: _parseText(text, Colors.white),
-        ),
-      );
-    }
-
-    // Split into paragraphs/lines for structured rendering
-    final lines = text.split('\n');
-    final widgets = <Widget>[];
-    bool prevWasEmpty = false;
-
-    for (int i = 0; i < lines.length; i++) {
-      final line = lines[i].trim();
-      if (line.isEmpty) {
-        if (!prevWasEmpty && i < lines.length - 1) {
-          widgets.add(const SizedBox(height: 8));
-          prevWasEmpty = true;
-        }
-        continue;
-      }
-      prevWasEmpty = false;
-
-      // Numbered list: "1. " "2. " etc
-      final numMatch = RegExp(r'^(\d+)\. (.+)\$').firstMatch(line);
-      if (numMatch != null) {
-        widgets.add(Padding(
-          padding: const EdgeInsets.only(bottom: 5),
-          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Container(
-              width: 22, height: 22,
-              margin: const EdgeInsets.only(right: 8, top: 1),
-              decoration: BoxDecoration(
-                color: const Color(0xFF1565C0).withOpacity(0.12),
-                shape: BoxShape.circle,
-              ),
-              child: Center(child: Text(numMatch.group(1)!,
-                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w900,
-                      color: Color(0xFF1565C0)))),
-            ),
-            Expanded(child: RichText(
-              text: TextSpan(
-                style: const TextStyle(fontSize: 15, height: 1.6, color: Color(0xFF1A2A3A), fontWeight: FontWeight.w500),
-                children: _parseText(numMatch.group(2)!, botColor),
-              ),
-            )),
-          ]),
-        ));
-        continue;
-      }
-
-      // Bullet: "- " "• "
-      if (line.startsWith('- ') || line.startsWith('• ')) {
-        final bulletText = line.startsWith('- ') ? line.substring(2) : line.substring(2);
-        widgets.add(Padding(
-          padding: const EdgeInsets.only(bottom: 4),
-          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Container(
-              width: 6, height: 6,
-              margin: const EdgeInsets.only(top: 8, right: 10),
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: const Color(0xFF2E7D32),
-              ),
-            ),
-            Expanded(child: RichText(
-              text: TextSpan(
-                style: const TextStyle(fontSize: 15, height: 1.6, color: Color(0xFF1A2A3A), fontWeight: FontWeight.w500),
-                children: _parseText(bulletText, botColor),
-              ),
-            )),
-          ]),
-        ));
-        continue;
-      }
-
-      // Emoji header lines (🔍 **Diagnosis** etc) — render as section header
-      if (line.length > 2 && RegExp(r'^[\u{1F300}-\u{1FFFF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}]', unicode: true).hasMatch(line)) {
-        widgets.add(Padding(
-          padding: const EdgeInsets.only(top: 6, bottom: 3),
-          child: RichText(
-            text: TextSpan(
-              style: const TextStyle(fontSize: 15.5, height: 1.5, fontWeight: FontWeight.w800, color: Color(0xFF0D1B2A)),
-              children: _parseText(line, const Color(0xFF0D1B2A)),
-            ),
-          ),
-        ));
-        continue;
-      }
-
-      // Normal paragraph
-      widgets.add(Padding(
-        padding: const EdgeInsets.only(bottom: 2),
-        child: RichText(
-          text: TextSpan(
-            style: const TextStyle(fontSize: 15, height: 1.65, color: Color(0xFF1A2A3A), fontWeight: FontWeight.w400),
-            children: _parseText(line, botColor),
-          ),
-        ),
-      ));
-    }
-
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min,
-        children: widgets);
   }
 }
 
@@ -1067,17 +1278,19 @@ class _AnimDot extends StatelessWidget {
 //  DATA MODEL
 // ─────────────────────────────────────────────────────────────────────────
 class _AskOMessage {
+  final String id;
   final String text;
   final bool isUser;
   final DateTime timestamp;
   final Uint8List? imageBytes;
 
-  const _AskOMessage({
+  _AskOMessage({
+    String? id,
     required this.text,
     required this.isUser,
     required this.timestamp,
     this.imageBytes,
-  });
+  }) : id = id ?? DateTime.now().microsecondsSinceEpoch.toString();
 }
 
 
@@ -1161,8 +1374,7 @@ class _HealthMeterWidgetState extends State<HealthMeterWidget>
           .animate(CurvedAnimation(parent: _idleCtrl, curve: Curves.easeInOut));
     } else {
       // Critical — frantic shake
-      // Fast aggressive shake for critical/sad score
-      _idleAnim = Tween<double>(begin: -10, end: 10)
+      _idleAnim = Tween<double>(begin: -8, end: 8)
           .animate(CurvedAnimation(parent: _idleCtrl, curve: Curves.linear));
     }
     _idleCtrl.repeat(reverse: true);
@@ -1199,8 +1411,7 @@ class _HealthMeterWidgetState extends State<HealthMeterWidget>
       _idleAnim = Tween<double>(begin: -5, end: 5)
           .animate(CurvedAnimation(parent: _idleCtrl, curve: Curves.easeInOut));
     } else {
-      // Fast aggressive shake for critical/sad score
-      _idleAnim = Tween<double>(begin: -10, end: 10)
+      _idleAnim = Tween<double>(begin: -8, end: 8)
           .animate(CurvedAnimation(parent: _idleCtrl, curve: Curves.linear));
     }
     _idleCtrl.repeat(reverse: true);
@@ -1257,41 +1468,58 @@ class _HealthMeterWidgetState extends State<HealthMeterWidget>
       animation: Listenable.merge(
           [_entryAnim, _arcAnim, _idleAnim, _glowAnim, _faceCtrl]),
       builder: (_, __) {
-        final hs = widget.healthScore;
-        final isHappy = hs >= 80;
-        final isSad   = hs < 40;
-
+        final isHappy = widget.healthScore >= 60;
         return Transform.scale(
           scale: _entryAnim.value,
           child: Container(
             margin: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-            padding: const EdgeInsets.fromLTRB(16, 20, 16, 20),
+            padding: const EdgeInsets.fromLTRB(16, 24, 16, 20),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(28),
               gradient: LinearGradient(
-                colors: [const Color(0xFF0D1B0F), _color.withOpacity(0.09)],
+                colors: [
+                  const Color(0xFF0D1B0F),
+                  _color.withOpacity(0.07),
+                ],
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
               ),
               border: Border.all(
-                color: _color.withOpacity(_glowAnim.value * 0.55),
+                color: _color.withOpacity(_glowAnim.value * 0.6),
                 width: 1.8,
               ),
               boxShadow: [
                 BoxShadow(
-                  color: _color.withOpacity(_glowAnim.value * 0.22),
-                  blurRadius: 28, spreadRadius: 2,
+                  color: _color.withOpacity(_glowAnim.value * 0.25),
+                  blurRadius: 28,
+                  spreadRadius: 2,
                 ),
               ],
             ),
             child: Column(children: [
-              // ── Character + Arc ──────────────────────────────────
+              // ── Arc gauge + meter image centered ──────────────
               SizedBox(
-                height: 220,
+                height: 200,
                 child: Stack(alignment: Alignment.center, children: [
-                  // Arc gauge behind character
+
+                  // Outer glow ring
+                  Container(
+                    width: 180, height: 180,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      boxShadow: [
+                        BoxShadow(
+                          color: _color.withOpacity(_glowAnim.value * 0.3),
+                          blurRadius: 32,
+                          spreadRadius: 6,
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  // Arc track + sweep
                   SizedBox(
-                    width: 200, height: 200,
+                    width: 190, height: 190,
                     child: CustomPaint(
                       painter: _ArcGaugePainter(
                         progress: _arcAnim.value,
@@ -1302,57 +1530,56 @@ class _HealthMeterWidgetState extends State<HealthMeterWidget>
                     ),
                   ),
 
-                  // Glow halo
-                  Container(
-                    width: 180, height: 180,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      boxShadow: [
-                        BoxShadow(
-                          color: _color.withOpacity(_glowAnim.value * 0.28),
-                          blurRadius: 40, spreadRadius: 8,
-                        ),
-                      ],
-                    ),
-                  ),
-
-                  // Character image — floats above arc, no container/clipping
+                  // Emotion GIF — changes based on health score:
+                  //   ≥90  extremely_good.gif  (very happy)
+                  //   ≥70  happy.gif
+                  //   ≥40  moderate.gif
+                  //   <40  sad.gif
+                  // Motion (bounce/shake/sway) still applied on top.
                   Transform.translate(
-                    offset: isSad
-                        ? Offset(_idleAnim.value * 1.5, 0)
-                        : Offset(0, _idleAnim.value * 0.6),
+                    offset: isHappy
+                        ? Offset(0, _idleAnim.value)
+                        : Offset(_idleAnim.value, 0),
                     child: Transform.rotate(
-                      angle: isSad ? (_idleAnim.value / 45.0) : 0.0,
-                      child: Image.asset(
-                        isHappy
-                            ? 'assets/images/meter_happy.png'
-                            : isSad
-                                ? 'assets/images/meter_sad.png'
-                                : 'assets/images/meter_moderate.png',
-                        width: 160,
-                        height: 160,
-                        fit: BoxFit.contain,
+                      angle: isHappy ? 0.0 : (_idleAnim.value / 60.0),
+                      child: ClipOval(
+                        child: Image.asset(
+                          widget.healthScore >= 90
+                              ? 'assets/gifs/extremely_good.gif'
+                              : widget.healthScore >= 70
+                                  ? 'assets/gifs/happy.gif'
+                                  : widget.healthScore >= 40
+                                      ? 'assets/gifs/moderate.gif'
+                                      : 'assets/gifs/sad.gif',
+                          width: 170,
+                          height: 170,
+                          fit: BoxFit.cover,
+                        ),
                       ),
                     ),
                   ),
 
-                  // Animated score counter bottom-center
+                  // Score in center bottom of arc
                   Positioned(
-                    bottom: 0,
+                    bottom: 4,
                     child: FadeTransition(
                       opacity: _faceCtrl,
                       child: TweenAnimationBuilder<double>(
-                        tween: Tween(begin: 0, end: hs.toDouble()),
+                        tween: Tween(
+                            begin: 0,
+                            end: widget.healthScore.toDouble()),
                         duration: const Duration(milliseconds: 1600),
                         curve: Curves.easeOut,
                         builder: (_, v, __) => Text(
                           '${v.toInt()}',
                           style: TextStyle(
                             color: _color,
-                            fontSize: 40,
+                            fontSize: 38,
                             fontWeight: FontWeight.w900,
                             shadows: [
-                              Shadow(color: _color.withOpacity(0.6), blurRadius: 14),
+                              Shadow(
+                                  color: _color.withOpacity(0.6),
+                                  blurRadius: 12),
                             ],
                           ),
                         ),
@@ -1364,7 +1591,7 @@ class _HealthMeterWidgetState extends State<HealthMeterWidget>
 
               const SizedBox(height: 4),
 
-              // ── Label & sublabel ────────────────────────────────
+              // ── Label & sublabel ───────────────────────────────
               FadeTransition(
                 opacity: _faceCtrl,
                 child: Column(children: [
@@ -1377,17 +1604,21 @@ class _HealthMeterWidgetState extends State<HealthMeterWidget>
                       fontWeight: FontWeight.w900,
                       letterSpacing: 0.3,
                       shadows: [
-                        Shadow(color: _color.withOpacity(0.4), blurRadius: 10),
+                        Shadow(
+                            color: _color.withOpacity(0.4),
+                            blurRadius: 10),
                       ],
                     ),
                   ),
                   const SizedBox(height: 6),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 16, vertical: 8),
                     decoration: BoxDecoration(
                       color: _color.withOpacity(0.08),
                       borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: _color.withOpacity(0.2)),
+                      border:
+                          Border.all(color: _color.withOpacity(0.2)),
                     ),
                     child: Text(
                       _sublabel,
@@ -1401,8 +1632,12 @@ class _HealthMeterWidgetState extends State<HealthMeterWidget>
                     ),
                   ),
                   const SizedBox(height: 12),
-                  Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                    _ScorePill('Score', '$hs/100', _color),
+
+                  // Score pills row
+                  Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                    _ScorePill('Score', '${widget.healthScore}/100', _color),
                     const SizedBox(width: 10),
                     _ScorePill('Status', _label.split('!').first.trim(), _color),
                   ]),

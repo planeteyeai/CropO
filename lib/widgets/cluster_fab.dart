@@ -730,14 +730,36 @@ class _MapLayersClusterState extends State<MapLayersCluster>
                             child: const Icon(Icons.close_rounded,
                                 color: Colors.white, size: 22),
                           )
-                        // ── Open: farm status image with rotate anim ──
-                        : Transform.rotate(
-                            angle: _rotateAnim.value * 2 * pi,
+                        // ── Closed: farm status image — same glow as Farm Board ──
+                        : Container(
+                            width: 54, height: 54,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: const Color(0xFF2E7D32),
+                                width: 2.5,
+                              ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: const Color(0xFF2E7D32).withOpacity(0.55),
+                                  blurRadius: 14,
+                                  spreadRadius: 3,
+                                ),
+                                BoxShadow(
+                                  color: const Color(0xFF2E7D32).withOpacity(0.25),
+                                  blurRadius: 28,
+                                  spreadRadius: 6,
+                                ),
+                              ],
+                            ),
                             child: ClipOval(
-                              child: Image.asset(
-                                'assets/images/farmstatus.png',
-                                width: 54, height: 54,
-                                fit: BoxFit.cover),
+                              child: Transform.rotate(
+                                angle: _rotateAnim.value * 2 * pi,
+                                child: Image.asset(
+                                  'assets/images/farmstatus.png',
+                                  width: 54, height: 54,
+                                  fit: BoxFit.cover),
+                              ),
                             ),
                           ),
                   ),

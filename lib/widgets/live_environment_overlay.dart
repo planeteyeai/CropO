@@ -51,9 +51,9 @@ class _LiveEnvironmentOverlayState extends State<LiveEnvironmentOverlay>
     final rngBg  = Random(101);
     final rngMid = Random(202);
     final rngFg  = Random(303);
-    _bgStreaks  = List.generate(22, (_) => _StreakDef.generate(rngBg,  lengthMin: 0.18, lengthMax: 0.32, opMin: 0.040, opMax: 0.090, wMin: 0.5, wMax: 1.1));
-    _midStreaks = List.generate(16, (_) => _StreakDef.generate(rngMid, lengthMin: 0.09, lengthMax: 0.18, opMin: 0.060, opMax: 0.130, wMin: 0.6, wMax: 1.2));
-    _fgStreaks  = List.generate(11, (_) => _StreakDef.generate(rngFg,  lengthMin: 0.04, lengthMax: 0.09, opMin: 0.070, opMax: 0.150, wMin: 0.5, wMax: 0.9));
+    _bgStreaks  = List.generate(22, (_) => _StreakDef.generate(rngBg,  lengthMin: 0.18, lengthMax: 0.32, opMin: 0.15, opMax: 0.35, wMin: 0.5, wMax: 1.1));
+    _midStreaks = List.generate(16, (_) => _StreakDef.generate(rngMid, lengthMin: 0.09, lengthMax: 0.18, opMin: 0.20, opMax: 0.42, wMin: 0.6, wMax: 1.2));
+    _fgStreaks  = List.generate(11, (_) => _StreakDef.generate(rngFg,  lengthMin: 0.04, lengthMax: 0.09, opMin: 0.25, opMax: 0.48, wMin: 0.5, wMax: 0.9));
 
     _bgClouds  = _buildBgClouds();
     _midClouds = _buildMidClouds();
@@ -64,24 +64,24 @@ class _LiveEnvironmentOverlayState extends State<LiveEnvironmentOverlay>
   }
 
   List<_CloudDef> _buildBgClouds() => [
-    _CloudDef(startFrac:  0.05, yFrac: 0.03, widthFrac: 0.65, heightFrac: 0.10, opacity: 0.38, speedFrac: 0.010, puffs: 8),
-    _CloudDef(startFrac:  0.45, yFrac: 0.08, widthFrac: 0.55, heightFrac: 0.08, opacity: 0.32, speedFrac: 0.008, puffs: 7),
-    _CloudDef(startFrac:  0.78, yFrac: 0.02, widthFrac: 0.48, heightFrac: 0.09, opacity: 0.35, speedFrac: 0.011, puffs: 7),
-    _CloudDef(startFrac: -0.25, yFrac: 0.13, widthFrac: 0.42, heightFrac: 0.07, opacity: 0.28, speedFrac: 0.007, puffs: 6),
-    _CloudDef(startFrac:  0.60, yFrac: 0.17, widthFrac: 0.40, heightFrac: 0.07, opacity: 0.26, speedFrac: 0.009, puffs: 6),
+    _CloudDef(startFrac:  0.05, yFrac: 0.03, widthFrac: 0.65, heightFrac: 0.12, opacity: 0.68, speedFrac: 0.010, puffs: 8),
+    _CloudDef(startFrac:  0.45, yFrac: 0.08, widthFrac: 0.58, heightFrac: 0.10, opacity: 0.62, speedFrac: 0.008, puffs: 7),
+    _CloudDef(startFrac:  0.78, yFrac: 0.02, widthFrac: 0.50, heightFrac: 0.11, opacity: 0.65, speedFrac: 0.011, puffs: 7),
+    _CloudDef(startFrac: -0.25, yFrac: 0.13, widthFrac: 0.44, heightFrac: 0.09, opacity: 0.58, speedFrac: 0.007, puffs: 6),
+    _CloudDef(startFrac:  0.60, yFrac: 0.17, widthFrac: 0.42, heightFrac: 0.08, opacity: 0.55, speedFrac: 0.009, puffs: 6),
   ];
 
   List<_CloudDef> _buildMidClouds() => [
-    _CloudDef(startFrac:  0.20, yFrac: 0.19, widthFrac: 0.46, heightFrac: 0.09, opacity: 0.60, speedFrac: 0.016, puffs: 7),
-    _CloudDef(startFrac:  0.68, yFrac: 0.24, widthFrac: 0.38, heightFrac: 0.08, opacity: 0.55, speedFrac: 0.014, puffs: 6),
-    _CloudDef(startFrac: -0.08, yFrac: 0.28, widthFrac: 0.34, heightFrac: 0.07, opacity: 0.50, speedFrac: 0.017, puffs: 5),
+    _CloudDef(startFrac:  0.20, yFrac: 0.19, widthFrac: 0.48, heightFrac: 0.11, opacity: 0.78, speedFrac: 0.016, puffs: 7),
+    _CloudDef(startFrac:  0.68, yFrac: 0.24, widthFrac: 0.40, heightFrac: 0.10, opacity: 0.72, speedFrac: 0.014, puffs: 6),
+    _CloudDef(startFrac: -0.08, yFrac: 0.28, widthFrac: 0.36, heightFrac: 0.09, opacity: 0.68, speedFrac: 0.017, puffs: 5),
   ];
 
   List<_CloudDef> _buildFgClouds() => [
-    _CloudDef(startFrac:  0.12, yFrac: 0.22, widthFrac: 0.40, heightFrac: 0.09, opacity: 0.80, speedFrac: 0.026, puffs: 6),
-    _CloudDef(startFrac:  0.65, yFrac: 0.29, widthFrac: 0.32, heightFrac: 0.07, opacity: 0.72, speedFrac: 0.022, puffs: 5),
-    _CloudDef(startFrac: -0.15, yFrac: 0.33, widthFrac: 0.28, heightFrac: 0.07, opacity: 0.68, speedFrac: 0.024, puffs: 5),
-    _CloudDef(startFrac:  0.85, yFrac: 0.25, widthFrac: 0.26, heightFrac: 0.06, opacity: 0.65, speedFrac: 0.028, puffs: 4),
+    _CloudDef(startFrac:  0.12, yFrac: 0.22, widthFrac: 0.42, heightFrac: 0.11, opacity: 0.88, speedFrac: 0.026, puffs: 6),
+    _CloudDef(startFrac:  0.65, yFrac: 0.29, widthFrac: 0.34, heightFrac: 0.09, opacity: 0.82, speedFrac: 0.022, puffs: 5),
+    _CloudDef(startFrac: -0.15, yFrac: 0.33, widthFrac: 0.30, heightFrac: 0.09, opacity: 0.78, speedFrac: 0.024, puffs: 5),
+    _CloudDef(startFrac:  0.85, yFrac: 0.25, widthFrac: 0.28, heightFrac: 0.08, opacity: 0.75, speedFrac: 0.028, puffs: 4),
   ];
 
   @override
@@ -107,27 +107,67 @@ class _LiveEnvironmentOverlayState extends State<LiveEnvironmentOverlay>
 
   WeatherCondition? get _cond => _currentWeather?.condition;
 
+  // ── Strict condition-to-animation mapping ─────────────────────────────
+  // clearDay/null     → sun only,        no clouds
+  // partlyCloudyDay   → sun + few clouds
+  // cloudy            → clouds only,     no sun
+  // rain/thunderstorm → clouds + rain,   no sun
+  // windy (high wind) → clouds only,     no sun
+  // clearNight/null   → stars only,      no clouds
+  // partlyCloudyNight → some clouds,     stars visible
   bool get _showSun =>
-      !_isNight && (_cond == WeatherCondition.clearDay || _cond == WeatherCondition.partlyCloudyDay || _cond == null);
+      !_isNight && (
+        _cond == WeatherCondition.clearDay ||
+        _cond == WeatherCondition.partlyCloudyDay ||
+        _cond == null
+      ) &&
+      _cond != WeatherCondition.cloudy &&
+      _cond != WeatherCondition.rain &&
+      _cond != WeatherCondition.thunderstorm &&
+      !(_cond == null && (_currentWeather?.windSpeedMs ?? 0) > 7.0); // windy & no condition = no sun
+
   bool get _showClouds =>
-      _cond == WeatherCondition.cloudy || _cond == WeatherCondition.partlyCloudyDay ||
-      _cond == WeatherCondition.partlyCloudyNight || _cond == WeatherCondition.rain ||
-      _cond == WeatherCondition.thunderstorm;
+      _cond == WeatherCondition.cloudy ||
+      _cond == WeatherCondition.partlyCloudyDay ||
+      _cond == WeatherCondition.partlyCloudyNight ||
+      _cond == WeatherCondition.rain ||
+      _cond == WeatherCondition.thunderstorm ||
+      _cond == WeatherCondition.foggy ||
+      (_currentWeather?.windSpeedMs ?? 0) > 7.0; // windy always shows clouds
+
   bool get _showRain  => _cond == WeatherCondition.rain || _cond == WeatherCondition.thunderstorm;
   bool get _showWind  => (_currentWeather?.windSpeedMs ?? 0) > 2.0;
   bool get _showStars =>
-      _isNight && (_cond == WeatherCondition.clearNight || _cond == WeatherCondition.partlyCloudyNight || _cond == null);
+      _isNight && (
+        _cond == WeatherCondition.clearNight ||
+        _cond == WeatherCondition.partlyCloudyNight ||
+        _cond == null
+      );
   bool get _showHaze  =>
       _cond == WeatherCondition.foggy || _cond == WeatherCondition.rain || _cond == WeatherCondition.thunderstorm;
 
+  // Grey/dark clouds for cloudy, rainy, thunderstorm, and high-wind conditions
+  bool get _showDarkClouds =>
+      _cond == WeatherCondition.rain ||
+      _cond == WeatherCondition.thunderstorm ||
+      _cond == WeatherCondition.cloudy ||
+      (_currentWeather?.windSpeedMs ?? 0) > 7.0;
+
   double _cloudOpacity(double base) {
+    final windMs = _currentWeather?.windSpeedMs ?? 0;
     switch (_cond) {
-      case WeatherCondition.cloudy:       return base * 1.0;
-      case WeatherCondition.thunderstorm: return base * 1.25;
-      case WeatherCondition.rain:         return base * 1.15;
+      case WeatherCondition.cloudy:            return (base * 2.8).clamp(0.0, 0.92);
+      case WeatherCondition.thunderstorm:      return (base * 3.2).clamp(0.0, 0.98);
+      case WeatherCondition.rain:              return (base * 3.0).clamp(0.0, 0.95);
+      case WeatherCondition.foggy:             return (base * 2.5).clamp(0.0, 0.85);
       case WeatherCondition.partlyCloudyDay:
-      case WeatherCondition.partlyCloudyNight: return base * 0.80;
-      default: return base * 0.35;
+      case WeatherCondition.partlyCloudyNight: return (base * 2.0).clamp(0.0, 0.78);
+      case WeatherCondition.clearDay:
+      case WeatherCondition.clearNight:        return 0.0; // no clouds on clear
+      default:
+        if (windMs > 7.0) return (base * 2.2).clamp(0.0, 0.80);
+        if (windMs > 4.0) return (base * 1.5).clamp(0.0, 0.60);
+        return (base * 0.6).clamp(0.0, 0.25);
     }
   }
 
@@ -156,26 +196,26 @@ class _LiveEnvironmentOverlayState extends State<LiveEnvironmentOverlay>
                 child: CustomPaint(painter: _SunPainter(pulse: pulse, drift: drift), size: Size.infinite)),
 
             // 2. Background clouds
-            if (_showClouds || _showSun)
+            if (_showClouds)
               Opacity(opacity: _cloudOpacity(fade).clamp(0.0, 1.0),
                 child: CustomPaint(
-                  painter: _CloudLayerPainter(clouds: _bgClouds, scene: scene, dark: _showRain,
+                  painter: _CloudLayerPainter(clouds: _bgClouds, scene: scene, dark: _showDarkClouds,
                     baseBlur: 22, windSpeedMul: (windSpd / 6.0).clamp(0.5, 2.0)),
                   size: Size.infinite)),
 
             // 3. Mid clouds
-            if (_showClouds || _showSun)
+            if (_showClouds)
               Opacity(opacity: _cloudOpacity(fade * 0.85).clamp(0.0, 1.0),
                 child: CustomPaint(
-                  painter: _CloudLayerPainter(clouds: _midClouds, scene: scene, dark: _showRain,
+                  painter: _CloudLayerPainter(clouds: _midClouds, scene: scene, dark: _showDarkClouds,
                     baseBlur: 13, windSpeedMul: (windSpd / 5.0).clamp(0.5, 2.2)),
                   size: Size.infinite)),
 
             // 4. Foreground clouds
-            if (_showClouds || _showSun)
+            if (_showClouds)
               Opacity(opacity: _cloudOpacity(fade * 0.70).clamp(0.0, 1.0),
                 child: CustomPaint(
-                  painter: _CloudLayerPainter(clouds: _fgClouds, scene: scene, dark: _showRain,
+                  painter: _CloudLayerPainter(clouds: _fgClouds, scene: scene, dark: _showDarkClouds,
                     baseBlur: 7, windSpeedMul: (windSpd / 4.5).clamp(0.5, 2.5)),
                   size: Size.infinite)),
 
@@ -183,19 +223,19 @@ class _LiveEnvironmentOverlayState extends State<LiveEnvironmentOverlay>
             //    'wind' is from _windClock (8s loop) → much faster than scene (24s)
             //    speedMul: bg=0.30×, mid=0.60×, fg=1.00× for depth parallax
             if (_showWind && !_showRain) ...[
-              Opacity(opacity: (fade * 0.85).clamp(0.0, 1.0),
+              Opacity(opacity: (fade * (windSpd / 8.0).clamp(0.4, 1.0)).clamp(0.0, 1.0),
                 child: CustomPaint(
                   painter: _WindStreakLayer(
                     defs: _bgStreaks, wind: wind, windDeg: windDeg,
                     windSpeed: windSpd, speedMul: 0.30),
                   size: Size.infinite)),
-              Opacity(opacity: (fade * 0.90).clamp(0.0, 1.0),
+              Opacity(opacity: (fade * (windSpd / 7.0).clamp(0.45, 1.0)).clamp(0.0, 1.0),
                 child: CustomPaint(
                   painter: _WindStreakLayer(
                     defs: _midStreaks, wind: wind, windDeg: windDeg,
                     windSpeed: windSpd, speedMul: 0.60),
                   size: Size.infinite)),
-              Opacity(opacity: (fade * 0.95).clamp(0.0, 1.0),
+              Opacity(opacity: (fade * (windSpd / 6.0).clamp(0.5, 1.0)).clamp(0.0, 1.0),
                 child: CustomPaint(
                   painter: _WindStreakLayer(
                     defs: _fgStreaks, wind: wind, windDeg: windDeg,

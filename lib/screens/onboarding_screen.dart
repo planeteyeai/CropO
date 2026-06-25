@@ -319,23 +319,9 @@ class _OnboardingScreenState extends State<OnboardingScreen>
             widget.onAction('register');
           }),
           const SizedBox(height: 10),
-          // Google
-          _panelBtn(_googleLoading ? 'Signing in…' : 'Continue with Google',
-              Icons.account_circle_rounded, Colors.blue, _googleLoading ? null : _handleGoogleSignIn,
-              outlined: true),
-          const SizedBox(height: 10),
-          // Phone
+          // Phone login only
           _panelBtn('Login with Phone', Icons.phone_rounded, Colors.grey.shade700,
               () => _showPhoneLogin(context), outlined: true),
-          const SizedBox(height: 10),
-          // Face ID
-          _panelBtn('Face ID', Icons.face_retouching_natural, Colors.indigo,
-              () => Navigator.of(context).push(MaterialPageRoute(
-                builder: (_) => FaceAuthScreen(
-                  mode: FaceAuthMode.verify,
-                  onSuccess: () { Navigator.of(context).pop(); widget.onFaceLogin?.call(); },
-                  onSkip:    () => Navigator.of(context).pop(),
-                ))), outlined: true),
         ] else if (_selected == _Role.warehouse) ...[
           _panelBtn('Register Warehouse', Icons.warehouse_rounded, color, () {
             Navigator.of(context).push(MaterialPageRoute(

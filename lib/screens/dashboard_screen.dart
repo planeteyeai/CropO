@@ -381,18 +381,26 @@ class _DashboardScreenState extends State<DashboardScreen>
   }
 
   void _scheduleNextEngagePopup() {
-    final delay = 10 + Random().nextInt(20); // 10-30 seconds
-    _engageTimer = Timer(Duration(seconds: delay), () {
+    _engageTimer = Timer(const Duration(minutes: 2), () {
       if (!mounted) return;
-      _showEngagePopup();
+      // Only show if user has been idle (no interaction) for at least 2 min
+      final idleSecs = DateTime.now().difference(_lastInteractionTime).inSeconds;
+      if (idleSecs >= 118) {
+        _showEngagePopup();
+      }
       _scheduleNextEngagePopup();
     });
   }
 
   void _showEngagePopup() {
     // ── Never show popups during the app tour or splash ──────────────
-    // Wait until the farmer has finished the tour before showing any alerts.
     if (_showAppTour || _showFarmerSplash) return;
+    // ── Don't interrupt if user is actively using any feature ─────────
+    if (_showProfile || _showMapSettings || _showFaceEnroll) return;
+    if (_openCluster != null || _showClusterFabs) return;
+    if (_farmStatusLayerActive) return;
+    // Double-check idle time (at least 110s without interaction)
+    if (DateTime.now().difference(_lastInteractionTime).inSeconds < 110) return;
     final rng  = Random();
     final crop = widget.field.crop;
 
@@ -1665,7 +1673,16 @@ class _DashboardScreenState extends State<DashboardScreen>
     Navigator.of(context).push(PageRouteBuilder(
       pageBuilder: (_, __, ___) => Scaffold(
         backgroundColor: Colors.white,
-        body: child,
+        body: Stack(children: [
+          child,
+          // ── AskO back-to-dashboard — fixed bottom-center ───────────
+          Positioned(
+            bottom: 24,
+            left: 0,
+            right: 0,
+            child: Center(child: _FloatingAskOBack()),
+          ),
+        ]),
       ),
       transitionsBuilder: (_, anim, __, page) {
         final curve =
@@ -2172,19 +2189,7 @@ class _DashboardScreenState extends State<DashboardScreen>
             ), // end SlideTransition left FAB
         ),
 
-        // ─── ASKO FLOATING AI CHATBOT ───────────────────────────────────
-        Positioned(
-          left: 10,
-          top: MediaQuery.of(context).size.height * 0.28,
-          child: SlideTransition(
-            position: _slideLeft,
-            child: AskOFloatingButton(
-              field: widget.field,
-              weather: _weather,
-              alerts: widget.actionableAlerts,
-            ),
-          ),
-        ),
+
 
         // ─── 3D / 2D SLIDER TOGGLE ──────────────────────────────────
         Positioned(
@@ -2278,7 +2283,8 @@ class _DashboardScreenState extends State<DashboardScreen>
         if (_droneMode)
           Positioned(
             left: 8,
-            bottom: 88 + MediaQuery.of(context).padding.bottom + 36 + 8,
+            // Raised ~3cm (≈115 logical px) above its previous position.
+            bottom: 88 + MediaQuery.of(context).padding.bottom + 36 + 8 + 115,
             child: SizedBox(
               height: 200,
               child: Column(
@@ -2408,11 +2414,29 @@ class _DashboardScreenState extends State<DashboardScreen>
                                           letterSpacing: -0.5)),
                                 ],
                               ),
-                              // Weather chip right beside active plot name
+                              // Weather chip — in cinema mode it slides
+                              // completely off the right edge of the
+                              // screen (not just its own width), leaving
+                              // only the active-field name + 2D/3D toggle.
                               ...[
                                 const SizedBox(width: 10),
-                                SlideTransition(
-                                  position: _slideRight,
+                                AnimatedBuilder(
+                                  animation: _cinemaCtrl,
+                                  builder: (context, child) {
+                                    final screenW =
+                                        MediaQuery.of(context).size.width;
+                                    final dx = _cinemaCtrl.value * screenW;
+                                    return Transform.translate(
+                                      offset: Offset(dx, 0),
+                                      child: Opacity(
+                                        opacity: 1.0 - _cinemaCtrl.value,
+                                        child: IgnorePointer(
+                                          ignoring: _cinemaMode,
+                                          child: child,
+                                        ),
+                                      ),
+                                    );
+                                  },
                                   child: LiveWeatherFlipBadge(
                                     key: _tourKeyWeather,
                                     weather: _weather,
@@ -2599,9 +2623,9 @@ class _DashboardScreenState extends State<DashboardScreen>
                                     _openCluster =
                                         _openCluster == 'ai_help' ? null : 'ai_help'); },
                                 onClose: () => setState(() => _openCluster = null),
-                                arcStartDeg: 185.0,
-                                arcEndDeg:   272.0,
-                                arcRadius:   fabAiHelp * 0.48,
+                                arcStartDeg: 190.0,
+                                arcEndDeg:   268.0,
+                                arcRadius:   fabAiHelp * 0.42,
                                 sizeBox:     fabAiHelp,
                                 items: [
                                   ClusterFabItem(
@@ -2647,7 +2671,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                                 ],
                               ),
 
-                              const SizedBox(height: 8),
+                              const SizedBox(height: 4),
 
                               // ── FARM BOARD cluster (Insights, Soil) ──────
                               ClusterFab(
@@ -2656,14 +2680,15 @@ class _DashboardScreenState extends State<DashboardScreen>
                                 clusterIcon: Icons.dashboard_outlined,
                                 clusterImage: 'assets/images/farmboard.png',
                                 clusterColor: const Color(0xFFFBC02D),
+                                healthScore: _fieldScore,
                                 isOpen: _openCluster == 'farm_board',
                                 onToggle: () => setState(() =>
                                     _openCluster =
                                         _openCluster == 'farm_board' ? null : 'farm_board'),
                                 onClose: () => setState(() => _openCluster = null),
-                                arcStartDeg: 185.0,  // 4 items evenly spaced
-                                arcEndDeg:   272.0,
-                                arcRadius:   fabFarmBoard * 0.48,
+                                arcStartDeg: 190.0,
+                                arcEndDeg:   268.0,
+                                arcRadius:   fabFarmBoard * 0.42,
                                 sizeBox:     fabFarmBoard,
                                 items: [
                                   ClusterFabItem(
@@ -2709,9 +2734,9 @@ class _DashboardScreenState extends State<DashboardScreen>
                                 ],
                               ),
 
-                              const SizedBox(height: 8),
+                              const SizedBox(height: 4),
 
-                              // ── MAP LAYERS cluster ────────────────────────
+                              // ── FARM STATUS cluster (NDVI/NDWI/Pest layers) ──
                               MapLayersCluster(
                                 key: _tourKeyMapLayers,
                                 isOpen: _openCluster == 'map_layers',
@@ -2725,7 +2750,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                                 sizeBox: fabMapLayers,
                               ),
 
-                              const SizedBox(height: 10),
+                              const SizedBox(height: 6),
                           ],
                         ) : const SizedBox.shrink(),
                       ),
@@ -2796,129 +2821,120 @@ class _DashboardScreenState extends State<DashboardScreen>
             ), // end SlideTransition right FABs
         ),
 
-        // ── BOTTOM STATUS BAR (weather-aware glassmorphism) ──────────
+        // ── BOTTOM BAR: 2 pills + free-floating AskO + assist ────
         Positioned(
-          bottom: 24, left: 20, right: 82,
+          bottom: 24, left: 16, right: 16,
           child: SlideTransition(
             position: _slideLeft,
-            child: Row(children: [
-            Expanded(
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(28),
-                child: BackdropFilter(
-                  filter: ui.ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 20, vertical: 14),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.18),
-                      borderRadius: BorderRadius.circular(28),
-                      border: Border.all(
-                          color: Colors.white.withOpacity(0.25), width: 1),
-                      boxShadow: [
-                        BoxShadow(
-                            color: Colors.black.withOpacity(0.12),
-                            blurRadius: 20)
-                      ],
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+
+                // ── Pill 1: Irrigation (💧 + value) ──────────────────
+                Expanded(
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(28),
+                    child: BackdropFilter(
+                      filter: ui.ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+                      child: Container(
+                        height: 42,
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withOpacity(0.18),
+                          borderRadius: BorderRadius.circular(28),
+                          border: Border.all(color: Colors.white.withOpacity(0.25), width: 1),
+                          boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.12), blurRadius: 16)],
+                        ),
+                        child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                          const Icon(Icons.water_drop_rounded, size: 18, color: Color(0xFF4FC3F7)),
+                          const SizedBox(width: 6),
+                          Text(
+                            (_bgFetching && !_bgReady) ? '...' : (_bgValues['💧'] ?? '––'),
+                            style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13, color: Colors.white),
+                          ),
+                        ]),
+                      ),
                     ),
-                    child: Row(children: [
-                      Row(children: [
-                        const Icon(Icons.water_drop,
-                            size: 18, color: Color(0xFF4FC3F7)),
-                        const SizedBox(width: 6),
-                        Text(
-                          (_bgFetching && !_bgReady)
-                              ? '...%'
-                              : (_bgValues['💧'] ?? '––%'),
-                          style: const TextStyle(
-                              fontWeight: FontWeight.w900,
-                              fontSize: 14,
-                              color: Colors.white),
-                        ),
-                      ]),
-                      Container(
-                          width: 1,
-                          height: 20,
-                          margin: const EdgeInsets.symmetric(
-                              horizontal: 12),
-                          color: Colors.white.withOpacity(0.25)),
-                      Row(children: [
-                        const Icon(Icons.eco,
-                            size: 18, color: Color(0xFF81C784)),
-                        SizedBox(width: 6),
-                        Text(
-                          _fieldScoreLabel,
-                          style: const TextStyle(
-                              fontWeight: FontWeight.w900,
-                              fontSize: 14,
-                              color: Colors.white),
-                        ),
-                      ]),
-                      const Spacer(),
-                      Column(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            Text(AppStrings.of(context).fieldStatus,
-                                style: TextStyle(
-                                    fontSize: 8,
-                                    fontWeight: FontWeight.w900,
-                                    color: Colors.white60,
-                                    letterSpacing: 1)),
-                            Text(
-                              _weather == null ? 'LOADING'
-                              : (_weather!.condition == WeatherCondition.rain ||
-                                 _weather!.condition == WeatherCondition.thunderstorm)
-                                  ? 'IRRIGATED' : 'GOOD',
-                              style: const TextStyle(
-                                  fontSize: 9,
-                                  fontWeight: FontWeight.w900,
-                                  color: Color(0xFF69F0AE),
-                                  letterSpacing: 1)),
-                          ]),
-                    ]),
                   ),
                 ),
-              ),
-            ),
-          ]),
-            ), // end SlideTransition status bar
-        ),
 
-        // ── BOTTOM RIGHT: ASSIST CHATBOT BUTTON ──────────────────────
-        Positioned(
-          bottom: 24, right: 16,
-          child: SlideTransition(
-            position: _slideRight,
-            child: GestureDetector(
-            key: _tourKeyMyLands,
-            onTap: () => _pushFullScreen(context,
-                ChatbotScreen(
-                  field:     widget.field,
-                  sessionId: ApiService.farmerId?.toString() ??
-                      widget.field.id,
-                )),
-            child: Container(
-              width: 50, height: 50,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: AppColors.primary,
-                border: Border.all(color: Colors.white, width: 2),
-                boxShadow: [
-                  BoxShadow(
-                      color: AppColors.primary.withOpacity(0.4),
-                      blurRadius: 12)
-                ],
-              ),
-              child: ClipOval(
-                child: Image.asset(
-                  'assets/images/assist_icon.png',
-                  width: 50, height: 50,
-                  fit: BoxFit.cover,
+                // ── AskO directly in middle — no pill ────────────────
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  child: _BottomBarAskO(
+                    field: widget.field,
+                    weather: _weather,
+                    alerts: widget.actionableAlerts,
+                  ),
                 ),
-              ),
+
+                // ── Pill 2: Leaf + field score ────────────────────────
+                Expanded(
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(28),
+                    child: BackdropFilter(
+                      filter: ui.ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+                      child: Container(
+                        height: 42,
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withOpacity(0.18),
+                          borderRadius: BorderRadius.circular(28),
+                          border: Border.all(color: Colors.white.withOpacity(0.25), width: 1),
+                          boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.12), blurRadius: 16)],
+                        ),
+                        child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                          const Icon(Icons.eco_rounded, size: 18, color: Color(0xFF81C784)),
+                          const SizedBox(width: 6),
+                          Text(
+                            _fieldScoreLabel,
+                            style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13, color: Colors.white),
+                          ),
+                        ]),
+                      ),
+                    ),
+                  ),
+                ),
+
+                const SizedBox(width: 8),
+
+                // ── Assist — opens AI chatbot (AskO's old job) ───────
+                GestureDetector(
+                  key: _tourKeyMyLands,
+                  onTap: () {
+                    showModalBottomSheet(
+                      context: context,
+                      isScrollControlled: true,
+                      backgroundColor: Colors.transparent,
+                      barrierColor: Colors.black.withOpacity(0.35),
+                      builder: (_) => AskOSheet(
+                        field:   widget.field,
+                        weather: _weather,
+                        alerts:  widget.actionableAlerts,
+                      ),
+                    );
+                  },
+                  child: Container(
+                    width: 50, height: 50,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: AppColors.primary,
+                      border: Border.all(color: Colors.white, width: 2),
+                      boxShadow: [BoxShadow(color: AppColors.primary.withOpacity(0.4), blurRadius: 12)],
+                    ),
+                    child: ClipOval(
+                      child: Image.asset(
+                        'assets/images/assist_icon.png',
+                        width: 50, height: 50,
+                        fit: BoxFit.cover,
+                      ),
+                    ),
+                  ),
+                ),
+
+              ],
             ),
-          ),
-          ), // end SlideTransition ASSIST
+          ), // end SlideTransition bottom bar
         ),
 
         // ─── MAP SETTINGS MODAL ───────────────────────────────────
@@ -2991,19 +3007,22 @@ class _DashboardScreenState extends State<DashboardScreen>
 
         // ─── PROFILE / SETTINGS PANEL ─────────────────────────────
         if (_showProfile)
-          _ProfilePanel(
-            userName:      widget.userName,
-            plotCount:     widget.fields.length,
-            streak:        widget.streak,
-            longestStreak: widget.longestStreak,
-            loggingOut:    _loggingOut,
-            onClose: () => setState(() => _showProfile = false),
-            onLogout: () async {
-              setState(() => _loggingOut = true);
-              await widget.onLogout();
-              if (mounted) setState(() => _loggingOut = false);
-            },
-            onRegisterFace: () => setState(() => _showFaceEnroll = true),
+          Positioned.fill(
+            child: _ProfilePanel(
+              userName:      widget.userName,
+              plotCount:     widget.fields.length,
+              streak:        widget.streak,
+              longestStreak: widget.longestStreak,
+              loggingOut:    _loggingOut,
+              currentField:  widget.field,
+              onClose: () => setState(() => _showProfile = false),
+              onLogout: () async {
+                setState(() => _loggingOut = true);
+                await widget.onLogout();
+                if (mounted) setState(() => _loggingOut = false);
+              },
+              onRegisterFace: () => setState(() => _showFaceEnroll = true),
+            ),
           ),
 
         // ─── FACE ENROLL FROM PROFILE SETTINGS ───────────────────
@@ -3293,6 +3312,114 @@ class _DashboardScreenState extends State<DashboardScreen>
 // ═══════════════════════════════════════════════════════════════════
 // PROFILE PANEL
 // ═══════════════════════════════════════════════════════════════════
+// ═══════════════════════════════════════════════════════════════════════════
+//  FLOATING ASKO BACK BUTTON
+//  Injected into every _pushFullScreen scaffold.
+//  Tapping pops all routes back to the root DashboardScreen.
+// ═══════════════════════════════════════════════════════════════════════════
+class _FloatingAskOBack extends StatefulWidget {
+  const _FloatingAskOBack();
+  @override State<_FloatingAskOBack> createState() => _FloatingAskOBackState();
+}
+
+class _FloatingAskOBackState extends State<_FloatingAskOBack>
+    with SingleTickerProviderStateMixin {
+  late AnimationController _pulse;
+  late Animation<double> _anim;
+
+  @override
+  void initState() {
+    super.initState();
+    _pulse = AnimationController(
+        vsync: this, duration: const Duration(milliseconds: 1800))
+      ..repeat(reverse: true);
+    _anim = Tween<double>(begin: 1.0, end: 1.10)
+        .animate(CurvedAnimation(parent: _pulse, curve: Curves.easeInOut));
+  }
+
+  @override void dispose() { _pulse.dispose(); super.dispose(); }
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: () => Navigator.of(context, rootNavigator: true)
+          .popUntil((route) => route.isFirst),
+      child: AnimatedBuilder(
+        animation: _anim,
+        builder: (_, child) => Transform.scale(scale: _anim.value, child: child),
+        child: Image.asset(
+          'assets/images/asko_chatbot.gif',
+          width: 56,
+          height: 56,
+          fit: BoxFit.contain,
+        ),
+      ),
+    );
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  BOTTOM BAR ASKO BUTTON — "Back to Dashboard" nav button
+//  Tapping pops all pushed routes back to the root dashboard screen.
+// ═══════════════════════════════════════════════════════════════════════════
+class _BottomBarAskO extends StatefulWidget {
+  final FieldModel field;
+  final WeatherData? weather;
+  final List<ActionableAlert> alerts;
+  const _BottomBarAskO({
+    required this.field,
+    this.weather,
+    this.alerts = const [],
+  });
+  @override State<_BottomBarAskO> createState() => _BottomBarAskOState();
+}
+
+class _BottomBarAskOState extends State<_BottomBarAskO>
+    with SingleTickerProviderStateMixin {
+  late AnimationController _pulseCtrl;
+  late Animation<double> _pulse;
+
+  @override
+  void initState() {
+    super.initState();
+    _pulseCtrl = AnimationController(
+        vsync: this, duration: const Duration(milliseconds: 1800))
+      ..repeat(reverse: true);
+    _pulse = Tween<double>(begin: 1.0, end: 1.08)
+        .animate(CurvedAnimation(parent: _pulseCtrl, curve: Curves.easeInOut));
+  }
+
+  @override void dispose() { _pulseCtrl.dispose(); super.dispose(); }
+
+  void _backToDashboard() {
+    // Pop everything back to the root (DashboardScreen)
+    Navigator.of(context, rootNavigator: true).popUntil((route) => route.isFirst);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: _backToDashboard,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6),
+        child: AnimatedBuilder(
+          animation: _pulse,
+          builder: (_, child) => Transform.scale(
+            scale: _pulse.value,
+            child: child,
+          ),
+          child: Image.asset(
+            'assets/images/asko_chatbot.gif',
+            width: 50,
+            height: 50,
+            fit: BoxFit.contain,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _ProfilePanel extends StatefulWidget {
   final String userName;
   final int plotCount;
@@ -3302,6 +3429,7 @@ class _ProfilePanel extends StatefulWidget {
   final VoidCallback onClose;
   final Future<void> Function() onLogout;
   final VoidCallback onRegisterFace;
+  final FieldModel? currentField;
 
   const _ProfilePanel({
     required this.userName,
@@ -3312,6 +3440,7 @@ class _ProfilePanel extends StatefulWidget {
     required this.onClose,
     required this.onLogout,
     required this.onRegisterFace,
+    this.currentField,
   });
 
   @override
@@ -3396,6 +3525,7 @@ class _ProfilePanelState extends State<_ProfilePanel>
               child: SafeArea(
                 child: Container(
                   width: MediaQuery.of(context).size.width * 0.80,
+                  height: MediaQuery.of(context).size.height - 32,
                   margin: const EdgeInsets.only(top: 8, right: 8),
                   decoration: BoxDecoration(
                     color: Colors.white,
@@ -3407,8 +3537,10 @@ class _ProfilePanelState extends State<_ProfilePanel>
                           offset: const Offset(-4, 4))
                     ],
                   ),
-                  child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(28),
+                    child: ListView(
+                      padding: EdgeInsets.zero,
                       children: [
                     // ── Header ─────────────────────────────────
                     Container(
@@ -3501,6 +3633,9 @@ class _ProfilePanelState extends State<_ProfilePanel>
                       streak:        widget.streak,
                       longestStreak: widget.longestStreak,
                     ),
+
+                    // ── TODAY'S PLAN section ─────────────────────
+                    _TodaysPlanSection(field: widget.currentField),
 
                     // ── PATH LOG section ────────────────────────
                     Padding(
@@ -3656,7 +3791,7 @@ class _ProfilePanelState extends State<_ProfilePanel>
                       ),
                     ],
 
-                    const Spacer(),
+                    const SizedBox(height: 8),
 
                     // ── Logout ──────────────────────────────────
                     Padding(
@@ -3721,14 +3856,16 @@ class _ProfilePanelState extends State<_ProfilePanel>
                         ),
                       ),
                     ),
-                  ]),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
+                  ],
+                ),   // ListView
+              ),     // ClipRRect
+            ),       // Container (panel)
+          ),         // SafeArea
+        ),           // SlideTransition
+      ),             // GestureDetector (inner - prevent close)
+    ),               // Align child
+  ),                 // outer Container
+);                   // outer GestureDetector
   }
 
   // ── Delete account confirmation dialog ────────────────────────────
@@ -4982,6 +5119,216 @@ class _EtHourlyChart extends StatelessWidget {
       Text(label, style: const TextStyle(fontSize: 9.5,
           color: Color(0xFF9CA3AF), fontWeight: FontWeight.w600)),
     ],
+  );
+}
+
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  TODAY'S PLAN — shown inside _ProfilePanel
+//  Shows applied recommendations + AI-generated daily tasks for the field.
+// ═══════════════════════════════════════════════════════════════════════════
+
+class _TodaysPlanSection extends StatelessWidget {
+  final FieldModel? field;
+  const _TodaysPlanSection({this.field});
+
+  // AI-generated tasks derived from field data (deterministic, no network call)
+  List<Map<String, dynamic>> _generateTasks() {
+    final crop   = field?.crop ?? 'Your Crop';
+    final today  = DateTime.now();
+    final dow    = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][today.weekday - 1];
+
+    return [
+      {
+        'icon': '🌅',
+        'time': '6:00 AM',
+        'task': 'Morning field walk — inspect $crop for pest signs',
+        'cat': 'Monitoring',
+        'color': const Color(0xFFF57C00),
+      },
+      {
+        'icon': '💧',
+        'time': '7:00 AM',
+        'task': 'Check soil moisture at root zone before irrigation decision',
+        'cat': 'Irrigation',
+        'color': const Color(0xFF0288D1),
+      },
+      {
+        'icon': '🌿',
+        'time': '9:00 AM',
+        'task': 'Foliar spray window open — low wind, optimal humidity',
+        'cat': 'Nutrition',
+        'color': const Color(0xFF2E7D32),
+      },
+      {
+        'icon': '📊',
+        'time': '11:00 AM',
+        'task': 'Review satellite NDVI update for $crop growth stage',
+        'cat': 'Analytics',
+        'color': const Color(0xFF6A1B9A),
+      },
+      {
+        'icon': '🌤',
+        'time': '4:00 PM',
+        'task': '$dow evening — record crop observations in field log',
+        'cat': 'Record',
+        'color': const Color(0xFF00838F),
+      },
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // Import applied recs from insights screen global store
+    final applied = appliedRecommendations;
+    final tasks   = _generateTasks();
+    final hasApplied = applied.isNotEmpty;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        // Section header
+        Row(children: [
+          Container(
+            width: 28, height: 28,
+            decoration: const BoxDecoration(
+              color: Color(0xFF1B5E20),
+              shape: BoxShape.circle,
+            ),
+            child: const Center(child: Text('📋', style: TextStyle(fontSize: 13))),
+          ),
+          const SizedBox(width: 8),
+          const Text("TODAY'S PLAN", style: TextStyle(
+              fontSize: 10, fontWeight: FontWeight.w900,
+              color: AppColors.textLight, letterSpacing: 1.5)),
+          const Spacer(),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+            decoration: BoxDecoration(
+              color: const Color(0xFF2E7D32).withOpacity(0.1),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Text(
+              '${applied.length + tasks.length} tasks',
+              style: const TextStyle(fontSize: 9.5, fontWeight: FontWeight.w700,
+                  color: Color(0xFF2E7D32)),
+            ),
+          ),
+        ]),
+        const SizedBox(height: 10),
+
+        Container(
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: const Color(0xFF2E7D32).withOpacity(0.15)),
+            boxShadow: [BoxShadow(
+                color: Colors.black.withOpacity(0.04),
+                blurRadius: 10, offset: const Offset(0, 3))],
+          ),
+          child: Column(children: [
+
+            // ── Applied recommendations ────────────────────────────
+            if (hasApplied) ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 12, 14, 4),
+                child: Row(children: [
+                  const Icon(Icons.check_circle_rounded,
+                      color: Color(0xFF2E7D32), size: 14),
+                  const SizedBox(width: 6),
+                  const Text('Applied Recommendations',
+                      style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800,
+                          color: Color(0xFF2E7D32))),
+                ]),
+              ),
+              ...applied.entries.map((e) => _appliedTile(e.key, e.value)),
+              const Divider(height: 1, thickness: 0.5,
+                  indent: 14, endIndent: 14,
+                  color: Color(0xFFE0E0E0)),
+            ],
+
+            // ── AI generated daily tasks ───────────────────────────
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
+              child: Row(children: [
+                const Icon(Icons.auto_awesome, color: Color(0xFF1565C0), size: 12),
+                const SizedBox(width: 6),
+                const Text('AI Daily Tasks',
+                    style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800,
+                        color: Color(0xFF1565C0))),
+              ]),
+            ),
+            ...tasks.asMap().entries.map((e) => _taskTile(
+                e.value, e.key == tasks.length - 1)),
+          ]),
+        ),
+      ]),
+    );
+  }
+
+  Widget _appliedTile(String title, String time) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+    child: Row(children: [
+      Container(
+        width: 7, height: 7,
+        decoration: const BoxDecoration(
+          color: Color(0xFF2E7D32), shape: BoxShape.circle),
+      ),
+      const SizedBox(width: 10),
+      Expanded(child: Text(title, style: const TextStyle(
+          fontSize: 11.5, fontWeight: FontWeight.w700,
+          color: AppColors.textDark,
+          decoration: TextDecoration.lineThrough,
+          decorationColor: Color(0xFF2E7D32)))),
+      Text(time, style: const TextStyle(
+          fontSize: 9.5, color: AppColors.textLight,
+          fontWeight: FontWeight.w600)),
+    ]),
+  );
+
+  Widget _taskTile(Map<String, dynamic> t, bool isLast) => Padding(
+    padding: EdgeInsets.fromLTRB(14, 7, 14, isLast ? 12 : 0),
+    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Column(children: [
+        Container(
+          width: 28, height: 28,
+          decoration: BoxDecoration(
+              color: (t['color'] as Color).withOpacity(0.10),
+              shape: BoxShape.circle),
+          child: Center(child: Text(t['icon'] as String,
+              style: const TextStyle(fontSize: 13))),
+        ),
+        if (!isLast)
+          Container(width: 1.5, height: 20,
+              color: const Color(0xFFE0E0E0)),
+      ]),
+      const SizedBox(width: 10),
+      Expanded(child: Padding(
+        padding: const EdgeInsets.only(top: 5),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Text(t['time'] as String, style: TextStyle(
+                fontSize: 9.5, fontWeight: FontWeight.w800,
+                color: t['color'] as Color)),
+            const SizedBox(width: 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+              decoration: BoxDecoration(
+                color: (t['color'] as Color).withOpacity(0.08),
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: Text(t['cat'] as String, style: TextStyle(
+                  fontSize: 7.5, fontWeight: FontWeight.w800,
+                  color: t['color'] as Color, letterSpacing: 0.4)),
+            ),
+          ]),
+          const SizedBox(height: 2),
+          Text(t['task'] as String, style: const TextStyle(
+              fontSize: 11, color: AppColors.textMedium,
+              fontWeight: FontWeight.w500, height: 1.35)),
+        ]),
+      )),
+    ]),
   );
 }
 
@@ -6662,13 +7009,7 @@ class _ExpandableFabState extends State<_ExpandableFab>
 
                 const SizedBox(height: 8),
 
-                // ── LAYERS ──────────────────────────────────────────
-                _MapLayersButton(
-                  current: widget.mapType,
-                  onChanged: widget.onMapTypeChanged,
-                ),
-
-                const SizedBox(height: 10),
+                const SizedBox(height: 4),
               ],
             ),
           ),

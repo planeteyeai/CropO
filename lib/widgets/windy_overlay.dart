@@ -127,9 +127,9 @@ class _LiveWeatherFlipBadgeState extends State<LiveWeatherFlipBadge>
   late AnimationController _blinkCtrl;
   late Animation<double> _blink;
 
-  static const Color _yellowBg = Color(0xFFFFF176);
-  static const Color _blueBg = Color(0xFF90CAF9);
-  static const Color _pillText = Color(0xFF1E3A5F);
+  static const Color _yellowBg = Color(0xFF1565C0);   // deep blue (was yellow)
+  static const Color _blueBg   = Color(0xFF42A5F5);   // lighter blue
+  static const Color _pillText = Color(0xFFFFFFFF);
   static const double _cardH = 42;
 
   static const TextStyle _labelStyle = TextStyle(

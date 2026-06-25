@@ -61,4 +61,9 @@ class AppEnv {
     return 'https://generativelanguage.googleapis.com/v1beta/models/'
         '$model:generateContent?key=${Uri.encodeQueryComponent(key)}';
   }
+  /// Google Cloud Text-to-Speech API key (Neural2/WaveNet realistic voices)
+  /// Add GOOGLE_TTS_API_KEY to your .env file
+  static String get googleTtsApiKey => _trimmed('GOOGLE_TTS_API_KEY') ?? '';
+  static bool get googleTtsConfigured => googleTtsApiKey.isNotEmpty;
+
 }
