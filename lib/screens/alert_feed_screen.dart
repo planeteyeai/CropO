@@ -1,5 +1,6 @@
 import 'dart:developer' as dev;
 import 'dart:math' show Random, min, max;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -582,6 +583,7 @@ class AlertFeedScreen extends StatefulWidget {
   final void Function(ActionableAlert alert) onAlertTap;
   final VoidCallback onSkip;
   final Future<void> Function()? onRefreshAlerts;
+  final String? activeFieldId;   // when set, only this field's alerts are shown
 
   const AlertFeedScreen({
     super.key,
@@ -589,6 +591,7 @@ class AlertFeedScreen extends StatefulWidget {
     required this.onAlertTap,
     required this.onSkip,
     this.onRefreshAlerts,
+    this.activeFieldId,
   });
 
   @override
@@ -649,23 +652,18 @@ class _AlertFeedScreenState extends State<AlertFeedScreen>
     }
   }
 
-  List<ActionableAlert> get _filtered {
-    if (_activeCategory == 'All') return _liveAlerts;
-    final cat = _activeCategory.toLowerCase();
-    return _liveAlerts.where((a) => a.type.toLowerCase() == cat).toList();
+  // Alerts scoped to the currently active field (if provided).
+  List<ActionableAlert> get _fieldScoped {
+    final fid = widget.activeFieldId;
+    if (fid == null || fid.isEmpty) return _liveAlerts;
+    return _liveAlerts.where((a) => a.fieldId == fid).toList();
   }
 
-  Color _categoryColor(String cat) {
-    switch (cat) {
-      case 'Market':  return const Color(0xFF2196F3);
-      case 'Growth':  return const Color(0xFF43A047);
-      case 'Water':   return const Color(0xFF0288D1);
-      case 'Soil':    return const Color(0xFF8D6E63);
-      case 'Pests':   return const Color(0xFFE53935);
-      case 'Harvest': return const Color(0xFFFF8F00);
-      case 'Weather': return const Color(0xFF7B1FA2);
-      default:        return const Color(0xFF37474F);
-    }
+  List<ActionableAlert> get _filtered {
+    final base = _fieldScoped;
+    if (_activeCategory == 'All') return base;
+    final cat = _activeCategory.toLowerCase();
+    return base.where((a) => a.type.toLowerCase() == cat).toList();
   }
 
   String _categoryEmoji(String cat) {
@@ -683,183 +681,291 @@ class _AlertFeedScreenState extends State<AlertFeedScreen>
 
   @override
   Widget build(BuildContext context) {
-    final filtered  = _filtered;
-    final hasCrit   = filtered.any((a) => a.severity == 'critical' || a.severity == 'high');
+    final filtered = _filtered;
 
     return Scaffold(
-      backgroundColor: const Color(0xFF0A1A0F),
+      backgroundColor: const Color(0xFFF6FBF5),
       body: Stack(children: [
-        // ── Blurred green field background ────────────────────────
+        // ── Soft blurred farm wallpaper (very low opacity) ──────────
         Positioned.fill(
-          child: Image.asset(
-            'assets/images/farmstatus.png',
-            fit: BoxFit.cover,
-            color: const Color(0xFF0A2010).withOpacity(0.72),
-            colorBlendMode: BlendMode.darken,
+          child: Opacity(
+            opacity: 0.08,
+            child: Image.asset('assets/images/farmstatus.png',
+                fit: BoxFit.cover),
           ),
         ),
-        // ── Green bokeh overlay ────────────────────────────────────
-        Positioned.fill(
-          child: Container(
+        // ── Light green gradient wash ───────────────────────────────
+        const Positioned.fill(
+          child: DecoratedBox(
             decoration: BoxDecoration(
               gradient: LinearGradient(
-                colors: [
-                  const Color(0xFF0D2B15).withOpacity(0.85),
-                  const Color(0xFF0A1A0F).withOpacity(0.70),
-                  const Color(0xFF0D2B15).withOpacity(0.90),
-                ],
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
+                begin: Alignment.topCenter, end: Alignment.bottomCenter,
+                colors: [Color(0xFFF8FCF7), Color(0xFFEEF7EE), Color(0xFFEAF5EA)],
+                stops: [0.0, 0.5, 1.0],
               ),
             ),
           ),
         ),
-        // ── Content ───────────────────────────────────────────────
+        // ── Soft sunlight blobs ─────────────────────────────────────
+        Positioned(top: -60, right: -40, child: _softBlob(220, const Color(0xFFDDEFD9))),
+        Positioned(bottom: 40, left: -50, child: _softBlob(180, const Color(0xFFEAF5EA))),
+
+        // ── Content ─────────────────────────────────────────────────
         FadeTransition(
           opacity: _fade,
           child: SafeArea(child: Column(children: [
+            _buildHeader(filtered.length),
+            const SizedBox(height: 6),
+            _buildFilterPills(),
+            const SizedBox(height: 8),
+            Expanded(child: filtered.isEmpty
+              ? _buildEmpty()
+              : RefreshIndicator(
+                  onRefresh: _refresh,
+                  color: const Color(0xFF4CAF50),
+                  backgroundColor: Colors.white,
+                  child: ListView.builder(
+                    physics: const AlwaysScrollableScrollPhysics(
+                        parent: BouncingScrollPhysics()),
+                    padding: const EdgeInsets.fromLTRB(14, 4, 14, 40),
+                    itemCount: filtered.length,
+                    itemBuilder: (_, i) {
+                      final alert = filtered[i];
+                      // Staggered fade + slide-from-top entry per card.
+                      return _AnimatedAlertEntry(
+                        index: i,
+                        key: ValueKey(alert.id),
+                        child: Dismissible(
+                          key: ValueKey('dismiss_${alert.id}'),
+                          background: _swipeBg(Alignment.centerLeft,
+                              Icons.archive_rounded, const Color(0xFF4CAF50), 'Archive'),
+                          secondaryBackground: _swipeBg(Alignment.centerRight,
+                              Icons.delete_rounded, const Color(0xFFE57373), 'Dismiss'),
+                          onDismissed: (_) {
+                            setState(() => _liveAlerts.removeWhere(
+                                (a) => a.id == alert.id));
+                          },
+                          child: Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: _AlertCard(
+                              alert: alert,
+                              onTap: () => widget.onAlertTap(alert),
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                )),
+          ])),
+        ),
+      ]),
+    );
+  }
 
-          // ── Header ───────────────────────────────────────────────────────
-          Container(
-            padding: const EdgeInsets.fromLTRB(16, 14, 12, 12),
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                colors: hasCrit
-                    ? [const Color(0xFFFFEBEE), Colors.white]
-                    : [Colors.white, Colors.white],
-                begin: Alignment.topCenter, end: Alignment.bottomCenter),
-            ),
-            child: Row(children: [
-              Container(padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                    color: const Color(0xFFFF1744).withOpacity(0.15),
-                    shape: BoxShape.circle,
-                    border: Border.all(color: const Color(0xFFFF1744).withOpacity(0.5))),
-                child: const Text('🚨', style: TextStyle(fontSize: 18))),
-              const SizedBox(width: 10),
-              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(children: [
-                  Container(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                    decoration: BoxDecoration(color: const Color(0xFFFF1744),
-                        borderRadius: BorderRadius.circular(4)),
-                    child: const Text('● LIVE',
-                        style: TextStyle(fontSize: 8, fontWeight: FontWeight.w900,
-                            color: Colors.white, letterSpacing: 1))),
-                  const SizedBox(width: 6),
-                  Text('${filtered.length} alert${filtered.length == 1 ? "" : "s"}',
-                      style: const TextStyle(fontSize: 12,
-                          color: Color(0xFF607D8B), fontWeight: FontWeight.w600)),
-                ]),
-                const SizedBox(height: 2),
-                const Text('Farm Intelligence Alerts',
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900,
-                        color: Color(0xFF1A1A1A))),
-              ])),
-              // Refresh button
-              GestureDetector(
-                onTap: _refreshing ? null : _refresh,
-                child: Container(padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(color: const Color(0xFFF5F5F5),
-                      borderRadius: BorderRadius.circular(10)),
-                  child: _refreshing
-                      ? const SizedBox(width: 18, height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2,
-                              color: Color(0xFF607D8B)))
-                      : const Icon(Icons.refresh_rounded,
-                          color: Color(0xFF607D8B), size: 20))),
-              const SizedBox(width: 8),
-              // Close
-              GestureDetector(
-                onTap: widget.onSkip,
-                child: Container(padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(color: const Color(0xFFF5F5F5),
-                      borderRadius: BorderRadius.circular(10)),
-                  child: const Icon(Icons.close_rounded,
-                      color: Color(0xFF607D8B), size: 20))),
-            ]),
-          ),
+  Widget _softBlob(double size, Color color) => IgnorePointer(
+    child: ImageFiltered(
+      imageFilter: ui.ImageFilter.blur(sigmaX: 60, sigmaY: 60),
+      child: Container(width: size, height: size,
+          decoration: BoxDecoration(color: color.withOpacity(0.5),
+              shape: BoxShape.circle)),
+    ),
+  );
 
-          // ── Category filter chips ─────────────────────────────────────────
-          SizedBox(height: 48,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              separatorBuilder: (_, __) => const SizedBox(width: 6),
-              itemCount: _categories.length,
-              itemBuilder: (_, i) {
-                final cat = _categories[i];
-                final sel = cat == _activeCategory;
-                final col = cat == 'All'
-                    ? const Color(0xFF37474F) : _categoryColor(cat);
-                final count = cat == 'All' ? _liveAlerts.length
-                    : _liveAlerts.where((a) =>
-                        a.type.toLowerCase() == cat.toLowerCase()).length;
-                return GestureDetector(
-                  onTap: () => setState(() => _activeCategory = cat),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 180),
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-                    decoration: BoxDecoration(
-                      color: sel ? col : col.withOpacity(0.12),
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: col.withOpacity(0.5), width: 1)),
-                    child: Row(mainAxisSize: MainAxisSize.min, children: [
-                      if (cat != 'All') Text(
-                          _categoryEmoji(cat),
-                          style: const TextStyle(fontSize: 12)),
-                      if (cat != 'All') const SizedBox(width: 4),
-                      Text(cat, style: TextStyle(
-                          fontSize: 11, fontWeight: FontWeight.w800,
-                          color: sel ? Colors.white : col)),
-                      if (count > 0) ...[
-                        const SizedBox(width: 5),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                          decoration: BoxDecoration(
-                              color: sel ? Colors.white.withOpacity(0.25) : col.withOpacity(0.25),
-                              borderRadius: BorderRadius.circular(8)),
-                          child: Text('$count', style: TextStyle(
-                              fontSize: 9, fontWeight: FontWeight.w900,
-                              color: sel ? Colors.white : col))),
-                      ],
-                    ])));
-              },
-            )),
-
-          // ── Alert list — all on one page ─────────────────────────────────
-          Expanded(child: filtered.isEmpty
-            ? Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-                Text(_activeCategory == 'All' ? '✅' : _categoryEmoji(_activeCategory),
-                    style: const TextStyle(fontSize: 48)),
-                const SizedBox(height: 12),
-                Text(_activeCategory == 'All'
-                    ? 'No active alerts' : 'No $_activeCategory alerts',
-                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700,
-                        color: Color(0xFF607D8B))),
-                const SizedBox(height: 6),
-                const Text('Your field is looking good!',
-                    style: TextStyle(fontSize: 12, color: Color(0xFF90A4AE))),
-              ]))
-            : RefreshIndicator(
-                onRefresh: _refresh,
-                color: const Color(0xFFFF1744),
-                backgroundColor: Colors.white,
-                child: ListView.builder(
-                  padding: const EdgeInsets.fromLTRB(14, 4, 14, 40),
-                  itemCount: filtered.length,
-                  itemBuilder: (_, i) => Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: _AlertCard(
-                      alert:    filtered[i],
-                      onTap:    () => widget.onAlertTap(filtered[i]),
-                    ))))),
-
+  // ── Notification-Center style header ──────────────────────────────────────
+  Widget _buildHeader(int count) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(18, 14, 14, 4),
+      child: Row(children: [
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+          const Text('Farm Intelligence',
+              style: TextStyle(fontSize: 28, fontWeight: FontWeight.w700,
+                  color: Color(0xFF1F2937), letterSpacing: -0.5)),
+          const SizedBox(height: 2),
+          Text('$count Active Alert${count == 1 ? "" : "s"}',
+              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500,
+                  color: Color(0xFF6B7280))),
         ])),
-        ), // FadeTransition
-      ], // Stack
+        _glassIconButton(
+          _refreshing
+              ? const SizedBox(width: 16, height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2,
+                      color: Color(0xFF4CAF50)))
+              : const Icon(Icons.refresh_rounded, size: 19, color: Color(0xFF374151)),
+          _refreshing ? null : _refresh),
+        const SizedBox(width: 8),
+        _glassIconButton(
+          const Icon(Icons.close_rounded, size: 19, color: Color(0xFF374151)),
+          widget.onSkip),
+      ]),
+    );
+  }
+
+  Widget _glassIconButton(Widget child, VoidCallback? onTap) {
+    return GestureDetector(
+      onTap: onTap,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(18),
+        child: BackdropFilter(
+          filter: ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+          child: Container(
+            width: 38, height: 38,
+            decoration: BoxDecoration(
+              color: Colors.white.withOpacity(0.55),
+              shape: BoxShape.circle,
+              border: Border.all(color: Colors.white.withOpacity(0.35)),
+            ),
+            child: Center(child: child),
+          ),
+        ),
       ),
     );
   }
+
+  // ── iOS segmented glass filter pills ──────────────────────────────────────
+  Widget _buildFilterPills() {
+    return SizedBox(height: 38,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        separatorBuilder: (_, __) => const SizedBox(width: 8),
+        itemCount: _categories.length,
+        itemBuilder: (_, i) {
+          final cat = _categories[i];
+          final sel = cat == _activeCategory;
+          final scoped = _fieldScoped;
+          final count = cat == 'All' ? scoped.length
+              : scoped.where((a) =>
+                  a.type.toLowerCase() == cat.toLowerCase()).length;
+          return GestureDetector(
+            onTap: () => setState(() => _activeCategory = cat),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(20),
+              child: BackdropFilter(
+                filter: ui.ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 220),
+                  curve: Curves.easeOut,
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  decoration: BoxDecoration(
+                    gradient: sel
+                        ? const LinearGradient(
+                            colors: [Color(0xFF66BB6A), Color(0xFF43A047)])
+                        : null,
+                    color: sel ? null : Colors.white.withOpacity(0.55),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                        color: sel
+                            ? Colors.transparent
+                            : Colors.white.withOpacity(0.45)),
+                    boxShadow: sel
+                        ? [BoxShadow(
+                            color: const Color(0xFF4CAF50).withOpacity(0.3),
+                            blurRadius: 10, offset: const Offset(0, 3))]
+                        : [BoxShadow(
+                            color: Colors.black.withOpacity(0.05),
+                            blurRadius: 6, offset: const Offset(0, 2))],
+                  ),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    if (cat != 'All') ...[
+                      Text(_categoryEmoji(cat), style: const TextStyle(fontSize: 13)),
+                      const SizedBox(width: 5),
+                    ],
+                    Text(cat, style: TextStyle(fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: sel ? Colors.white : const Color(0xFF374151))),
+                    if (count > 0) ...[
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                        decoration: BoxDecoration(
+                          color: sel
+                              ? Colors.white.withOpacity(0.28)
+                              : const Color(0xFF4CAF50).withOpacity(0.14),
+                          borderRadius: BorderRadius.circular(10)),
+                        child: Text('$count', style: TextStyle(fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                            color: sel ? Colors.white : const Color(0xFF43A047)))),
+                    ],
+                  ]),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildEmpty() => Center(child: Column(mainAxisSize: MainAxisSize.min,
+    children: [
+      Text(_activeCategory == 'All' ? '✅' : _categoryEmoji(_activeCategory),
+          style: const TextStyle(fontSize: 52)),
+      const SizedBox(height: 14),
+      Text(_activeCategory == 'All'
+          ? 'No active alerts' : 'No $_activeCategory alerts',
+          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600,
+              color: Color(0xFF374151))),
+      const SizedBox(height: 6),
+      const Text('Your field is looking good!',
+          style: TextStyle(fontSize: 13, color: Color(0xFF6B7280))),
+    ]));
+
+  Widget _swipeBg(Alignment align, IconData icon, Color color, String label) =>
+    Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      alignment: align,
+      padding: const EdgeInsets.symmetric(horizontal: 28),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.18),
+        borderRadius: BorderRadius.circular(24)),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(icon, color: color, size: 22),
+        const SizedBox(width: 6),
+        Text(label, style: TextStyle(color: color,
+            fontWeight: FontWeight.w700, fontSize: 13)),
+      ]),
+    );
+}
+
+// ── Staggered fade + slide-from-top entry wrapper ───────────────────────────
+class _AnimatedAlertEntry extends StatefulWidget {
+  final int index;
+  final Widget child;
+  const _AnimatedAlertEntry({super.key, required this.index, required this.child});
+  @override
+  State<_AnimatedAlertEntry> createState() => _AnimatedAlertEntryState();
+}
+
+class _AnimatedAlertEntryState extends State<_AnimatedAlertEntry>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+  late final Animation<double> _fade;
+  late final Animation<Offset> _slide;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+        vsync: this, duration: const Duration(milliseconds: 420));
+    _fade = CurvedAnimation(parent: _ctrl, curve: Curves.easeOut);
+    _slide = Tween<Offset>(begin: const Offset(0, -0.12), end: Offset.zero)
+        .animate(CurvedAnimation(parent: _ctrl, curve: Curves.easeOutBack));
+    // Stagger by index for a cascading Notification-Center feel.
+    Future.delayed(Duration(milliseconds: 50 * (widget.index.clamp(0, 8))), () {
+      if (mounted) _ctrl.forward();
+    });
+  }
+
+  @override
+  void dispose() { _ctrl.dispose(); super.dispose(); }
+
+  @override
+  Widget build(BuildContext context) => FadeTransition(
+    opacity: _fade,
+    child: SlideTransition(position: _slide, child: widget.child),
+  );
 }
 
 class _AlertCard extends StatefulWidget {
@@ -884,64 +990,15 @@ class _AlertCard extends StatefulWidget {
   State<_AlertCard> createState() => _AlertCardState();
 }
 
-class _AlertCardState extends State<_AlertCard>
-    with TickerProviderStateMixin {
-
-  late AnimationController _bounceCtrl;
-  late AnimationController _shakeCtrl;
-  late AnimationController _glowCtrl;
-  late Animation<double>   _bounce;
-  late Animation<double>   _shake;
-  late Animation<double>   _glow;
+class _AlertCardState extends State<_AlertCard> {
 
   @override
   void initState() {
     super.initState();
-
-    final isCritical = widget.alert.severity == 'critical';
-    final isHigh     = widget.alert.severity == 'high';
-
-    // Bounce: card hops up and down continuously
-    final bounceMs = isCritical ? 500 : isHigh ? 750 : 1200;
-    _bounceCtrl = AnimationController(
-        vsync: this, duration: Duration(milliseconds: bounceMs))
-      ..repeat(reverse: true);
-    _bounce = Tween<double>(begin: 0, end: isCritical ? -8 : isHigh ? -5 : -3)
-        .animate(CurvedAnimation(parent: _bounceCtrl, curve: Curves.easeInOut));
-
-    // Shake: horizontal shake for critical only
-    _shakeCtrl = AnimationController(
-        vsync: this, duration: const Duration(milliseconds: 80));
-    _shake = Tween<double>(begin: -4, end: 4).animate(
-        CurvedAnimation(parent: _shakeCtrl, curve: Curves.easeInOut));
-
-    if (isCritical) {
-      Future.delayed(
-        Duration(milliseconds: 300),
-        () async {
-          if (!mounted) return;
-          for (int i = 0; i < 3; i++) {
-            await _shakeCtrl.forward();
-            await _shakeCtrl.reverse();
-          }
-        },
-      );
-    }
-
-    // Glow pulse on border and shadow
-    final glowMs = isCritical ? 600 : isHigh ? 900 : 1400;
-    _glowCtrl = AnimationController(
-        vsync: this, duration: Duration(milliseconds: glowMs))
-      ..repeat(reverse: true);
-    _glow = Tween<double>(begin: 0.2, end: 1.0).animate(
-        CurvedAnimation(parent: _glowCtrl, curve: Curves.easeInOut));
   }
 
   @override
   void dispose() {
-    _bounceCtrl.dispose();
-    _shakeCtrl.dispose();
-    _glowCtrl.dispose();
     super.dispose();
   }
 
@@ -959,229 +1016,186 @@ class _AlertCardState extends State<_AlertCard>
     }
   }
 
+  // Priority → very soft tint color (5–8% opacity applied where used).
+  static Color _tintColor(String s) {
+    switch (s) {
+      case 'critical':
+      case 'high':   return const Color(0xFFE57373); // soft red
+      case 'medium': return const Color(0xFFFFB74D); // soft orange
+      default:       return const Color(0xFF81C784); // soft green
+    }
+  }
+
+  bool _pressed = false;
+
   @override
   Widget build(BuildContext context) {
-    final (icon, accent, _) = _typeStyle(widget.alert.type);
-    final sevColor  = _AlertCard.severityColor(widget.alert.severity);
-    final isCritical = widget.alert.severity == 'critical';
-    final isHigh     = widget.alert.severity == 'high';
+    final (icon, accent, iconBg) = _typeStyle(widget.alert.type);
+    final tint = _tintColor(widget.alert.severity);
+    final sevColor = _AlertCard.severityColor(widget.alert.severity);
+    final sevLabel = widget.alert.severity.toUpperCase();
 
-    return AnimatedBuilder(
-      animation: Listenable.merge([_bounce, _shake, _glow]),
-      builder: (_, __) => Transform.translate(
-        offset: Offset(_shake.value, _bounce.value),
-        child: GestureDetector(
-          onTap: widget.onTap,
-          child: Container(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  Color.lerp(Colors.white,
-                      sevColor, isCritical ? 0.10 : 0.05)!,
-                  const Color(0xFFFAFAFA),
+    return GestureDetector(
+      onTap: widget.onTap,
+      onTapDown: (_) => setState(() => _pressed = true),
+      onTapUp: (_) => setState(() => _pressed = false),
+      onTapCancel: () => setState(() => _pressed = false),
+      child: AnimatedScale(
+        scale: _pressed ? 0.97 : 1.0,
+        duration: const Duration(milliseconds: 140),
+        curve: Curves.easeOut,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(20),
+          child: BackdropFilter(
+            filter: ui.ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+            child: Container(
+              decoration: BoxDecoration(
+                // Fully transparent glass — only the blur + a barely-there
+                // priority tint, no white fill (true iOS notification look).
+                color: tint.withOpacity(0.06),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: Colors.white.withOpacity(0.30)),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withOpacity(0.05),
+                    blurRadius: 14, offset: const Offset(0, 5)),
                 ],
               ),
-              borderRadius: BorderRadius.circular(22),
-              border: Border.all(
-                color: sevColor.withOpacity(0.35 + _glow.value * 0.55),
-                width: 1.5 + _glow.value * 1.0,
+              // Subtle glossy top sheen (kept faint so it stays transparent)
+              foregroundDecoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(20),
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter, end: Alignment.center,
+                  colors: [
+                    Colors.white.withOpacity(0.18),
+                    Colors.white.withOpacity(0.0),
+                  ],
+                ),
               ),
-              boxShadow: [
-                BoxShadow(
-                  color: sevColor.withOpacity(0.12 + _glow.value * 0.22),
-                  blurRadius: 20 + _glow.value * 20,
-                  spreadRadius: _glow.value * 3,
-                ),
-                BoxShadow(
-                  color: Colors.black.withOpacity(0.06),
-                  blurRadius: 16,
-                  offset: const Offset(0, 6),
-                ),
-              ],
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-
-                // ── Top severity stripe ─────────────────────────────
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 16, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: sevColor.withOpacity(0.15 + _glow.value * 0.10),
-                    borderRadius: const BorderRadius.vertical(
-                        top: Radius.circular(20)),
-                    border: Border(
-                      bottom: BorderSide(
-                          color: sevColor.withOpacity(0.25), width: 1),
-                    ),
-                  ),
-                  child: Row(children: [
-                    // Blinking dot
-                    Container(
-                      width: 8, height: 8,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: sevColor.withOpacity(
-                            0.4 + _glow.value * 0.6),
-                        boxShadow: [BoxShadow(
-                          color: sevColor.withOpacity(_glow.value * 0.8),
-                          blurRadius: 8, spreadRadius: 2,
-                        )],
-                      ),
-                    ),
-                    const SizedBox(width: 7),
-                    Text(
-                      widget.alert.severity.toUpperCase(),
-                      style: TextStyle(
-                          fontSize: 10, fontWeight: FontWeight.w900,
-                          color: sevColor, letterSpacing: 1.5),
-                    ),
-                    const Spacer(),
-                    Text(widget.alert.timeAgo,
-                        style: const TextStyle(
-                            fontSize: 10, color: Color(0xFF90A4AE),
-                            fontWeight: FontWeight.w500)),
-                    if (isCritical || isHigh) ...[
-                      const SizedBox(width: 8),
-                      Text('⚠️',
-                          style: TextStyle(
-                              fontSize: 13 + _glow.value * 2)),
-                    ],
-                  ]),
-                ),
-
-                // ── Card body ───────────────────────────────────────
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // Icon with glow
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 10, 12, 11),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // ── Top row: priority badge + timestamp ──
+                    Row(children: [
                       Container(
-                        width: 54, height: 54,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 7, vertical: 2),
                         decoration: BoxDecoration(
-                          color: accent.withOpacity(0.12 + _glow.value * 0.08),
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                              color: accent.withOpacity(0.35 + _glow.value * 0.4),
-                              width: 1.5),
-                          boxShadow: [BoxShadow(
-                            color: accent.withOpacity(_glow.value * 0.4),
-                            blurRadius: _glow.value * 14,
-                            spreadRadius: _glow.value * 2,
-                          )],
-                        ),
-                        child: Center(
-                            child: Icon(icon, color: accent, size: 26)),
+                          color: tint.withOpacity(0.15),
+                          borderRadius: BorderRadius.circular(7)),
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          Container(width: 5, height: 5,
+                            decoration: BoxDecoration(
+                                color: sevColor, shape: BoxShape.circle)),
+                          const SizedBox(width: 4),
+                          Text(sevLabel, style: TextStyle(fontSize: 9,
+                              fontWeight: FontWeight.w700,
+                              color: sevColor, letterSpacing: 0.4)),
+                        ]),
                       ),
-                      const SizedBox(width: 14),
+                      const Spacer(),
+                      Text(widget.alert.timeAgo,
+                          style: const TextStyle(fontSize: 11,
+                              color: Color(0xFF9CA3AF),
+                              fontWeight: FontWeight.w400)),
+                    ]),
+                    const SizedBox(height: 8),
+
+                    // ── Icon + title + field name ──
+                    Row(crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                      // Apple-style glossy circular icon (smaller)
+                      Container(
+                        width: 34, height: 34,
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft, end: Alignment.bottomRight,
+                            colors: [accent.withOpacity(0.9), accent]),
+                          shape: BoxShape.circle,
+                          boxShadow: [BoxShadow(
+                            color: accent.withOpacity(0.3),
+                            blurRadius: 6, offset: const Offset(0, 2))],
+                        ),
+                        child: Icon(icon, color: Colors.white, size: 17),
+                      ),
+                      const SizedBox(width: 10),
                       Expanded(child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(widget.alert.fieldName,
-                              style: const TextStyle(
-                                  fontSize: 10, color: Color(0xFF90A4AE),
-                                  fontWeight: FontWeight.w600)),
-                          const SizedBox(height: 3),
                           Text(widget.alert.title,
-                              style: const TextStyle(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.w900,
-                                  color: Color(0xFF1A1A1A),
-                                  letterSpacing: -0.3,
-                                  height: 1.1)),
+                              maxLines: 1, overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 14.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: Color(0xFF1F2937),
+                                  height: 1.15)),
+                          Text(widget.alert.fieldName,
+                              maxLines: 1, overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 11.5,
+                                  fontWeight: FontWeight.w500,
+                                  color: Color(0xFF6B7280))),
                         ],
                       )),
-                    ],
-                  ),
-                ),
+                    ]),
+                    const SizedBox(height: 7),
 
-                // ── Message ─────────────────────────────────────────
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-                  child: Text(widget.alert.message,
-                      style: const TextStyle(
-                          fontSize: 13,
-                          color: Color(0xFF546E7A),
-                          height: 1.45,
-                          fontWeight: FontWeight.w500)),
-                ),
+                    // ── Description (compact, max 2 lines) ──
+                    Text(widget.alert.message,
+                        maxLines: 2, overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 12.5,
+                            color: Color(0xFF4B5563), height: 1.35,
+                            fontWeight: FontWeight.w400)),
+                    const SizedBox(height: 9),
 
-                const SizedBox(height: 14),
-
-                // ── CTA row ─────────────────────────────────────────
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
-                  child: Row(children: [
-                    // Location coords
-                    if (widget.alert.hotspotLat != null) ...[
-                      Icon(Icons.location_on_rounded,
-                          color: accent, size: 13),
-                      const SizedBox(width: 4),
-                      Text(
-                        '${widget.alert.hotspotLat!.toStringAsFixed(4)}, '
-                        '${widget.alert.hotspotLng!.toStringAsFixed(4)}',
-                        style: const TextStyle(
-                            fontSize: 10,
-                            color: Color(0xFF90A4AE),
-                            fontWeight: FontWeight.w500),
-                      ),
-                    ],
-                    const Spacer(),
-                    // CTA button
-                    GestureDetector(
-                      onTap: widget.onTap,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 14, vertical: 9),
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: [
-                              sevColor.withOpacity(0.25),
-                              sevColor.withOpacity(0.15),
-                            ],
+                    // ── Bottom row: location (left) + map pill (right) ──
+                    Row(children: [
+                      if (widget.alert.hotspotLat != null) ...[
+                        const Icon(Icons.location_on_outlined,
+                            size: 12, color: Color(0xFF9CA3AF)),
+                        const SizedBox(width: 2),
+                        Flexible(child: Text(
+                          '${widget.alert.hotspotLat!.toStringAsFixed(4)}, '
+                          '${widget.alert.hotspotLng!.toStringAsFixed(4)}',
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 10.5,
+                              color: Color(0xFF9CA3AF),
+                              fontWeight: FontWeight.w400))),
+                      ],
+                      const Spacer(),
+                      // Floating translucent quick-action pill (smaller)
+                      GestureDetector(
+                        onTap: widget.onTap,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 10, vertical: 5),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF4CAF50).withOpacity(0.12),
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(
+                                color: const Color(0xFF4CAF50).withOpacity(0.25)),
                           ),
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                              color: sevColor.withOpacity(
-                                  0.5 + _glow.value * 0.3),
-                              width: 1.2),
+                          child: Row(mainAxisSize: MainAxisSize.min, children: [
+                            const Icon(Icons.location_on_rounded,
+                                size: 12, color: Color(0xFF388E3C)),
+                            const SizedBox(width: 3),
+                            const Text('View on Map',
+                                style: TextStyle(fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    color: Color(0xFF388E3C))),
+                            const SizedBox(width: 2),
+                            const Icon(Icons.arrow_forward_rounded,
+                                size: 11, color: Color(0xFF388E3C)),
+                          ]),
                         ),
-                        child: Row(mainAxisSize: MainAxisSize.min,
-                            children: [
-                          Text(_ctaLabel,
-                              style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w800,
-                                  color: sevColor)),
-                          const SizedBox(width: 4),
-                          Icon(Icons.arrow_forward_rounded,
-                              size: 12, color: sevColor),
-                        ]),
                       ),
-                    ),
-                  ]),
+                    ]),
+                  ],
                 ),
-              ],
+              ),
             ),
           ),
         ),
       ),
     );
-  }
-  String get _ctaLabel {
-    switch (widget.alert.type) {
-      case 'pest':    return '📍 View on Map — Plant Level →';
-      case 'water':   return '📍 View on Map — Dry Zone →';
-      case 'soil':    return '📍 View on Map — Affected Area →';
-      case 'growth':  return '📍 View on Map — Stress Zone →';
-      case 'weather': return '📍 Go to Field →';
-      case 'harvest': return '📍 View Field →';
-      default:        return '📍 View on Map →';
-    }
   }
 }

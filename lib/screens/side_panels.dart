@@ -1261,44 +1261,67 @@ class _TubePainter extends CustomPainter {
 }
 
 
-// NDVI / NDMI classification palettes (matches backend GEE layers).
+// NDVI / NDWI / NDMI classification palettes (matches backend GEE layers).
 class _VegetationPalette {
+  // NDVI — growth
+  // weak(<0.1) stress(0.1-0.2) moderate(0.2-0.4) healthy(>=0.4)
   static const ndviLabels = ['weak', 'stress', 'moderate', 'healthy'];
   static const ndviColors = [
-    Color(0xFFBC1E29),
-    Color(0xFF58CF54),
-    Color(0xFF28AE31),
-    Color(0xFF056C3E),
+    Color(0xFFBC1E29), // weak       — red
+    Color(0xFF58CF54), // stress     — light green
+    Color(0xFF28AE31), // moderate   — green
+    Color(0xFF056C3E), // healthy    — deep green
   ];
 
+  // NDWI — water uptake (same 5-tier palette as NDMI/soil moisture)
+  // deficient(<-0.5) less(-0.5 to -0.42) adequate(-0.42 to -0.375)
+  // excellent(-0.375 to -0.365) very_healthy(>=-0.365)
+  static const ndwiLabels = [
+    'deficient', 'less', 'adequate', 'excellent', 'very_healthy',
+  ];
+  static const ndwiColors = [
+    Color(0xFF2FC0D3), // deficient   — cyan
+    Color(0xFF4365D4), // less        — blue
+    Color(0xFF473CDF), // adequate    — indigo
+    Color(0xFF2116BF), // excellent   — deep blue
+    Color(0xFF000475), // very_healthy— navy
+  ];
+
+  // NDMI — soil moisture
+  // less(lte -0.3) adequate(-0.3 to 0) excellent(0 to 0.1)
+  // excess(0.1 to 0.24) shallow_water(>0.24)
   static const ndmiLabels = [
-    'less',
-    'adequate',
-    'excellent',
-    'excess',
-    'shallow_water',
+    'less', 'adequate', 'excellent', 'excess', 'shallow_water',
   ];
   static const ndmiColors = [
-    Color(0xFF2FC0D3),
-    Color(0xFF4365D4),
-    Color(0xFF473CDF),
-    Color(0xFF2116BF),
-    Color(0xFF000475),
+    Color(0xFF2FC0D3), // less          — cyan
+    Color(0xFF4365D4), // adequate      — blue
+    Color(0xFF473CDF), // excellent     — indigo
+    Color(0xFF2116BF), // excess        — deep blue
+    Color(0xFF000475), // shallow_water — navy
   ];
 
   static int ndviTier(double v) {
-    if (v < 0.15) return 0;
-    if (v < 0.35) return 1;
-    if (v < 0.55) return 2;
-    return 3;
+    if (v < 0.1)  return 0; // weak
+    if (v < 0.2)  return 1; // stress
+    if (v < 0.4)  return 2; // moderate
+    return 3;               // healthy
+  }
+
+  static int ndwiTier(double v) {
+    if (v < -0.5)   return 0; // deficient
+    if (v < -0.42)  return 1; // less
+    if (v < -0.375) return 2; // adequate
+    if (v < -0.365) return 3; // excellent
+    return 4;                 // very_healthy
   }
 
   static int ndmiTier(double v) {
-    if (v < 0.06) return 0;
-    if (v < 0.09) return 1;
-    if (v < 0.12) return 2;
-    if (v < 0.15) return 3;
-    return 4;
+    if (v <= -0.3) return 0; // less
+    if (v <= 0.0)  return 1; // adequate
+    if (v <= 0.1)  return 2; // excellent
+    if (v <= 0.24) return 3; // excess
+    return 4;                // shallow_water
   }
 
   static int tierFor(bool isNdvi, double v) =>
@@ -1309,11 +1332,14 @@ class _VegetationPalette {
     return isNdvi ? ndviColors[t] : ndmiColors[t];
   }
 
+  static Color ndwiColorFor(double v) => ndwiColors[ndwiTier(v)];
+
   static String tierLabel(bool isNdvi, int tier) {
     final labels = isNdvi ? ndviLabels : ndmiLabels;
     if (tier < 0 || tier >= labels.length) return '';
     final raw = labels[tier];
     if (raw == 'shallow_water') return 'Shallow Water';
+    if (raw == 'very_healthy')  return 'Very Healthy';
     return raw[0].toUpperCase() + raw.substring(1);
   }
 
@@ -1321,27 +1347,29 @@ class _VegetationPalette {
     final t = tierFor(isNdvi, v);
     if (isNdvi) {
       switch (t) {
-        case 0:
-          return 'Weak Vegetation';
-        case 1:
-          return 'Stress Vegetation';
-        case 2:
-          return 'Moderate Vegetation';
-        default:
-          return 'Healthy Vegetation';
+        case 0:  return 'Weak Vegetation';
+        case 1:  return 'Stressed Vegetation';
+        case 2:  return 'Moderate Vegetation';
+        default: return 'Healthy Vegetation';
       }
     }
     switch (t) {
-      case 0:
-        return 'Less Moisture';
-      case 1:
-        return 'Adequate Moisture';
-      case 2:
-        return 'Excellent Moisture';
-      case 3:
-        return 'Excess Moisture';
-      default:
-        return 'Shallow Water';
+      case 0:  return 'Less Moisture';
+      case 1:  return 'Adequate Moisture';
+      case 2:  return 'Excellent Moisture';
+      case 3:  return 'Excess Moisture';
+      default: return 'Shallow Water';
+    }
+  }
+
+  static String ndwiValueLabel(double v) {
+    final t = ndwiTier(v);
+    switch (t) {
+      case 0:  return 'Deficient';
+      case 1:  return 'Less';
+      case 2:  return 'Adequate';
+      case 3:  return 'Excellent';
+      default: return 'Very Healthy';
     }
   }
 
@@ -1414,6 +1442,17 @@ class _VegetationIndexScreenState extends State<VegetationIndexScreen>
       widget.polygon.map((p) => LatLng(p[0], p[1])).toList();
 
   int _tierIndex(double v) => _VegetationPalette.tierFor(_isNDVI, v);
+
+  /// Count of pixels falling into [tier] for the active index (NDVI/NDMI).
+  /// Drives the number shown inside each legend circle.
+  int _tierCount(int tier) {
+    if (_isNDVI) {
+      return _ndviPixels
+          .where((p) => _VegetationPalette.ndviTier(p.ndvi) == tier).length;
+    }
+    return _ndmiPixels
+        .where((p) => _VegetationPalette.ndmiTier(p.ndmi) == tier).length;
+  }
 
   bool _passesTierFilter(double v) =>
       _tierFilter == null || _tierIndex(v) == _tierFilter;
@@ -2299,46 +2338,54 @@ class _VegetationIndexScreenState extends State<VegetationIndexScreen>
 
   Widget _legendItem(Color color, String label, int tier, Color accent) {
     final selected = _tierFilter == tier;
+    final dimmed   = _tierFilter != null && !selected;
     final displayLabel = label == 'shallow_water' ? 'shallow' : label;
+    final count = _tierCount(tier);
     return Expanded(
       child: GestureDetector(
         onTap: () => setState(() {
           _tierFilter = selected ? null : tier;
         }),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
+        child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            // Circle legend button
+            // Filled colored circle with count inside (orange-reference style).
             AnimatedContainer(
               duration: const Duration(milliseconds: 180),
-              width: selected ? 38 : 32,
-              height: selected ? 38 : 32,
+              curve: Curves.easeOut,
+              width: selected ? 46 : 40,
+              height: selected ? 46 : 40,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: selected ? color : Colors.transparent,
-                border: Border.all(
-                  color: color,
-                  width: selected ? 3.0 : 2.0,
-                ),
-                boxShadow: selected ? [
+                color: color.withOpacity(dimmed ? 0.45 : 1.0),
+                border: selected
+                    ? Border.all(color: Colors.white, width: 2.5)
+                    : null,
+                boxShadow: [
                   BoxShadow(
-                    color: color.withOpacity(0.5),
-                    blurRadius: 8,
-                    spreadRadius: 1,
+                    color: color.withOpacity(selected ? 0.55 : 0.3),
+                    blurRadius: selected ? 10 : 5,
+                    spreadRadius: selected ? 1 : 0,
+                    offset: const Offset(0, 2),
                   ),
-                ] : [],
+                ],
               ),
-              child: selected
-                  ? const Icon(Icons.check_rounded, color: Colors.white, size: 16)
-                  : null,
+              alignment: Alignment.center,
+              child: Text(
+                '$count',
+                style: TextStyle(
+                  fontSize: selected ? 16 : 14,
+                  fontWeight: FontWeight.w800,
+                  color: Colors.white,
+                ),
+              ),
             ),
             const SizedBox(height: 5),
             Text(
               displayLabel,
               style: TextStyle(
-                fontSize: _isNDVI ? 8 : 7,
-                fontWeight: selected ? FontWeight.w900 : FontWeight.w600,
+                fontSize: _isNDVI ? 10 : 9,
+                fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
                 color: selected ? color : AppColors.textLight,
               ),
               textAlign: TextAlign.center,
@@ -2640,7 +2687,14 @@ class _WeatherDetailCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(24),
         boxShadow: [BoxShadow(color: bgEnd.withOpacity(0.4), blurRadius: 16, offset: const Offset(0, 6))],
       ),
-      child: Column(children: [
+      clipBehavior: Clip.antiAlias,
+      child: Stack(children: [
+        // Live weather animation fills the whole card
+        Positioned.fill(child: Opacity(
+          opacity: 0.9,
+          child: WeatherAnimationOverlay(weather: w))),
+        // Content on top of animation
+        Column(children: [
         // Header
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
@@ -2702,6 +2756,7 @@ class _WeatherDetailCard extends StatelessWidget {
             ]),
           ),
         ),
+      ]),
       ]),
     );
   }
@@ -3457,7 +3512,7 @@ class _MarketPanelState extends State<MarketPanel> {
 // SMART SCANNER  — Plant Health + Fruit Counter + Grape Counter
 // ═══════════════════════════════════════════════════════════════════
 
-enum _ScanMode { plantHealth, fruitCount, grapeCount }
+enum _ScanMode { roots, stem, leaves, fruit }
 enum _ScanStep { idle, scanning, result }
 
 class ScanPanel extends StatefulWidget {
@@ -3470,7 +3525,7 @@ class ScanPanel extends StatefulWidget {
 class _ScanPanelState extends State<ScanPanel>
     with TickerProviderStateMixin {
 
-  _ScanMode _mode = _ScanMode.plantHealth;
+  _ScanMode _mode = _ScanMode.leaves;
   _ScanStep _step = _ScanStep.idle;
   String? _error;
   Map<String, dynamic>? _result;
@@ -3483,24 +3538,36 @@ class _ScanPanelState extends State<ScanPanel>
   static String get _grapeImageUrl =>
       '${AppEnv.scannerApiBase}/grape/image';
 
-  static const _geminiPrompt =
-      'You are an expert agricultural AI. Analyze this plant/crop image and '
-      'respond with ONLY a valid JSON object — no markdown, no backticks, no extra text. '
-      'Use this exact structure (keep string values concise, max 1-2 sentences each):\n'
-      '{"plantName":"","cropType":"vegetable|fruit|ornamental|cereal|herb|tree|shrub|other",'
-      '"growthStage":"seedling|vegetative|flowering|fruiting|mature|dormant|unknown",'
+  // Part-specific health scan prompt — dynamically built per mode
+  String get _geminiPrompt {
+    final part = _modeLabel; // e.g. "LEAF HEALTH"
+    final partLower = _mode.name; // roots / stem / leaves / fruit
+    return
+      'You are an expert agricultural plant pathologist. The farmer has photographed the '
+      '$partLower of their crop. Analyze ONLY the $partLower visible in this image. '
+      'Respond with ONLY a valid JSON object — no markdown, no backticks, no extra text. '
+      'Use this exact structure:\n'
+      '{"plantName":"","cropType":"vegetable|fruit|cereal|herb|tree|shrub|other",'
+      '"partAnalyzed":"$partLower",'
       '"overallHealth":"Healthy|Mild Concern|Moderate Concern|Severe Concern",'
       '"healthScore":0,'
       '"summary":"",'
-      '"diseases":[{"name":"","severity":"Low|Medium|High","description":"","affectedParts":"","confidence":0}],'
-      '"pests":[{"name":"","severity":"Low|Medium|High","description":"","affectedParts":"","confidence":0}],'
-      '"waterRequirements":{"frequency":"","amount":"","method":"","notes":""},'
-      '"soilAndNutrition":{"phRange":"","fertilizer":"","schedule":"","lightIntensity":"Excellent|Good|Moderate|Low|Critical","lightScore":0,"lightSufficiencyForPhotosynthesis":"Optimal|Sufficient|Marginal|Insufficient|Critical Deficiency","lightRecommendation":""},'
-      '"treatments":[{"type":"Fungicide|Pesticide|Organic|Cultural|Nutritional|Preventive","product":"","instructions":"","priority":"Urgent|High|Medium|Low"}],'
-      '"environmentalConditions":{"sunlight":"Full sun|Partial shade|Full shade","temperature":"","humidity":"Low|Medium|High"},'
+      '"issues":['
+        '{"name":"","type":"Disease|Pest|Nutrient Deficiency|Physical Damage|Environmental Stress",'
+        '"severity":"Low|Medium|High","description":"","symptoms":"","confidence":0}'
+      '],'
+      '"treatments":['
+        '{"type":"Fungicide|Pesticide|Organic|Cultural|Nutritional|Preventive",'
+        '"product":"","instructions":"","priority":"Urgent|High|Medium|Low"}'
+      '],'
+      '"immediateAction":"",'
+      '"preventionTips":"",'
       '"generalAdvice":""}'
-      '\n\nRules: healthScore 90-100=Healthy, 70-89=Mild Concern, 40-69=Moderate Concern, 0-39=Severe Concern. '
-      'Empty arrays [] if none found. Return ONLY the JSON.';
+      '\n\nRules: '
+      'healthScore 90-100=Healthy 70-89=Mild 40-69=Moderate 0-39=Severe. '
+      'Focus ONLY on $partLower issues — do not analyze other plant parts. '
+      'Empty arrays [] if no issues found. Return ONLY the JSON.';
+  }
 
   // Fruit counter prompt — count, health analysis, and estimated weight via Gemini
   static const _geminifruitPrompt =
@@ -3564,36 +3631,41 @@ class _ScanPanelState extends State<ScanPanel>
   // ── Mode config ───────────────────────────────────────────────
   Color get _modeColor {
     switch (_mode) {
-      case _ScanMode.plantHealth: return const Color(0xFF00C853);
-      case _ScanMode.fruitCount:  return const Color(0xFFFF6F00);
-      case _ScanMode.grapeCount:  return const Color(0xFFFF6F00);
+      case _ScanMode.roots:  return const Color(0xFF6D4C41); // brown
+      case _ScanMode.stem:   return const Color(0xFF558B2F); // dark green
+      case _ScanMode.leaves: return const Color(0xFF00C853); // bright green
+      case _ScanMode.fruit:  return const Color(0xFFFF6F00); // orange
     }
   }
 
   String get _modeLabel {
     switch (_mode) {
-      case _ScanMode.plantHealth: return 'PLANT HEALTH';
-      case _ScanMode.fruitCount:  return 'FRUIT COUNTER';
-      case _ScanMode.grapeCount:  return 'FRUIT COUNTER';
+      case _ScanMode.roots:  return 'ROOT HEALTH';
+      case _ScanMode.stem:   return 'STEM HEALTH';
+      case _ScanMode.leaves: return 'LEAF HEALTH';
+      case _ScanMode.fruit:  return 'FRUIT HEALTH';
     }
   }
 
   String get _modeEmoji {
     switch (_mode) {
-      case _ScanMode.plantHealth: return '🌿';
-      case _ScanMode.fruitCount:  return '🍎';
-      case _ScanMode.grapeCount:  return '🍎';
+      case _ScanMode.roots:  return '🌱';
+      case _ScanMode.stem:   return '🌿';
+      case _ScanMode.leaves: return '🍃';
+      case _ScanMode.fruit:  return '🍎';
     }
   }
 
   String get _modeDescription {
     switch (_mode) {
-      case _ScanMode.plantHealth:
-        return 'AI-powered disease, pest & treatment analysis using Gemini Vision';
-      case _ScanMode.fruitCount:
-        return 'Detects & counts: Orange, Apple, Pomegranate, Kiwi, Lime, Peach, Pear, Plum';
-      case _ScanMode.grapeCount:
-        return 'Detects & counts grape clusters using specialized computer vision';
+      case _ScanMode.roots:
+        return 'Scan root health: rot, nutrient deficiency, waterlogging & structural issues';
+      case _ScanMode.stem:
+        return 'Scan stem health: canker, borer damage, wilting, discolouration & fungal disease';
+      case _ScanMode.leaves:
+        return 'Scan leaf health: disease spots, pest damage, nutrient deficiency & colour analysis';
+      case _ScanMode.fruit:
+        return 'Scan fruit health: ripeness, defects, fungal rot, pest damage & harvest readiness';
     }
   }
 
@@ -3610,11 +3682,8 @@ class _ScanPanelState extends State<ScanPanel>
         _imageBytes = bytes; _imageMime = mime;
         _step = _ScanStep.scanning; _error = null;
       });
-      switch (_mode) {
-        case _ScanMode.plantHealth: await _analyzeGemini(bytes, mime); break;
-        case _ScanMode.fruitCount:  await _analyzeFruitsYoloAndGemini(bytes, mime); break;
-        case _ScanMode.grapeCount:  await _analyzeDetection(bytes, mime, _grapeImageUrl); break;
-      }
+      // All modes use Gemini Vision with part-specific prompts
+      await _analyzeGemini(bytes, mime);
     } catch (e) {
       setState(() { _error = 'Could not open image: $e'; _step = _ScanStep.idle; });
     }
@@ -3711,7 +3780,7 @@ class _ScanPanelState extends State<ScanPanel>
 
     // Determine the YOLO fruit endpoint based on selected crop slug
     // Falls back to /fruits/image (multi-class) if not matched
-    final slug = _mode == _ScanMode.fruitCount ? 'fruits' : 'grape';
+    final slug = 'fruits'; // unused — all modes use Gemini now
     final yoloUrl = '${AppEnv.scannerApiBase}/$slug/image';
 
     // Run YOLO + Gemini in parallel for speed
@@ -4106,7 +4175,7 @@ class _ScanPanelState extends State<ScanPanel>
                         width: 128, height: 128,
                         color: _modeColor.withOpacity(0.15),
                         child: Icon(
-                          _mode == _ScanMode.plantHealth
+                          true // all modes now use health scan
                               ? Icons.eco_rounded
                               : Icons.camera_alt_rounded,
                           color: _modeColor.withOpacity(0.85),
@@ -4235,9 +4304,10 @@ class _ScanPanelState extends State<ScanPanel>
 
   String get _poweredByLabel {
     switch (_mode) {
-      case _ScanMode.plantHealth: return 'Powered by Google Gemini Vision';
-      case _ScanMode.fruitCount:  return 'Powered by PlanetEye Farm-AI Fruit Detection';
-      case _ScanMode.grapeCount:  return 'Powered by PlanetEye Farm-AI Grape Detection';
+      case _ScanMode.roots:
+      case _ScanMode.stem:
+      case _ScanMode.leaves:
+      case _ScanMode.fruit:  return 'Powered by Google Gemini Vision';
     }
   }
 
@@ -4358,9 +4428,10 @@ class _ScanPanelState extends State<ScanPanel>
 
   String get _scanningSubtitle {
     switch (_mode) {
-      case _ScanMode.plantHealth: return 'Checking for diseases, pests & health status...';
-      case _ScanMode.fruitCount:  return 'Detecting and counting fruit varieties...';
-      case _ScanMode.grapeCount:  return 'Detecting and counting grape clusters...';
+      case _ScanMode.roots:  return 'Analysing root health, rot & nutrient issues...';
+      case _ScanMode.stem:   return 'Analysing stem health, canker & borer damage...';
+      case _ScanMode.leaves: return 'Analysing leaf health, disease & pest damage...';
+      case _ScanMode.fruit:  return 'Analysing fruit health, ripeness & defects...';
     }
   }
 
@@ -4369,13 +4440,24 @@ class _ScanPanelState extends State<ScanPanel>
   // ════════════════════════════════════════════════════════════════
   Widget _buildResult(BuildContext context) {
     switch (_mode) {
-      case _ScanMode.plantHealth: return _buildPlantResult(context);
-      case _ScanMode.fruitCount:  return _buildFruitGeminiResult(context);
-      case _ScanMode.grapeCount:  return _buildDetectionResult(context, 'Grape Detection');
+      case _ScanMode.roots:
+      case _ScanMode.stem:
+      case _ScanMode.leaves:
+      case _ScanMode.fruit:  return _buildPlantResult(context);
     }
   }
 
   // ── Plant Health result ───────────────────────────────────────
+  // Returns a label describing which plant part was analysed
+  String get _partAnalysedLabel {
+    switch (_mode) {
+      case _ScanMode.roots:  return '🌱 Root Analysis';
+      case _ScanMode.stem:   return '🪴 Stem Analysis';
+      case _ScanMode.leaves: return '🍃 Leaf Analysis';
+      case _ScanMode.fruit:  return '🍎 Fruit Analysis';
+    }
+  }
+
   Widget _buildPlantResult(BuildContext context) {
     final r  = _result ?? {};
     final hs = (r['healthScore'] as num?)?.toInt() ?? 0;
@@ -4648,7 +4730,7 @@ class _ScanPanelState extends State<ScanPanel>
                         height: 1,
                       )),
                   const SizedBox(height: 6),
-                  Text(_mode == _ScanMode.grapeCount ? 'Grape Clusters Detected' : 'Fruits Detected',
+                  Text('Fruits Detected',
                       style: const TextStyle(color: Colors.white70,
                           fontWeight: FontWeight.w700, fontSize: 15)),
                 ]),
@@ -5175,23 +5257,26 @@ class _ScanPanelState extends State<ScanPanel>
   // ── Static helpers for mode props ─────────────────────────────
   Color _modeColorFor(_ScanMode m) {
     switch (m) {
-      case _ScanMode.plantHealth: return const Color(0xFF00C853);
-      case _ScanMode.fruitCount:  return const Color(0xFFFF6F00);
-      case _ScanMode.grapeCount:  return const Color(0xFFFF6F00);
+      case _ScanMode.roots:  return const Color(0xFF6D4C41);
+      case _ScanMode.stem:   return const Color(0xFF558B2F);
+      case _ScanMode.leaves: return const Color(0xFF00C853);
+      case _ScanMode.fruit:  return const Color(0xFFFF6F00);
     }
   }
   String _modeEmojiFor(_ScanMode m) {
     switch (m) {
-      case _ScanMode.plantHealth: return '🌿';
-      case _ScanMode.fruitCount:  return '🍎';
-      case _ScanMode.grapeCount:  return '🍎';
+      case _ScanMode.roots:  return '🌱';
+      case _ScanMode.stem:   return '🎋'; // bamboo stem — clearly represents a stem
+      case _ScanMode.leaves: return '🍃';
+      case _ScanMode.fruit:  return '🍎';
     }
   }
   String _modeLabelFor(_ScanMode m) {
     switch (m) {
-      case _ScanMode.plantHealth: return 'PLANT';
-      case _ScanMode.fruitCount:  return 'FRUITS';
-      case _ScanMode.grapeCount:  return 'FRUITS';
+      case _ScanMode.roots:  return 'ROOTS';
+      case _ScanMode.stem:   return 'STEM';
+      case _ScanMode.leaves: return 'LEAVES';
+      case _ScanMode.fruit:  return 'FRUIT';
     }
   }
 }
@@ -5373,13 +5458,18 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
 
   // ── HF API endpoints ──────────────────────────────────────────────────
   static String get _apiBase => AppEnv.scannerApiBase;
-  // Models available on HF: grape, banana, guava, mango, papaya, fruits (generic)
-  // Everything else falls back to fruits.pt
+  // Models that ACTUALLY have a trained .pt file on the HF space right now
+  // (per the repo file list: mango.pt, banana.pt, guava.pt, papaya.pt,
+  // grape.pt, plus the generic fruits.pt). Every other fruit the model
+  // doesn't have yet routes to fruits.pt automatically.
   static const Set<String> _availableSlugs = {
-    'grape', 'banana', 'guava', 'mango', 'papaya',
+    'mango', 'banana', 'guava', 'papaya', 'grape',
   };
   String get _resolvedSlug {
     final slug = _detector?.slug ?? '';
+    // Use the dedicated endpoint only if that fruit actually has a .pt file.
+    // Anything else (including a fruit Gemini correctly identifies but we
+    // have no model for) falls back to the generic fruits.pt detector.
     return _availableSlugs.contains(slug) ? slug : 'fruits';
   }
   String get _imageEndpoint => '$_apiBase/$_resolvedSlug/image';
@@ -5408,11 +5498,11 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
 
   // ── Guard helpers ────────────────────────────────────────────────────
   bool _guardUnsupported() {
-    // Never block — if no fruit selected yet, Gemini will detect it from
-    // the image/video. Use 'apple' as a safe default endpoint placeholder.
-    if (_detector == null) {
-      _detector = _FruitDetector.all.firstWhere((d) => d.slug == 'apple');
-    }
+    // Never block. If no fruit is selected yet, Gemini will detect it from
+    // the image/video before the count call. If Gemini can't tell, or no
+    // detector is set, `_resolvedSlug` already falls back to the generic
+    // fruits.pt endpoint — no need to fake a specific fruit here (we used
+    // to default to 'apple', which has no trained model and just 404'd).
     return false;
   }
 
@@ -5917,8 +6007,13 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
             .where((d) => d.slug == detectedSlug).toList();
         if (matched.isNotEmpty && mounted) {
           setState(() => _detector = matched.first);
-          _showSnack('Detected: ${matched.first.display} — running HF counter...');
+          final hasOwnModel = _availableSlugs.contains(detectedSlug);
+          _showSnack(hasOwnModel
+              ? 'Detected: ${matched.first.display} — running its counter...'
+              : 'Detected: ${matched.first.display} — using general fruit counter...');
         }
+      } else {
+        _showSnack('Could not identify the fruit — using general fruit counter...');
       }
 
       final result = await _callApi(
@@ -5972,22 +6067,51 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
       _videoBytesCache = bytes;
       _videoBytes_ext  = ext;
 
-      // ── Step 1: Extract first frame via Gemini vision ──────────────
-      _showSnack('Analysing video with Gemini to select model...');
-      final detectedSlug = await _geminiDetectFruitFromVideoBytes(bytes, ext);
+      // ── Step 1: Extract the video's FIRST FRAME as a real image ────────
+      // Gemini vision is built for still images, not raw video containers —
+      // sending it a truncated video blob is unreliable. Decoding one frame
+      // gives Gemini exactly what it expects.
+      _showSnack('Reading first frame...');
+      Uint8List? firstFrame;
+      try {
+        firstFrame = await video_thumbnail.VideoThumbnail.thumbnailData(
+          video: file.path,
+          imageFormat: video_thumbnail.ImageFormat.JPEG,
+          timeMs: 0,        // first frame
+          quality: 85,
+        );
+      } catch (_) {
+        firstFrame = null; // fall through to the video-bytes path below
+      }
 
-      // ── Step 2: Apply detected model (override if Gemini found one) ─
+      // ── Step 2: Gemini identifies the fruit from that frame ─────────────
+      _showSnack('Gemini identifying fruit from first frame...');
+      String? detectedSlug;
+      if (firstFrame != null) {
+        detectedSlug = await _geminiDetectFruitFromImageBytes(firstFrame, 'image/jpeg');
+      } else {
+        // Extraction failed (unsupported codec/platform) — fall back to the
+        // older raw-video-bytes approach rather than skipping detection.
+        detectedSlug = await _geminiDetectFruitFromVideoBytes(bytes, ext);
+      }
+
+      // ── Step 3: Apply detected model (Gemini's answer is authoritative) ─
       if (detectedSlug != null) {
         final matched = _FruitDetector.all
             .where((d) => d.slug == detectedSlug)
             .toList();
         if (matched.isNotEmpty && mounted) {
           setState(() => _detector = matched.first);
-          _showSnack('Gemini detected: ${matched.first.display} — running counter...');
+          final hasOwnModel = _availableSlugs.contains(detectedSlug);
+          _showSnack(hasOwnModel
+              ? 'Gemini detected: ${matched.first.display} — running its counter...'
+              : 'Gemini detected: ${matched.first.display} — using general fruit counter...');
         }
+      } else {
+        _showSnack('Could not identify the fruit — using general fruit counter...');
       }
 
-      // ── Step 3: Send full video to HF with selected model ────────────
+      // ── Step 4: Send full video to HF with the selected model ───────────
       await _uploadVideoBytes(bytes, 'video.$ext', ext);
     } catch (e) {
       if (mounted) { _showErr('Video error: $e'); setState(() => _mode = _GrapeMode.idle); }
@@ -5998,55 +6122,120 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
   Future<String?> _geminiDetectFruitFromImageBytes(Uint8List bytes, String mime) async {
     try {
       final apiKey = AppEnv.geminiApiKey;
-      if (apiKey.isEmpty) return null;
-      final b64 = base64Encode(bytes.length > 1000000
-          ? bytes.sublist(0, 1000000) : bytes);
-      final url = Uri.parse(
-          'https://generativelanguage.googleapis.com/v1beta/models/'
-          'gemini-2.0-flash:generateContent?key=$apiKey');
+      if (apiKey.isEmpty) {
+        _showSnack('Gemini API key not set — using general fruit counter.');
+        return null;
+      }
+      // IMPORTANT: do NOT slice raw image bytes to "cap" size — JPEG/PNG are
+      // binary formats; cutting them mid-stream produces a corrupted, often
+      // undecodable image, which is exactly why Gemini was replying
+      // "unknown" for every photo over ~1MB. Gemini's inline-data limit is
+      // ~20MB, so a normal camera/gallery photo is fine uncut.
+      final b64 = base64Encode(bytes);
+      // Use the SAME helper + model the rest of the app already uses
+      // successfully (gemini-2.5-flash) instead of a separately hardcoded
+      // gemini-2.0-flash URL, which can silently break if that alias is
+      // retired/renamed on your project while 2.5-flash keeps working.
+      final url = Uri.parse(AppEnv.geminiGenerateContentUrl());
       final resp = await http.post(url,
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({
           'contents': [{'parts': [
             {'inline_data': {'mime_type': mime, 'data': b64}},
-            {'text': 'Identify the main fruit in this image. '
-              'Reply with ONLY one word from: '
-              'mango, chikoo, banana, kiwi, guava, papaya, dragonfruit, '
-              'pomegranate, apple, orange, lemon, watermelon, strawberry, grape. '
-              'If unsure reply: unknown'}
+            {'text': 'Look carefully at this image and identify the specific fruit or crop you see. '
+              'Reply with ONLY one word from this exact list: '
+              'strawberry, watermelon, lemon, orange, apple, pomegranate, dragonfruit, '
+              'papaya, guava, kiwi, banana, chikoo, mango, grape. '
+              'IMPORTANT: Only pick the fruit you actually see. Do NOT default to apple. '
+              'If you cannot clearly identify any fruit from the list, reply: unknown'}
           ]}],
-          'generationConfig': {'maxOutputTokens': 10, 'temperature': 0.1},
+          // FOUND IT: every other working Gemini call in this file uses
+          // maxOutputTokens: 8192. These two fruit-ID calls were the ONLY
+          // ones capped at 10. gemini-2.5-flash spends part of its budget
+          // on internal "thinking" tokens before the visible answer — with
+          // only 10 tokens available, the budget was used up by thinking
+          // and NOTHING was left for the actual word, so `text` came back
+          // empty/null every time. That is why it always looked like
+          // "Gemini can't identify the fruit" — Gemini never got to answer.
+          // Fix: disable thinking for this simple one-word task (budget 0)
+          // AND give it a sane token ceiling, matching the working calls.
+          'generationConfig': {
+            'maxOutputTokens': 50,
+            'temperature': 0.1,
+            'thinkingConfig': {'thinkingBudget': 0},
+          },
         }),
       ).timeout(const Duration(seconds: 20));
       if (resp.statusCode == 200) {
         final j = jsonDecode(resp.body) as Map<String, dynamic>;
-        final text = ((j['candidates'] as List?)
-            ?.firstOrNull?['content']?['parts'] as List?)
-            ?.firstOrNull?['text'] as String?;
-        final slug = text?.trim().toLowerCase();
+        // Defensive: scan ALL parts for the first non-empty text, rather than
+        // blindly taking parts[0] — if a "thought" part ever precedes the
+        // real answer, this still finds the actual word.
+        final parts = ((j['candidates'] as List?)
+            ?.firstOrNull?['content']?['parts'] as List?) ?? [];
+        String? text;
+        for (final p in parts) {
+          final t = (p as Map?)?['text'] as String?;
+          if (t != null && t.trim().isNotEmpty) { text = t; break; }
+        }
+        // Forgiving match: strip punctuation/plural 's', lowercase, trim —
+        // Gemini occasionally answers "Mango." or "mangoes" despite the
+        // "ONLY one word" instruction.
+        var slug = text?.trim().toLowerCase()
+            .replaceAll(RegExp(r'[^a-z]'), '');
         const valid = {'mango','chikoo','banana','kiwi','guava','papaya',
             'dragonfruit','pomegranate','apple','orange','lemon',
             'watermelon','strawberry','grape'};
-        return (slug != null && valid.contains(slug)) ? slug : null;
+        if (slug != null && slug.endsWith('s') && !valid.contains(slug) &&
+            valid.contains(slug.substring(0, slug.length - 1))) {
+          slug = slug.substring(0, slug.length - 1); // "mangoes"→"mango" etc.
+        }
+        if (slug != null && valid.contains(slug)) return slug;
+        // Gemini answered but not with a fruit we recognise — surface this
+        // instead of failing silently, so you can see WHY it didn't route.
+        final finishReason = (j['candidates'] as List?)?.firstOrNull?['finishReason'];
+        debugPrint('[Gemini fruit-id] unrecognised reply: "$text" '
+            '(finishReason=$finishReason)');
+        _showSnack(text == null || text.trim().toLowerCase() == 'unknown'
+            ? 'Gemini could not identify the fruit — using general counter.'
+            : 'Gemini said "$text" (not in our fruit list) — using general counter.');
+        return null;
       }
-    } catch (_) {}
+      // Non-200 — surface the real reason (bad key, quota, model removed…)
+      debugPrint('[Gemini fruit-id] HTTP ${resp.statusCode}: ${resp.body}');
+      _showSnack('Gemini error (${resp.statusCode}) — using general fruit counter.');
+    } catch (e) {
+      debugPrint('[Gemini fruit-id] exception: $e');
+      _showSnack('Gemini unreachable — using general fruit counter.');
+    }
     return null;
   }
 
   /// Ask Gemini to identify the fruit/crop in the video bytes.
   /// Returns the matching slug ('mango', 'grape', etc.) or null.
+  /// NOTE: prefer `_geminiDetectFruitFromImageBytes` on an extracted first
+  /// frame — this raw-bytes path is only the fallback if frame extraction
+  /// fails (see `_pickVideo`).
   Future<String?> _geminiDetectFruitFromVideoBytes(Uint8List bytes, String ext) async {
     try {
       final apiKey = AppEnv.geminiApiKey;
-      if (apiKey.isEmpty) return null;
+      if (apiKey.isEmpty) {
+        _showSnack('Gemini API key not set — using general fruit counter.');
+        return null;
+      }
 
-      final b64 = base64Encode(bytes.length > 500000
-          ? bytes.sublist(0, 500000) // cap at 500KB for speed
+      // FALLBACK PATH ONLY (used when first-frame extraction fails — see
+      // _pickVideo). Truncating a video file is much riskier than an image:
+      // unlike a single-frame JPEG, an MP4 might still partially decode from
+      // a prefix, but there's no guarantee. Capped higher than before so we
+      // at least capture the moov header + opening frames.
+      final b64 = base64Encode(bytes.length > 4000000
+          ? bytes.sublist(0, 4000000)
           : bytes);
       final mime = ext == 'mp4' ? 'video/mp4' : 'video/quicktime';
 
-      final url = Uri.parse(
-          'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=$apiKey');
+      // Same shared helper/model as the rest of the app's Gemini calls.
+      final url = Uri.parse(AppEnv.geminiGenerateContentUrl());
 
       final body = jsonEncode({
         'contents': [
@@ -6056,16 +6245,21 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
                 'inline_data': {'mime_type': mime, 'data': b64}
               },
               {
-                'text': 'Look at this video/image. Identify the main fruit or crop visible. '
-                    'Reply with ONLY one word from this list: '
-                    'mango, chikoo, banana, kiwi, guava, papaya, dragonfruit, '
-                    'pomegranate, apple, orange, lemon, watermelon, strawberry, grape. '
-                    'If unsure, reply: unknown'
+                'text': 'Look carefully at this video/image and identify the specific fruit or crop. '
+                    'Reply with ONLY one word from this exact list: '
+                    'strawberry, watermelon, lemon, orange, apple, pomegranate, dragonfruit, '
+                    'papaya, guava, kiwi, banana, chikoo, mango, grape. '
+                    'IMPORTANT: Only pick the fruit you actually see. Do NOT default to apple. '
+                    'If you cannot clearly identify any fruit from the list, reply: unknown'
               }
             ]
           }
         ],
-        'generationConfig': {'maxOutputTokens': 10, 'temperature': 0.1},
+        'generationConfig': {
+          'maxOutputTokens': 50,
+          'temperature': 0.1,
+          'thinkingConfig': {'thinkingBudget': 0},
+        },
       });
 
       final resp = await http.post(url,
@@ -6074,16 +6268,35 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
 
       if (resp.statusCode == 200) {
         final j = jsonDecode(resp.body) as Map<String, dynamic>;
-        final text = ((j['candidates'] as List?)
-                ?.firstOrNull?['content']?['parts'] as List?)
-            ?.firstOrNull?['text'] as String?;
-        final slug = text?.trim().toLowerCase();
-        final valid = {'mango','chikoo','banana','kiwi','guava','papaya',
+        final parts = ((j['candidates'] as List?)
+            ?.firstOrNull?['content']?['parts'] as List?) ?? [];
+        String? text;
+        for (final p in parts) {
+          final t = (p as Map?)?['text'] as String?;
+          if (t != null && t.trim().isNotEmpty) { text = t; break; }
+        }
+        var slug = text?.trim().toLowerCase()
+            .replaceAll(RegExp(r'[^a-z]'), '');
+        const valid = {'mango','chikoo','banana','kiwi','guava','papaya',
             'dragonfruit','pomegranate','apple','orange','lemon',
             'watermelon','strawberry','grape'};
-        return (slug != null && valid.contains(slug)) ? slug : null;
+        if (slug != null && slug.endsWith('s') && !valid.contains(slug) &&
+            valid.contains(slug.substring(0, slug.length - 1))) {
+          slug = slug.substring(0, slug.length - 1);
+        }
+        if (slug != null && valid.contains(slug)) return slug;
+        debugPrint('[Gemini fruit-id/video] unrecognised reply: "$text"');
+        _showSnack(text == null || text.trim().toLowerCase() == 'unknown'
+            ? 'Gemini could not identify the fruit — using general counter.'
+            : 'Gemini said "$text" (not in our fruit list) — using general counter.');
+        return null;
       }
-    } catch (_) {}
+      debugPrint('[Gemini fruit-id/video] HTTP ${resp.statusCode}: ${resp.body}');
+      _showSnack('Gemini error (${resp.statusCode}) — using general fruit counter.');
+    } catch (e) {
+      debugPrint('[Gemini fruit-id/video] exception: $e');
+      _showSnack('Gemini unreachable — using general fruit counter.');
+    }
     return null;
   }
 

@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import '../services/api_service.dart';
-import '../services/analytics_service.dart';
 
 // ═══════════════════════════════════════════════════════════════════════════
 //  LOGISTICS SCREEN  —  Register / Login / Profile
@@ -111,7 +110,6 @@ class _RegisterViewState extends State<_RegisterView> {
       } else {
         setState(() => _loading = false);
         widget.onSuccess(res['data'] as Map<String,dynamic>? ?? res);
-        AnalyticsService.instance.logLogisticsRequested();
       }
     } catch (e) {
       setState(() { _loading = false;

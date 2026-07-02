@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import '../config/app_env.dart';
 import '../services/api_service.dart';
-import '../screens/warehouse_manager_screen.dart' show WarehouseManagerService;
+import '../utils/vehicle_helpers.dart';
 
 // ═══════════════════════════════════════════════════════════════════════════
 //  FarmerRackBookingScreen
@@ -27,13 +27,13 @@ class _FarmerRackBookingScreenState extends State<FarmerRackBookingScreen>
   @override
   void initState() {
     super.initState();
-    _tabCtrl = TabController(length: 3, vsync: this);
+    _tabCtrl = TabController(length: 4, vsync: this);
     _loadNotifCount();
   }
 
   Future<void> _loadNotifCount() async {
     try {
-      final list = await WarehouseManagerService.getNotifications();
+      final list = await ApiService.getFarmerNotifications();
       final unread = list.where((n) => n['is_read'] == false).length;
       if (mounted) setState(() => _notifCount = unread);
     } catch (_) {}
@@ -65,7 +65,7 @@ class _FarmerRackBookingScreenState extends State<FarmerRackBookingScreen>
               Stack(children: [
                 IconButton(
                   icon: const Icon(Icons.notifications_outlined, color: Colors.white),
-                  onPressed: () { _tabCtrl.animateTo(2); _loadNotifCount(); },
+                  onPressed: () { _tabCtrl.animateTo(3); _loadNotifCount(); },
                 ),
                 if (_notifCount > 0)
                   Positioned(right: 8, top: 8,
@@ -82,12 +82,15 @@ class _FarmerRackBookingScreenState extends State<FarmerRackBookingScreen>
             const SizedBox(height: 8),
             TabBar(
               controller: _tabCtrl,
+              isScrollable: true,
+              tabAlignment: TabAlignment.start,
               indicatorColor: Colors.white,
               labelColor: Colors.white,
               unselectedLabelColor: Colors.white54,
               labelStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
               tabs: [
-                const Tab(text: 'AVAILABLE'),
+                const Tab(text: 'RACKS'),
+                const Tab(text: 'VEHICLES'),
                 const Tab(text: 'MY BOOKINGS'),
                 Tab(child: Row(mainAxisSize: MainAxisSize.min, children: [
                   const Text('ALERTS'),
@@ -108,7 +111,11 @@ class _FarmerRackBookingScreenState extends State<FarmerRackBookingScreen>
         ),
         Expanded(child: TabBarView(controller: _tabCtrl, children: [
           _AvailableRacksTab(onBookingMade: () {
-            _tabCtrl.animateTo(1);
+            _tabCtrl.animateTo(2);
+            _loadNotifCount();
+          }),
+          _AvailableVehiclesTab(onBookingMade: () {
+            _tabCtrl.animateTo(2);
             _loadNotifCount();
           }),
           _MyBookingsTab(),
@@ -135,7 +142,7 @@ class _AvailableRacksTabState extends State<_AvailableRacksTab> {
   Future<void> _load() async {
     setState(() { _loading = true; _error = null; });
     try {
-      _racks = await WarehouseManagerService.getAvailableRacks();
+      _racks = await ApiService.getAvailableRacks();
       if (mounted) setState(() => _loading = false);
     } catch (e) {
       if (mounted) setState(() { _error = e.toString(); _loading = false; });
@@ -247,7 +254,7 @@ class _AvailableRacksTabState extends State<_AvailableRacksTab> {
 
   Future<void> _submitBooking(Map<String,dynamic> rack, String note) async {
     try {
-      final res = await WarehouseManagerService.createRackBooking(
+      final res = await ApiService.createRackBooking(
         rackId:     rack['id'] as int,
         farmerNote: note,
       );
@@ -342,6 +349,279 @@ class _RackCard extends StatelessWidget {
   ]);
 }
 
+// ── Available Vehicles Tab ────────────────────────────────────────────────
+class _AvailableVehiclesTab extends StatefulWidget {
+  final VoidCallback onBookingMade;
+  const _AvailableVehiclesTab({required this.onBookingMade});
+  @override
+  State<_AvailableVehiclesTab> createState() => _AvailableVehiclesTabState();
+}
+
+class _AvailableVehiclesTabState extends State<_AvailableVehiclesTab> {
+  static const _green = Color(0xFF2E7D32);
+  List<Map<String,dynamic>> _vehicles = [];
+  bool _loading = true;
+  String? _error;
+  int? _booking;
+
+  @override void initState() { super.initState(); _load(); }
+
+  Future<void> _load() async {
+    setState(() { _loading = true; _error = null; });
+    try {
+      _vehicles = await ApiService.getAvailableVehicles();
+      if (mounted) setState(() => _loading = false);
+    } catch (e) {
+      if (mounted) setState(() {
+        _error = ApiService.friendlyError(e); _loading = false; });
+    }
+  }
+
+  Future<void> _book(Map<String,dynamic> v) async {
+    final result = await showModalBottomSheet<Map<String,String>>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _VehicleBookingFormSheet(vehicle: v),
+    );
+    if (result == null) return;
+
+    final assetId = (v['asset_id'] is num) ? (v['asset_id'] as num).toInt() : null;
+    final assetType = v['asset_type']?.toString() ?? 'warehouse';
+    final vehicleNumber = v['vehicle_number']?.toString() ?? '';
+    if (assetId == null) {
+      _toast('This vehicle is missing an asset id.', isError: true);
+      return;
+    }
+    setState(() => _booking = assetId);
+    try {
+      await ApiService.createVehicleBooking(
+        assetType: assetType,
+        assetId: assetId,
+        vehicleNumber: vehicleNumber,
+        bookingDate: result['date']!,
+        startTime: result['from']!,
+        endTime: result['to']!,
+        farmerNote: result['note'] ?? '',
+      );
+      if (!mounted) return;
+      _toast('Booking request sent!');
+      widget.onBookingMade();
+    } catch (e) {
+      if (mounted) _toast(ApiService.friendlyError(e), isError: true);
+    } finally {
+      if (mounted) setState(() => _booking = null);
+    }
+  }
+
+  void _toast(String msg, {bool isError = false}) =>
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(msg),
+        backgroundColor: isError ? Colors.red : _green));
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading) return const Center(
+        child: CircularProgressIndicator(color: _green));
+    if (_error != null) return _errWidget(_error!, _load);
+    if (_vehicles.isEmpty) return Center(child: Column(
+      mainAxisSize: MainAxisSize.min, children: [
+      const Text('🚚', style: TextStyle(fontSize: 48)),
+      const SizedBox(height: 12),
+      const Text('No vehicles available right now',
+          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700,
+              color: Colors.black54)),
+    ]));
+
+    return RefreshIndicator(
+      onRefresh: _load,
+      color: _green,
+      child: ListView.builder(
+        padding: const EdgeInsets.all(16),
+        itemCount: _vehicles.length,
+        itemBuilder: (_, i) => _vehicleCard(_vehicles[i]),
+      ),
+    );
+  }
+
+  Widget _vehicleCard(Map<String,dynamic> v) {
+    final number = v['vehicle_number']?.toString() ?? '—';
+    final cat = v['vehicle_category']?.toString() ?? '';
+    final owner = v['owner_name']?.toString() ?? '';
+    final date = v['available_date']?.toString() ?? '';
+    final from = v['available_from']?.toString() ?? '';
+    final to = v['available_to']?.toString() ?? '';
+    final assetId = (v['asset_id'] is num) ? (v['asset_id'] as num).toInt() : null;
+    final busy = _booking != null && _booking == assetId;
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      elevation: 2,
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Container(width: 46, height: 46,
+              decoration: BoxDecoration(color: _green.withOpacity(0.10),
+                  borderRadius: BorderRadius.circular(12)),
+              child: Icon(vehicleCategoryIcon(cat), color: _green, size: 24)),
+            const SizedBox(width: 12),
+            Expanded(child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(number, style: const TextStyle(fontSize: 16,
+                  fontWeight: FontWeight.w900, letterSpacing: 0.5)),
+              Text(vehicleCategoryLabel(cat),
+                  style: const TextStyle(fontSize: 12, color: Colors.black54)),
+            ])),
+          ]),
+          const SizedBox(height: 10),
+          if (owner.isNotEmpty)
+            _infoRow(Icons.warehouse_rounded, owner),
+          if (date.isNotEmpty)
+            _infoRow(Icons.event_available_rounded,
+                '$date  ·  $from – $to'),
+          const SizedBox(height: 12),
+          SizedBox(width: double.infinity, child: ElevatedButton.icon(
+            onPressed: busy ? null : () => _book(v),
+            style: ElevatedButton.styleFrom(backgroundColor: _green,
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12))),
+            icon: busy
+                ? const SizedBox(width: 16, height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                : const Icon(Icons.local_shipping_rounded, size: 18),
+            label: Text(busy ? 'Booking…' : 'Book this vehicle',
+                style: const TextStyle(fontWeight: FontWeight.w800)),
+          )),
+        ]),
+      ),
+    );
+  }
+
+  Widget _infoRow(IconData icon, String text) => Padding(
+    padding: const EdgeInsets.only(bottom: 4),
+    child: Row(children: [
+      Icon(icon, size: 14, color: Colors.black38),
+      const SizedBox(width: 8),
+      Expanded(child: Text(text, style: const TextStyle(
+          fontSize: 12.5, color: Colors.black54))),
+    ]));
+}
+
+// ── Vehicle booking form (date/time/note) → returns picked values ──────────
+class _VehicleBookingFormSheet extends StatefulWidget {
+  final Map<String,dynamic> vehicle;
+  const _VehicleBookingFormSheet({required this.vehicle});
+  @override
+  State<_VehicleBookingFormSheet> createState() => _VehicleBookingFormSheetState();
+}
+
+class _VehicleBookingFormSheetState extends State<_VehicleBookingFormSheet> {
+  static const _green = Color(0xFF2E7D32);
+  late DateTime _date;
+  TimeOfDay _from = const TimeOfDay(hour: 10, minute: 0);
+  TimeOfDay _to = const TimeOfDay(hour: 12, minute: 0);
+  final _noteCtrl = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    final avail = widget.vehicle['available_date']?.toString();
+    _date = DateTime.tryParse(avail ?? '') ?? DateTime.now();
+  }
+
+  @override
+  void dispose() { _noteCtrl.dispose(); super.dispose(); }
+
+  String _d(DateTime d) =>
+      '${d.year}-${d.month.toString().padLeft(2,'0')}-${d.day.toString().padLeft(2,'0')}';
+  String _t(TimeOfDay t) =>
+      '${t.hour.toString().padLeft(2,'0')}:${t.minute.toString().padLeft(2,'0')}:00';
+
+  @override
+  Widget build(BuildContext context) {
+    final bottom = MediaQuery.of(context).viewInsets.bottom;
+    final number = widget.vehicle['vehicle_number']?.toString() ?? '';
+    return Container(
+      decoration: const BoxDecoration(color: Color(0xFFF6F4F0),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      padding: EdgeInsets.fromLTRB(20, 12, 20, 20 + bottom),
+      child: SafeArea(top: false, child: Column(
+        mainAxisSize: MainAxisSize.min, children: [
+        Center(child: Container(
+          margin: const EdgeInsets.only(bottom: 14),
+          width: 40, height: 4,
+          decoration: BoxDecoration(color: Colors.grey.shade400,
+              borderRadius: BorderRadius.circular(2)))),
+        Row(children: [
+          const Icon(Icons.local_shipping_rounded, color: _green),
+          const SizedBox(width: 8),
+          Expanded(child: Text('Book $number',
+              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900,
+                  color: Color(0xFF1B5E20)))),
+          IconButton(icon: const Icon(Icons.close_rounded),
+              onPressed: () => Navigator.pop(context)),
+        ]),
+        const SizedBox(height: 8),
+        _tile(Icons.calendar_today_rounded, 'Date', _d(_date), () async {
+          final p = await showDatePicker(context: context, initialDate: _date,
+            firstDate: DateTime.now().subtract(const Duration(days: 1)),
+            lastDate: DateTime.now().add(const Duration(days: 365)));
+          if (p != null) setState(() => _date = p);
+        }),
+        _tile(Icons.schedule_rounded, 'From', _from.format(context), () async {
+          final p = await showTimePicker(context: context, initialTime: _from);
+          if (p != null) setState(() => _from = p);
+        }),
+        _tile(Icons.schedule_outlined, 'To', _to.format(context), () async {
+          final p = await showTimePicker(context: context, initialTime: _to);
+          if (p != null) setState(() => _to = p);
+        }),
+        const SizedBox(height: 4),
+        TextField(controller: _noteCtrl, maxLines: 2,
+          decoration: InputDecoration(
+            labelText: 'Note (optional)',
+            filled: true, fillColor: Colors.white,
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)))),
+        const SizedBox(height: 16),
+        SizedBox(width: double.infinity, child: ElevatedButton(
+          onPressed: () => Navigator.pop(context, {
+            'date': _d(_date), 'from': _t(_from), 'to': _t(_to),
+            'note': _noteCtrl.text.trim(),
+          }),
+          style: ElevatedButton.styleFrom(backgroundColor: _green,
+            foregroundColor: Colors.white,
+            padding: const EdgeInsets.symmetric(vertical: 16),
+            shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14))),
+          child: const Text('Send booking request',
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)))),
+      ])),
+    );
+  }
+
+  Widget _tile(IconData icon, String label, String value, VoidCallback onTap) =>
+    Padding(padding: const EdgeInsets.only(bottom: 10),
+      child: InkWell(onTap: onTap, borderRadius: BorderRadius.circular(12),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+          decoration: BoxDecoration(color: Colors.white,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: Colors.grey.shade200)),
+          child: Row(children: [
+            Icon(icon, size: 18, color: _green),
+            const SizedBox(width: 12),
+            Text(label, style: const TextStyle(fontWeight: FontWeight.w600,
+                color: Color(0xFF1B5E20))),
+            const Spacer(),
+            Text(value, style: const TextStyle(fontWeight: FontWeight.w800)),
+            const Icon(Icons.chevron_right_rounded, color: Colors.grey),
+          ]))));
+}
+
 // ── My Bookings Tab ───────────────────────────────────────────────────────
 class _MyBookingsTab extends StatefulWidget {
   @override State<_MyBookingsTab> createState() => _MyBookingsTabState();
@@ -356,7 +636,16 @@ class _MyBookingsTabState extends State<_MyBookingsTab> {
   Future<void> _load() async {
     setState(() { _loading = true; _error = null; });
     try {
-      _bookings = await WarehouseManagerService.getFarmerRackBookings();
+      final racks = await ApiService.getFarmerRackBookings();
+      List<Map<String,dynamic>> vehicles = [];
+      try {
+        vehicles = await ApiService.getFarmerVehicleBookings();
+      } catch (_) { /* vehicle bookings optional */ }
+      final merged = <Map<String,dynamic>>[
+        ...racks.map((r) => {...r, '_kind': 'rack'}),
+        ...vehicles.map((v) => {...v, '_kind': 'vehicle'}),
+      ];
+      _bookings = merged;
       if (mounted) setState(() => _loading = false);
     } catch (e) {
       if (mounted) setState(() { _error = e.toString(); _loading = false; });
@@ -398,6 +687,22 @@ class _MyBookingsTabState extends State<_MyBookingsTab> {
           final b = _bookings[i];
           final status = b['status']?.toString() ?? 'pending';
           final color  = _statusColor(status);
+          final isVehicle = b['_kind'] == 'vehicle';
+          final title = isVehicle
+              ? (b['vehicle_number']?.toString() ?? '—')
+              : (b['rack_code']?.toString() ?? '—');
+          final subtitle = isVehicle
+              ? '${vehicleCategoryLabel(b["vehicle_category"]?.toString() ?? "")} · ${b["provider_name"] ?? ""}'
+              : '${b["warehouse_name"] ?? ""} · ${b["warehouse_location"] ?? ""}';
+          final providerNote = isVehicle
+              ? (b['provider_note'] ?? '').toString()
+              : (b['owner_note'] ?? '').toString();
+          final leadIcon = isVehicle
+              ? vehicleCategoryIcon(b['vehicle_category']?.toString() ?? '')
+              : _statusIcon(status);
+          final whenLine = isVehicle
+              ? 'Booking: ${b["booking_date"] ?? ""}  ${b["start_time"] ?? ""}–${b["end_time"] ?? ""}'
+              : _formatDate(b['requested_at']?.toString());
           return Card(
             margin: const EdgeInsets.only(bottom: 12),
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -406,12 +711,23 @@ class _MyBookingsTabState extends State<_MyBookingsTab> {
               padding: const EdgeInsets.all(16),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(children: [
-                  Icon(_statusIcon(status), color: color, size: 28),
+                  Icon(leadIcon, color: color, size: 28),
                   const SizedBox(width: 10),
                   Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(b['rack_code']?.toString() ?? '—',
-                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900)),
-                    Text('${b["warehouse_name"] ?? ""} · ${b["warehouse_location"] ?? ""}',
+                    Row(children: [
+                      if (isVehicle)
+                        Container(
+                          margin: const EdgeInsets.only(right: 6),
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF2E7D32).withOpacity(0.12),
+                            borderRadius: BorderRadius.circular(6)),
+                          child: const Text('VEHICLE', style: TextStyle(fontSize: 8,
+                              fontWeight: FontWeight.w900, color: Color(0xFF2E7D32)))),
+                      Flexible(child: Text(title,
+                          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900))),
+                    ]),
+                    Text(subtitle,
                         style: const TextStyle(fontSize: 12, color: Colors.black54)),
                   ])),
                   Container(
@@ -429,7 +745,7 @@ class _MyBookingsTabState extends State<_MyBookingsTab> {
                   Text('Your note: ${b["farmer_note"]}',
                       style: const TextStyle(fontSize: 12, color: Colors.black45)),
                 ],
-                if ((b['owner_note'] ?? '').toString().isNotEmpty) ...[
+                if (providerNote.isNotEmpty) ...[
                   const SizedBox(height: 6),
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
@@ -437,16 +753,17 @@ class _MyBookingsTabState extends State<_MyBookingsTab> {
                         color: color.withOpacity(0.06),
                         borderRadius: BorderRadius.circular(8)),
                     child: Row(children: [
-                      Icon(Icons.warehouse_rounded, size: 13, color: color),
+                      Icon(isVehicle ? Icons.local_shipping_rounded
+                          : Icons.warehouse_rounded, size: 13, color: color),
                       const SizedBox(width: 6),
-                      Expanded(child: Text('Warehouse: ${b["owner_note"]}',
+                      Expanded(child: Text('Provider: $providerNote',
                           style: TextStyle(fontSize: 11, color: color,
                               fontWeight: FontWeight.w700))),
                     ]),
                   ),
                 ],
                 const SizedBox(height: 8),
-                Text(_formatDate(b['requested_at']?.toString()),
+                Text(whenLine,
                     style: const TextStyle(fontSize: 10, color: Colors.black38)),
               ]),
             ),
@@ -481,7 +798,7 @@ class _NotificationsTabState extends State<_NotificationsTab> {
   Future<void> _load() async {
     setState(() { _loading = true; _error = null; });
     try {
-      _notifs = await WarehouseManagerService.getNotifications();
+      _notifs = await ApiService.getFarmerNotifications();
       if (mounted) { setState(() => _loading = false); widget.onRefresh(); }
     } catch (e) {
       if (mounted) setState(() { _error = e.toString(); _loading = false; });

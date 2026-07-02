@@ -127,7 +127,7 @@ class _LiveWeatherFlipBadgeState extends State<LiveWeatherFlipBadge>
   late AnimationController _blinkCtrl;
   late Animation<double> _blink;
 
-  static const Color _yellowBg = Color(0xFF1565C0);   // deep blue (was yellow)
+  static const Color _yellowBg = Color(0xFF1565C0);   // deep blue
   static const Color _blueBg   = Color(0xFF42A5F5);   // lighter blue
   static const Color _pillText = Color(0xFFFFFFFF);
   static const double _cardH = 42;
@@ -166,6 +166,20 @@ class _LiveWeatherFlipBadgeState extends State<LiveWeatherFlipBadge>
       case WeatherCondition.thunderstorm:      return '⛈️';
       case WeatherCondition.snow:              return '❄️';
       case WeatherCondition.foggy:             return '🌫️';
+    }
+  }
+
+  String _conditionText(WeatherCondition c) {
+    switch (c) {
+      case WeatherCondition.clearDay:          return 'Sunny';
+      case WeatherCondition.clearNight:        return 'Clear';
+      case WeatherCondition.partlyCloudyDay:   return 'Partly Cloudy';
+      case WeatherCondition.partlyCloudyNight: return 'Partly Cloudy';
+      case WeatherCondition.cloudy:            return 'Cloudy';
+      case WeatherCondition.rain:              return 'Rainy';
+      case WeatherCondition.thunderstorm:      return 'Thunderstorm';
+      case WeatherCondition.snow:              return 'Snow';
+      case WeatherCondition.foggy:             return 'Foggy';
     }
   }
 

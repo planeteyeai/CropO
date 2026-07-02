@@ -196,6 +196,8 @@ class TourKeys {
   final GlobalKey myLands;
   final GlobalKey droneView;
   final GlobalKey leftFab;
+  final GlobalKey askO;
+  final GlobalKey assist;
 
   const TourKeys({
     required this.activeField,
@@ -207,12 +209,21 @@ class TourKeys {
     required this.myLands,
     required this.droneView,
     required this.leftFab,
+    required this.askO,
+    required this.assist,
   });
 }
 
 enum _SpotShape { circle, roundedRect }
 
 enum _Mood { wave, point, think, happy, explain, cheer }
+
+/// What the user must do to advance a step.
+enum _Gesture {
+  none,      // just read + tap Next
+  tap,       // tap the highlighted target
+  doubleTap, // double-tap the highlighted target
+}
 
 class _Step {
   final String id;
@@ -223,6 +234,8 @@ class _Step {
   final _SpotShape shape;
   final _Mood mood;
   final double padding;          // extra padding around the widget rect
+  final _Gesture gesture;        // gesture the user must perform on the target
+  final bool allowNext;          // also allow the Next button (fallback)
 
   const _Step({
     required this.id,
@@ -233,109 +246,141 @@ class _Step {
     this.shape = _SpotShape.circle,
     this.mood = _Mood.explain,
     this.padding = 12,
+    this.gesture = _Gesture.none,
+    this.allowNext = true,
   });
 }
 
 List<_Step> _buildSteps() => [
+  // ── 1a: Active field — TAP to open all fields ─────────────────────
   _Step(
-    id: 'active_field',
+    id: 'active_field_tap',
     title: '🌱 Active Field',
-    description: 'This shows your currently selected field — name, crop type and live health status at a glance!',
+    description: 'This is your currently selected field — its name and crop at a glance.\n\nTap it to open all your fields and switch between them.',
     actionHint: 'Tap Next to continue →',
     keyOf: (k) => k.activeField,
     shape: _SpotShape.roundedRect,
     mood: _Mood.point,
     padding: 16,
+    gesture: _Gesture.none,
+    allowNext: true,
   ),
+  // ── 1b: Active field — DOUBLE-TAP for cinema mode ─────────────────
+  _Step(
+    id: 'active_field_double',
+    title: '🎬 Cinema Mode',
+    description: 'Double-tap the field to enter cinema mode — a full immersive view of your farm.',
+    actionHint: 'Tap Next to continue →',
+    keyOf: (k) => k.activeField,
+    shape: _SpotShape.roundedRect,
+    mood: _Mood.happy,
+    padding: 16,
+    gesture: _Gesture.none,
+    allowNext: true,
+  ),
+  // ── 2: Live weather — TAP to open detail, then close ──────────────
   _Step(
     id: 'weather',
-    title: '⛅ Weather Status',
-    description: 'Real-time weather for your exact field.\nTap it to see the full forecast & smart irrigation advice.',
+    title: '⛅ Live Weather',
+    description: 'Real-time weather for your exact field. Tap it to open the full forecast — hourly data and smart irrigation advice.',
     actionHint: 'Tap Next to continue →',
     keyOf: (k) => k.weather,
     shape: _SpotShape.roundedRect,
     mood: _Mood.explain,
     padding: 14,
+    gesture: _Gesture.none,
+    allowNext: true,
   ),
+  // ── 3a: FAB cluster — DOUBLE-TAP to cycle clusters ────────────────
   _Step(
-    id: 'gear_fab',
-    title: '⚙️ Feature Menu',
-    description: 'This gear opens your powerful tool menu — AI Help, Farm Board & Map Layers are all inside!',
+    id: 'fab_double',
+    title: '🟢 Feature Clusters',
+    description: 'This one button gives you 3 clusters: AI Help, Farm Board, Farm Status.\n\nDouble-tap it to morph the icon to the next cluster.',
     actionHint: 'Tap Next to continue →',
     keyOf: (k) => k.gear,
     shape: _SpotShape.circle,
     mood: _Mood.point,
     padding: 8,
+    gesture: _Gesture.none,
+    allowNext: true,
   ),
+  // ── 3b: FAB cluster — SINGLE-TAP to expand options ────────────────
   _Step(
-    id: 'ai_help',
-    title: '🤖 AI Help',
-    description: 'AI Scan your crop 📸, chat with your AI Farming Assistant 💬, or use AI Cam 🎯 — powered by satellite + AI.',
+    id: 'fab_single',
+    title: '✨ Open a Cluster',
+    description: 'Tap it once to expand the current cluster into its 3 tools — tap again to collapse.',
     actionHint: 'Tap Next to continue →',
-    keyOf: (k) => k.aiHelp,
+    keyOf: (k) => k.gear,
     shape: _SpotShape.circle,
     mood: _Mood.think,
     padding: 8,
+    gesture: _Gesture.none,
+    allowNext: true,
   ),
+  // ── 4: Assist (AI chatbot) ────────────────────────────────────────
   _Step(
-    id: 'farm_board',
-    title: '📋 Farm Board',
-    description: 'Your personal farm dashboard — Insights, soil health reports & detailed crop analysis.',
+    id: 'assist',
+    title: '🤝 Assist — AI Chatbot',
+    description: 'Tap Assist to open your personal farm AI. Ask anything about your crop — soil, irrigation, fertilizer, pests — it answers using your real field data.',
     actionHint: 'Tap Next to continue →',
-    keyOf: (k) => k.farmBoard,
-    shape: _SpotShape.circle,
-    mood: _Mood.happy,
-    padding: 8,
-  ),
-  _Step(
-    id: 'map_layers',
-    title: '🗺️ Map Layers',
-    description: 'Switch your satellite view to Growth, Water, Soil or Pest analysis layers over your exact field!',
-    actionHint: 'Tap Next to continue →',
-    keyOf: (k) => k.mapLayers,
+    keyOf: (k) => k.assist,
     shape: _SpotShape.circle,
     mood: _Mood.explain,
     padding: 8,
+    gesture: _Gesture.none,
+    allowNext: true,
   ),
+  // ── 5: AskO (bottom-bar middle) — location/plot toggle ────────────
   _Step(
-    id: 'my_lands',
-    title: '🏡 My Lands',
-    description: 'All your registered fields are here.\nSwitch between multiple farms with a single tap!',
+    id: 'asko',
+    title: '🌀 Ask O',
+    description: 'The Ask O button in the middle of the bottom bar. Tap it to jump the map to your current location — tap again to fly back to your plot.',
     actionHint: 'Tap Next to continue →',
-    keyOf: (k) => k.myLands,
+    keyOf: (k) => k.askO,
     shape: _SpotShape.circle,
     mood: _Mood.wave,
     padding: 8,
+    gesture: _Gesture.none,
+    allowNext: true,
   ),
+  // ── 6a: 3D / 2D — TAP to switch view ──────────────────────────────
   _Step(
-    id: 'drone_view',
-    title: '🚁 3D Drone View',
-    description: 'Switch to a cinematic tilted satellite view — see your field like a drone pilot! Use the slider on the left to control the tilt angle.',
+    id: 'view_toggle',
+    title: '🚁 3D / 2D View',
+    description: 'Switch between flat 2D satellite and a cinematic 3D drone view.\n\nTap it to tilt your field into a 3D drone view.',
     actionHint: 'Tap Next to continue →',
     keyOf: (k) => k.droneView,
-    shape: _SpotShape.circle,
+    shape: _SpotShape.roundedRect,
     mood: _Mood.point,
     padding: 8,
+    gesture: _Gesture.none,
+    allowNext: true,
   ),
+  // ── 6b: Wind (single button, no cluster) ──────────────────────────
   _Step(
-    id: 'left_fab',
-    title: '🧭 Map Controls',
-    description: 'Tap this button for:\n🗺️ Map Type  💨 Wind Layer  📍 My Location & Field toggle.',
-    actionHint: 'Tap Next to continue →',
+    id: 'wind',
+    title: '💨 Wind Layer',
+    description: 'This button toggles the live wind layer — see real-time wind direction and speed flowing across your field. Tap it any time to turn the wind overlay on or off.',
+    actionHint: 'Tap Next to finish →',
     keyOf: (k) => k.leftFab,
     shape: _SpotShape.circle,
     mood: _Mood.explain,
     padding: 8,
+    gesture: _Gesture.none,
+    allowNext: true,
   ),
+  // ── 7: Done ───────────────────────────────────────────────────────
   _Step(
     id: 'done',
-    title: '🎉 You\'re all set!',
-    description: 'You now know every feature of CropEye.\nGo grow smarter — I\'m always here to help!',
-    actionHint: 'Let\'s start farming! 🚜',
-    keyOf: (k) => k.activeField,   // center-ish fallback — not really spotlighted
+    title: '🎉 You\'re Ready!',
+    description: 'That\'s every feature of CropO.\n\nGo grow smarter — your AI farm assistant is always here!',
+    actionHint: 'Start farming! 🚜',
+    keyOf: (k) => k.activeField,
     shape: _SpotShape.roundedRect,
     mood: _Mood.cheer,
     padding: 0,
+    gesture: _Gesture.none,
+    allowNext: true,
   ),
 ];
 
@@ -355,13 +400,16 @@ Rect? _rectFromKey(GlobalKey key) {
 // ─────────────────────────────────────────────────────────────────────────
 class TourWrapper extends StatefulWidget {
   final TourKeys tourKeys;
-  final void Function(String stepId) onStepChanged;
+  final void Function(String stepId)? onStepChanged;
+  /// (legacy, optional) fired when a gesture step's action should run.
+  final void Function(String stepId, bool isDoubleTap)? onStepAction;
   final VoidCallback onComplete;
 
   const TourWrapper({
     super.key,
     required this.tourKeys,
-    required this.onStepChanged,
+    this.onStepChanged,
+    this.onStepAction,
     required this.onComplete,
   });
 
@@ -460,7 +508,7 @@ class _TourWrapperState extends State<TourWrapper> with TickerProviderStateMixin
       setState(() => _spotRect = Rect.fromCenter(
           center: Offset(s.width / 2, s.height / 2), width: 80, height: 80));
     }
-    widget.onStepChanged(_step.id);
+    widget.onStepChanged?.call(_step.id);
     _spotCtrl.forward(from: 0);
     _cardCtrl.forward(from: 0);
   }

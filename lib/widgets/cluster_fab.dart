@@ -34,6 +34,7 @@ class ClusterFab extends StatefulWidget {
   final List<ClusterFabItem> items;
   final bool isOpen;
   final VoidCallback onToggle;
+  final VoidCallback? onDoubleTap;   // cycle to next cluster (single-FAB morph)
   final VoidCallback onClose;
   final double arcStartDeg;
   final double arcEndDeg;
@@ -51,6 +52,7 @@ class ClusterFab extends StatefulWidget {
     required this.items,
     required this.isOpen,
     required this.onToggle,
+    this.onDoubleTap,
     required this.onClose,
     this.arcStartDeg = 185.0,
     this.arcEndDeg   = 275.0,
@@ -170,14 +172,15 @@ class _ClusterFabState extends State<ClusterFab>
                 GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onTap: widget.onToggle,
+                  onDoubleTap: widget.onDoubleTap,
                   child: AnimatedBuilder(
                     animation: Listenable.merge([_ctrl, _glowCtrl]),
                     builder: (_, __) {
                       // Health score color & glow intensity
                       final hs = widget.healthScore;
                       Color glowColor = widget.clusterColor;
-                      double glowBlur = widget.isOpen ? 18 : 10;
-                      double glowSpread = widget.isOpen ? 2 : 0;
+                      double glowBlur = widget.isOpen ? 18 : 14;
+                      double glowSpread = widget.isOpen ? 2 : 3;
                       if (hs != null && !widget.isOpen) {
                         glowColor = hs >= 80
                             ? const Color(0xFF00E676)
@@ -190,6 +193,9 @@ class _ClusterFabState extends State<ClusterFab>
                         glowBlur   = 14 + pulse * 22;
                         glowSpread = pulse * (hs < 60 ? 5 : 3);
                       }
+                      // Always show a steady glow ring (even without a health
+                      // score) so every cluster in the morphing FAB glows.
+                      final showRing = !widget.isOpen;
                       // GIF removed — emotion is conveyed by the glow ring color/pulse only.
                       // The cluster image / icon is always shown (no GIF overlay).
 
@@ -201,7 +207,7 @@ class _ClusterFabState extends State<ClusterFab>
                           clipBehavior: Clip.none,
                           children: [
                             // ── Outer glow ring (health colour) ────────
-                            if (hs != null && !widget.isOpen)
+                            if (showRing)
                               Positioned(
                                 bottom: 0,
                                 child: Container(
@@ -212,7 +218,9 @@ class _ClusterFabState extends State<ClusterFab>
                                     boxShadow: [
                                       BoxShadow(
                                         color: glowColor.withOpacity(
-                                            0.25 + _glowAnim.value * 0.40),
+                                            hs != null
+                                                ? 0.25 + _glowAnim.value * 0.40
+                                                : 0.45),
                                         blurRadius: glowBlur,
                                         spreadRadius: glowSpread,
                                       ),
@@ -250,10 +258,12 @@ class _ClusterFabState extends State<ClusterFab>
                                         offset: const Offset(0, 4),
                                       ),
                                     ],
-                                    border: hs != null && !widget.isOpen
+                                    border: showRing
                                         ? Border.all(
-                                            color: glowColor.withOpacity(
-                                                0.45 + _glowAnim.value * 0.50),
+                                            color: hs != null
+                                                ? glowColor.withOpacity(
+                                                    0.45 + _glowAnim.value * 0.50)
+                                                : glowColor.withOpacity(0.9),
                                             width: 2.5)
                                         : (widget.clusterImage != null
                                             ? null
@@ -445,6 +455,7 @@ typedef PlotAnalysisLayerCallback = void Function(
 class MapLayersCluster extends StatefulWidget {
   final bool isOpen;
   final VoidCallback onToggle;
+  final VoidCallback? onDoubleTap;   // cycle to next cluster (single-FAB morph)
   /// Must match `plot_name` on analysis APIs — use `FieldModel.plotNameForAnalysis`
   /// (from GET plots after login, not the display name only).
   final String plotName;
@@ -457,6 +468,7 @@ class MapLayersCluster extends StatefulWidget {
     super.key,
     required this.isOpen,
     required this.onToggle,
+    this.onDoubleTap,
     required this.plotName,
     required this.analysisEndDate,
     required this.onAnalysisLayer,
@@ -714,6 +726,7 @@ class _MapLayersClusterState extends State<MapLayersCluster>
                 GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onTap: widget.onToggle,
+                  onDoubleTap: widget.onDoubleTap,
                   child: AnimatedBuilder(
                     animation: _ctrl,
                     builder: (_, __) => widget.isOpen

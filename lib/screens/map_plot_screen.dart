@@ -266,203 +266,6 @@ class _MapPlotScreenState extends State<MapPlotScreen>
     _searchFocus.requestFocus();
   }
 
-  // ── Parse Google Maps / WhatsApp share link → fly to location ──────────
-  Future<void> _pasteLocationLink() async {
-    final ctrl = TextEditingController();
-    String? errorMsg;
-    bool resolving = false;
-
-    await showDialog(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setS) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-          title: const Row(children: [
-            Icon(Icons.link_rounded, color: AppColors.primary),
-            SizedBox(width: 8),
-            Text('Paste Location Link',
-                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
-          ]),
-          content: Column(mainAxisSize: MainAxisSize.min, children: [
-            const Text('Paste a Google Maps or WhatsApp location link',
-                style: TextStyle(fontSize: 12, color: Colors.black54)),
-            const SizedBox(height: 12),
-            TextField(
-              controller: ctrl,
-              autofocus: true,
-              maxLines: 3,
-              minLines: 1,
-              decoration: InputDecoration(
-                hintText: 'https://maps.app.goo.gl/...',
-                hintStyle: const TextStyle(fontSize: 12, color: Colors.black38),
-                border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12)),
-                contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                errorText: errorMsg,
-              ),
-            ),
-            if (resolving) ...[
-              const SizedBox(height: 10),
-              const Row(children: [
-                SizedBox(width: 4),
-                SizedBox(width: 16, height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2)),
-                SizedBox(width: 10),
-                Text('Resolving link...', style: TextStyle(fontSize: 12)),
-              ]),
-            ],
-          ]),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
-            ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.primary,
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10)),
-              ),
-              onPressed: resolving ? null : () async {
-                final raw = ctrl.text.trim();
-                if (raw.isEmpty) return;
-
-                // Try direct parse first
-                LatLng? loc = _extractLatLng(raw);
-                if (loc != null) {
-                  Navigator.pop(ctx);
-                  _mapCtrl.move(loc, 18);
-                  return;
-                }
-
-                // Resolve short or full link
-                setS(() { resolving = true; errorMsg = null; });
-                try {
-                  loc = await _resolveLocationLink(raw);
-                  if (loc != null) {
-                    if (ctx.mounted) Navigator.pop(ctx);
-                    _mapCtrl.move(loc, 18);
-                  } else {
-                    setS(() {
-                      resolving = false;
-                      errorMsg = 'Could not find location. Try the full URL:\nmaps.google.com → Share → Copy link';
-                    });
-                  }
-                } catch (_) {
-                  setS(() {
-                    resolving = false;
-                    errorMsg = 'Network error. Check internet connection.';
-                  });
-                }
-              },
-              child: const Text('Go',
-                  style: TextStyle(
-                      color: Colors.white, fontWeight: FontWeight.w800)),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  /// Resolve short Google Maps URL — try multiple strategies
-  Future<LatLng?> _resolveLocationLink(String url) async {
-    // Strategy 1: Direct coordinate extraction (full URLs)
-    final direct = _extractLatLng(url);
-    if (direct != null) return direct;
-
-    // Strategy 2: allorigins.win proxy to follow redirects
-    try {
-      final proxyUrl =
-          'https://api.allorigins.win/raw?url=${Uri.encodeComponent(url)}';
-      final res = await http.get(Uri.parse(proxyUrl),
-          headers: {'User-Agent': 'Mozilla/5.0'})
-          .timeout(const Duration(seconds: 12));
-      if (res.statusCode == 200) {
-        // The raw response body may contain the final URL or coords
-        final body = res.body;
-        // Try extracting from body
-        final loc = _extractLatLng(body);
-        if (loc != null) return loc;
-        // Look for canonical URL in HTML
-        final canon = RegExp(r'href="(https://[^"]*maps\.google[^"]*)"')
-            .firstMatch(body);
-        if (canon != null) {
-          final loc2 = _extractLatLng(canon.group(1)!);
-          if (loc2 != null) return loc2;
-        }
-      }
-    } catch (_) {}
-
-    // Strategy 3: jsonlink.io proxy
-    try {
-      final proxy2 =
-          'https://jsonlink.io/api/extract?url=${Uri.encodeComponent(url)}';
-      final res2 = await http.get(Uri.parse(proxy2))
-          .timeout(const Duration(seconds: 10));
-      if (res2.statusCode == 200) {
-        final j = jsonDecode(res2.body) as Map<String, dynamic>;
-        final redirectUrl = j['url'] as String? ?? '';
-        if (redirectUrl.isNotEmpty) {
-          final loc = _extractLatLng(redirectUrl);
-          if (loc != null) return loc;
-        }
-      }
-    } catch (_) {}
-
-    return null;
-  }
-
-  /// Try Google Places text search as last resort
-  Future<LatLng?> _searchPlacesForUrl(String url, String apiKey) async {
-    try {
-      // Extract place ID if present in URL
-      final placeIdMatch = RegExp(r'place_id[=:]([A-Za-z0-9_-]+)').firstMatch(url);
-      if (placeIdMatch != null) {
-        final placeId = placeIdMatch.group(1)!;
-        final res = await http.get(Uri.parse(
-            'https://maps.googleapis.com/maps/api/place/details/json'
-            '?place_id=$placeId&fields=geometry&key=$apiKey'));
-        if (res.statusCode == 200) {
-          final j = jsonDecode(res.body) as Map<String, dynamic>;
-          final loc = j['result']?['geometry']?['location'];
-          if (loc != null) return LatLng((loc['lat'] as num).toDouble(), (loc['lng'] as num).toDouble());
-        }
-      }
-    } catch (_) {}
-    return null;
-  }
-
-  /// Extracts LatLng from Google Maps / WhatsApp share URLs
-  LatLng? _extractLatLng(String text) {
-    if (text.isEmpty) return null;
-
-    // Pattern 1: @lat,lng or ?q=lat,lng in URL
-    final patterns = [
-      RegExp(r'@(-?\d+\.?\d*),(-?\d+\.?\d*)'),              // @lat,lng
-      RegExp(r'[?&]q=(-?\d+\.?\d*),(-?\d+\.?\d*)'),          // ?q=lat,lng
-      RegExp(r'[?&]ll=(-?\d+\.?\d*),(-?\d+\.?\d*)'),         // ?ll=lat,lng
-      RegExp(r'/(-?\d+\.?\d*),(-?\d+\.?\d*)[,/]'),           // /lat,lng/
-      RegExp(r'(-?\d+\.\d{4,}),\s*(-?\d+\.\d{4,})'),        // bare lat,lng (>4 decimals)
-      RegExp(r'place/.*?/(-?\d+\.?\d*),(-?\d+\.?\d*)'),     // place/name/lat,lng
-    ];
-
-    for (final re in patterns) {
-      final m = re.firstMatch(text);
-      if (m != null) {
-        final lat = double.tryParse(m.group(1)!);
-        final lng = double.tryParse(m.group(2)!);
-        if (lat != null && lng != null &&
-            lat >= -90 && lat <= 90 &&
-            lng >= -180 && lng <= 180) {
-          return LatLng(lat, lng);
-        }
-      }
-    }
-    return null;
-  }
-
   Future<void> _useMyLocation() async {
     _searchFocus.unfocus();
     setState(() {
@@ -858,22 +661,6 @@ class _MapPlotScreenState extends State<MapPlotScreen>
                 ),
               ),
             ),
-            // Paste location link button
-            GestureDetector(
-              onTap: _pasteLocationLink,
-              child: Container(
-                width: 36,
-                height: 36,
-                margin: const EdgeInsets.only(right: 6),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFE8F5E9),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Icon(Icons.link_rounded,
-                    color: AppColors.primary, size: 18),
-              ),
-            ),
-
             // GPS location button
             GestureDetector(
               onTap: _useMyLocation,
@@ -1503,71 +1290,52 @@ class _SuggestionTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Parse short name into main + region parts
-    final parts = place.displayName.split(',');
-    final main   = parts.isNotEmpty ? parts.first.trim() : place.shortName;
-    final region = parts.length > 1
-        ? parts.skip(1).take(3).join(',').trim()
-        : '';
-
     return InkWell(
       onTap: onTap,
       splashColor: AppColors.greenLight,
-      highlightColor: AppColors.greenLight.withOpacity(0.4),
+      highlightColor: AppColors.greenLight.withOpacity(0.5),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         child: Row(children: [
-          // Location pin icon
           Container(
-            width: 36, height: 36,
+            width: 34,
+            height: 34,
             decoration: BoxDecoration(
-              gradient: const LinearGradient(
-                colors: [AppColors.primary, AppColors.secondary],
-                begin: Alignment.topLeft, end: Alignment.bottomRight,
-              ),
-              borderRadius: BorderRadius.circular(10),
+              color: AppColors.greenLight,
+              borderRadius: BorderRadius.circular(9),
             ),
             child: const Icon(Icons.location_on_rounded,
-                color: Colors.white, size: 18),
+                color: AppColors.primary, size: 18),
           ),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-              Text(main,
-                  style: const TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w800,
-                      color: Color(0xFF111111)),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis),
-              if (region.isNotEmpty) ...[
-                const SizedBox(height: 2),
-                Text(region,
-                    style: TextStyle(
-                        fontSize: 11.5,
-                        color: Colors.grey.shade500,
-                        fontWeight: FontWeight.w500),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis),
-              ],
+              Text(
+                place.shortName,
+                style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: Color(0xFF111111)),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              const SizedBox(height: 2),
+              Text(
+                place.displayName,
+                style: TextStyle(
+                    fontSize: 11,
+                    color: Colors.grey.shade500,
+                    fontWeight: FontWeight.w500),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
             ]),
           ),
           const SizedBox(width: 6),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-            decoration: BoxDecoration(
-              color: AppColors.greenLight,
-              borderRadius: BorderRadius.circular(6),
-            ),
-            child: const Text('GO',
-                style: TextStyle(
-                    fontSize: 9,
-                    fontWeight: FontWeight.w900,
-                    color: AppColors.primary,
-                    letterSpacing: 0.5)),
-          ),
+          Icon(Icons.north_west_rounded,
+              size: 14, color: Colors.grey.shade400),
         ]),
       ),
     );

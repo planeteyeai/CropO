@@ -11,10 +11,6 @@ dependencies:
     sdk: flutter
   flutter_localizations:
     sdk: flutter
-
-  # Firebase & Analytics
-  firebase_core: ^3.6.0
-  firebase_analytics: ^11.3.3
   flutter_map: ^6.1.0
   latlong2: ^0.9.0
   geolocator: ^12.0.0
@@ -26,6 +22,7 @@ dependencies:
   flutter_tts: ^4.0.2
   audioplayers: ^6.0.0
   image_picker: ^1.1.2
+  file_picker: ^8.0.0
   http_parser: ^4.0.2
   google_mlkit_face_detection: ^0.11.0
   camera: ^0.11.0
@@ -48,9 +45,9 @@ dev_dependencies:
 flutter_launcher_icons:
   android: true
   ios: true
-  image_path: "assets/CropO l.jpg"
+  image_path: "assets/cropo_icon.jpg"
   adaptive_icon_background: "#ffffff"
-  adaptive_icon_foreground: "assets/CropO l.jpg"
+  adaptive_icon_foreground: "assets/cropo_icon.jpg"
 
 flutter:
   uses-material-design: true
@@ -76,15 +73,16 @@ flutter:
     - assets/images/ai_scan.png
     - assets/images/ai_cam.png
     - assets/images/asko_chatbot.gif
-    - assets/images/asko_logo.png
+    - assets/images/asko_bot.gif
     - assets/gifs/happy.gif
     - assets/gifs/moderate.gif
     - assets/gifs/sad.gif
     - assets/gifs/extremely_good.gif
     - assets/images/meter.png
-    - assets/images/meter_happy.png
-    - assets/images/meter_sad.png
-    - assets/images/meter_moderate.png
+    - assets/images/health_sad.png
+    - assets/images/health_moderate.png
+    - assets/images/health_happy.png
+    - assets/images/health_extreme.png
     - assets/images/farmer_walk.gif
     - assets/images/farmer_hi.gif
     - assets/crops/wheat.png

@@ -33,6 +33,14 @@ class _AddPlotScreenState extends State<AddPlotScreen> {
   String _cropType = '', _cropVariety = '', _irrigation = irrigationTypes[0];
   DateTime _plantDate = DateTime.now();
   final _plotName = TextEditingController();
+  // Soil type dropdown — values auto-fill sand/silt/clay
+  String _soilType = 'Clay Loam'; // default
+  static const Map<String, Map<String, int>> _soilPresets = {
+    'Clay':       {'sand': 23, 'silt': 31, 'clay': 46},  // midpoint of range
+    'Sandy Loam': {'sand': 47, 'silt': 22, 'clay': 31},
+    'Clay Loam':  {'sand': 29, 'silt': 34, 'clay': 37},
+    'Loam':       {'sand': 51, 'silt': 29, 'clay': 20},
+  };
   // Crop spacing — farmer-entered, used for accurate animation
   double _rowSpacingM  = 0.0;  // metres between rows  (0 = use default)
   double _plantSpacingM = 0.0; // metres between plants (0 = use default)
@@ -87,13 +95,30 @@ class _AddPlotScreenState extends State<AddPlotScreen> {
       final fid = widget.farmerId ?? ApiService.farmerId;
 
       if (fid != null) {
+        final soilMap = _soilPresets[_soilType]!;
         final result = await ApiService.addPlot(
           farmerId: fid,
           name: name,
           center: center,
           polygon: polygonCoords,
+          soilDetails: {
+            'soil_type': _soilType,
+            'sand': soilMap['sand'],
+            'silt': soilMap['silt'],
+            'clay': soilMap['clay'],
+          },
         );
         serverPlotId = result['id']?.toString();
+        // Also PATCH soil separately in case addPlot doesn't persist it
+        if (serverPlotId != null) {
+          await ApiService.updatePlotSoil(
+            plotId: serverPlotId!,
+            soilType: _soilType,
+            sand: soilMap['sand']!,
+            silt: soilMap['silt']!,
+            clay: soilMap['clay']!,
+          );
+        }
       }
 
       // Pass everything back — main.dart will re-fetch the full list
@@ -108,6 +133,10 @@ class _AddPlotScreenState extends State<AddPlotScreen> {
         'area':            areaLabel,
         'rowSpacingM':     _rowSpacingM,
         'plantSpacingM':   _plantSpacingM,
+        'soilType':        _soilType,
+        'sandPct':         _soilPresets[_soilType]!['sand'],
+        'siltPct':         _soilPresets[_soilType]!['silt'],
+        'clayPct':         _soilPresets[_soilType]!['clay'],
       });
     } catch (e) {
       setState(() {
@@ -278,6 +307,50 @@ class _AddPlotScreenState extends State<AddPlotScreen> {
                   selected: _irrigation,
                   onSelect: (v) => setState(() => _irrigation = v),
                 ),
+                const SizedBox(height: 20),
+
+                // ─── Soil Type ───────────────────────────────────────
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Padding(
+                    padding: EdgeInsets.only(left: 8, bottom: 8),
+                    child: Text('SOIL TYPE',
+                        style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900,
+                            color: AppColors.textLight, letterSpacing: 1.5)),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                    decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(24),
+                        border: Border.all(color: AppColors.borderLight, width: 2)),
+                    child: DropdownButtonHideUnderline(
+                      child: DropdownButton<String>(
+                        value: _soilType,
+                        isExpanded: true,
+                        icon: const Icon(Icons.expand_more, color: AppColors.textLight),
+                        style: const TextStyle(fontWeight: FontWeight.w700,
+                            color: AppColors.textDark, fontSize: 14),
+                        items: _soilPresets.keys.map((soil) => DropdownMenuItem(
+                          value: soil,
+                          child: Text(soil),
+                        )).toList(),
+                        onChanged: (v) => setState(() => _soilType = v ?? _soilType),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Padding(
+                    padding: const EdgeInsets.only(left: 8),
+                    child: Text(
+                      () {
+                        final s = _soilPresets[_soilType]!;
+                        return 'Sand ${s['sand']}%  ·  Silt ${s['silt']}%  ·  Clay ${s['clay']}%';
+                      }(),
+                      style: TextStyle(fontSize: 11, color: Colors.grey.shade500,
+                          fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                ]),
                 const SizedBox(height: 28),
 
                 // ─── Crop Spacing ─────────────────────────────────────

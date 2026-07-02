@@ -1,7 +1,9 @@
 import 'dart:convert';
 import 'dart:developer' as dev;
+import 'dart:typed_data';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../config/app_env.dart';
@@ -405,6 +407,8 @@ class ApiService {
     required String district,    required String state,
     required String cropType,    required String cropVariety,
     required String plantationDate, required String irrigationType,
+    String soilType = 'Clay Loam',
+    int sandPct = 29, int siltPct = 34, int clayPct = 37,
   }) async {
     final r = await _post('$baseUrl/api/farmers/register/', {
       'registration': {
@@ -431,6 +435,12 @@ class ApiService {
           'crop_variety':    cropVariety,
           'plantation_date': plantationDate,
           'irrigation_type': irrigationType,
+        },
+        'soil_details': {
+          'soil_type': soilType,
+          'sand':      sandPct,
+          'silt':      siltPct,
+          'clay':      clayPct,
         },
       }
     });
@@ -547,6 +557,7 @@ class ApiService {
     required String name,
     required List<double> center,        // [lat, lng]
     required List<List<double>> polygon, // [[lat,lng], ...]
+    Map<String, dynamic> soilDetails = const {},
   }) async {
     // GeoJSON uses [lng, lat] order
     final locationGeoJson = {
@@ -569,6 +580,7 @@ class ApiService {
       'name':      name,
       'location':  locationGeoJson,
       'boundary':  boundaryGeoJson,
+      'soil_details': soilDetails,
     };
 
     dev.log('► ADD PLOT  body=${jsonEncode(body)}');
@@ -587,6 +599,38 @@ class ApiService {
       throw Exception('Auth error — please login again');
     }
     throw Exception('addPlot failed (${r.statusCode}): ${r.body}');
+  }
+
+  // ─────────────────────────────────────────────────────────────────
+  // UPDATE PLOT SOIL  PATCH /api/farmers/plots/{pk}/
+  // ─────────────────────────────────────────────────────────────────
+  static Future<bool> updatePlotSoil({
+    required String plotId,
+    required String soilType,
+    required int sand, required int silt, required int clay,
+  }) async {
+    if (accessToken == null) return false;
+    final url = '$baseUrl/api/farmers/plots/$plotId/';
+    dev.log('► PATCH $url  soil=$soilType sand=$sand silt=$silt clay=$clay');
+    try {
+      final r = await http.patch(
+        Uri.parse(url),
+        headers: _authHeaders,
+        body: jsonEncode({
+          'soil_details': {
+            'soil_type': soilType,
+            'sand': sand,
+            'silt': silt,
+            'clay': clay,
+          }
+        }),
+      ).timeout(const Duration(seconds: 15));
+      dev.log('◄ ${r.statusCode} PATCH soil $url  ${r.body}');
+      return r.statusCode >= 200 && r.statusCode < 300;
+    } catch (e) {
+      dev.log('updatePlotSoil error: $e');
+      return false;
+    }
   }
 
   // ─────────────────────────────────────────────────────────────────
@@ -1076,6 +1120,253 @@ class ApiService {
     _assertApiSuccess(j);
     return j;
   }
+
+  // ═══════════════════════════════════════════════════════════════════════
+  //  VEHICLE BOOKING FLOW (farmer side) — uses the farmer access token
+  // ═══════════════════════════════════════════════════════════════════════
+
+  /// GET /api/farmers/warehouse-vehicles/ — vehicles available to book
+  static Future<List<Map<String, dynamic>>> getAvailableVehicles() async {
+    var r = await http
+        .get(Uri.parse('$baseUrl/api/farmers/warehouse-vehicles/'),
+            headers: _authHeaders)
+        .timeout(const Duration(seconds: 20));
+    if (r.statusCode == 401) {
+      try {
+        await refreshAccessToken();
+        r = await http
+            .get(Uri.parse('$baseUrl/api/farmers/warehouse-vehicles/'),
+                headers: _authHeaders)
+            .timeout(const Duration(seconds: 20));
+      } catch (_) {}
+    }
+    if (r.statusCode == 401) {
+      throw Exception('Please login as a farmer to view available vehicles');
+    }
+    final j = jsonDecode(r.body);
+    if (j is Map && j['data'] is List) {
+      return (j['data'] as List)
+          .map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    }
+    if (j is List) {
+      return j.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    }
+    return [];
+  }
+
+  /// POST /api/farmers/vehicle-bookings/ — farmer books a warehouse vehicle
+  static Future<Map<String, dynamic>> createVehicleBooking({
+    required String assetType,    // "warehouse"
+    required int assetId,
+    required String vehicleNumber,
+    required String bookingDate,  // "2026-06-25"
+    required String startTime,    // "10:00:00"
+    required String endTime,      // "12:00:00"
+    String farmerNote = '',
+  }) async {
+    if (accessToken == null) {
+      throw Exception('Please login as a farmer to book a vehicle');
+    }
+    final url = '$baseUrl/api/farmers/vehicle-bookings/';
+    Map<String, dynamic> payload() => {
+      'asset_type':    assetType,
+      'asset_id':      assetId,
+      'booking_date':  bookingDate,
+      'start_time':    startTime,
+      'end_time':      endTime,
+      'vehicle_number': vehicleNumber,
+      if (farmerNote.isNotEmpty) 'farmer_note': farmerNote,
+    };
+    var r = await http
+        .post(Uri.parse(url), headers: _authHeaders, body: jsonEncode(payload()))
+        .timeout(const Duration(seconds: 20));
+    if (r.statusCode == 401) {
+      try {
+        await refreshAccessToken();
+        r = await http
+            .post(Uri.parse(url), headers: _authHeaders, body: jsonEncode(payload()))
+            .timeout(const Duration(seconds: 20));
+      } catch (_) {}
+    }
+    final j = _parseFarmerRackJson(r);
+    _assertApiSuccess(j);
+    return j;
+  }
+
+  /// GET /api/farmers/vehicle-bookings/ — farmer's own vehicle booking requests
+  static Future<List<Map<String, dynamic>>> getFarmerVehicleBookings() async {
+    if (accessToken == null) {
+      throw Exception('Please login as a farmer to view your requests');
+    }
+    final url = '$baseUrl/api/farmers/vehicle-bookings/';
+    var r = await http
+        .get(Uri.parse(url), headers: _authHeaders)
+        .timeout(const Duration(seconds: 20));
+    if (r.statusCode == 401) {
+      try {
+        await refreshAccessToken();
+        r = await http
+            .get(Uri.parse(url), headers: _authHeaders)
+            .timeout(const Duration(seconds: 20));
+      } catch (_) {}
+    }
+    final j = _parseFarmerRackJson(r);
+    _assertApiSuccess(j);
+    final data = j['data'];
+    return data is List
+        ? data.map((e) => Map<String, dynamic>.from(e as Map)).toList()
+        : <Map<String, dynamic>>[];
+  }
+
+  /// GET /api/farmers/notifications/ — farmer notifications (farmer token)
+  static Future<List<Map<String, dynamic>>> getFarmerNotifications() async {
+    if (accessToken == null) return [];
+    final url = '$baseUrl/api/farmers/notifications/';
+    var r = await http
+        .get(Uri.parse(url), headers: _authHeaders)
+        .timeout(const Duration(seconds: 20));
+    if (r.statusCode == 401) {
+      try {
+        await refreshAccessToken();
+        r = await http
+            .get(Uri.parse(url), headers: _authHeaders)
+            .timeout(const Duration(seconds: 20));
+      } catch (_) {}
+    }
+    if (r.statusCode != 200) return [];
+    final j = jsonDecode(r.body);
+    if (j is Map && j['data'] is List) {
+      return (j['data'] as List)
+          .map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    }
+    return [];
+  }
+
+  /// POST /api/farmers/notifications/<id>/read/  — best-effort mark as read
+  static Future<void> markNotificationRead(int id) async {
+    try {
+      await http.post(
+        Uri.parse('$baseUrl/api/farmers/notifications/$id/read/'),
+        headers: _authHeaders,
+      ).timeout(const Duration(seconds: 10));
+    } catch (_) {}
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  TRAVEL LOCATION SERVICE
+//
+//  POST /api/farmers/travel-locations/batch/
+//  GET  /api/farmers/travel-locations/list/
+//  GET  /api/farmers/travel-locations/by-day/
+// ═══════════════════════════════════════════════════════════════════════════
+
+class TravelLocationPoint {
+  final double lat;
+  final double lon;
+  final DateTime recordedAt;
+  final double? accuracy;
+
+  const TravelLocationPoint({
+    required this.lat,
+    required this.lon,
+    required this.recordedAt,
+    this.accuracy,
+  });
+
+  Map<String, dynamic> toJson() {
+    final m = <String, dynamic>{
+      'lat':         lat,
+      'lon':         lon,
+      'recorded_at': recordedAt.toUtc().toIso8601String(),
+    };
+    if (accuracy != null) m['accuracy'] = accuracy;
+    return m;
+  }
+}
+
+class TravelLocationService {
+  static String get _base => AppEnv.apiBaseUrl;
+  static Map<String, String> get _authHdrs => {
+    'Content-Type':  'application/json',
+    'Accept':        'application/json',
+    if (ApiService.accessToken != null)
+      'Authorization': 'Bearer ${ApiService.accessToken}',
+  };
+
+  /// POST /api/farmers/travel-locations/batch/
+  /// Uploads a list of GPS points recorded during a path walk.
+  static Future<bool> postBatch(List<TravelLocationPoint> points) async {
+    if (points.isEmpty) return true;
+    try {
+      final body = jsonEncode({
+        'locations': points.map((p) => p.toJson()).toList(),
+      });
+      var r = await http.post(
+        Uri.parse('$_base/api/farmers/travel-locations/batch/'),
+        headers: _authHdrs,
+        body: body,
+      ).timeout(const Duration(seconds: 20));
+      // Auto-refresh token once on 401
+      if (r.statusCode == 401) {
+        try { await ApiService.refreshAccessToken(); } catch (_) {}
+        r = await http.post(
+          Uri.parse('$_base/api/farmers/travel-locations/batch/'),
+          headers: _authHdrs,
+          body: body,
+        ).timeout(const Duration(seconds: 20));
+      }
+      return r.statusCode == 200 || r.statusCode == 201;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// GET /api/farmers/travel-locations/list/
+  /// Returns flat list of all recorded locations for the current farmer.
+  /// Pass [farmerId] to filter by a specific farmer.
+  static Future<List<Map<String, dynamic>>> getList({int? farmerId}) async {
+    try {
+      final uri = Uri.parse('$_base/api/farmers/travel-locations/list/'
+          '${farmerId != null ? '?farmer_id=$farmerId' : ''}');
+      var r = await http.get(uri, headers: _authHdrs)
+          .timeout(const Duration(seconds: 15));
+      if (r.statusCode == 401) {
+        try { await ApiService.refreshAccessToken(); } catch (_) {}
+        r = await http.get(uri, headers: _authHdrs)
+            .timeout(const Duration(seconds: 15));
+      }
+      if (r.statusCode == 200) {
+        final j = jsonDecode(r.body);
+        if (j is List) return j.map((e) => Map<String,dynamic>.from(e as Map)).toList();
+        if (j is Map && j['results'] is List)
+          return (j['results'] as List).map((e) => Map<String,dynamic>.from(e as Map)).toList();
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  /// GET /api/farmers/travel-locations/by-day/
+  /// Returns locations grouped by day with retention info.
+  static Future<Map<String, dynamic>> getByDay() async {
+    try {
+      var r = await http.get(
+        Uri.parse('$_base/api/farmers/travel-locations/by-day/'),
+        headers: _authHdrs,
+      ).timeout(const Duration(seconds: 15));
+      if (r.statusCode == 401) {
+        try { await ApiService.refreshAccessToken(); } catch (_) {}
+        r = await http.get(
+          Uri.parse('$_base/api/farmers/travel-locations/by-day/'),
+          headers: _authHdrs,
+        ).timeout(const Duration(seconds: 15));
+      }
+      if (r.statusCode == 200) {
+        return jsonDecode(r.body) as Map<String, dynamic>;
+      }
+    } catch (_) {}
+    return {};
+  }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -1337,6 +1628,32 @@ class WarehouseManagerService {
     if (_token != null) 'Authorization': 'Bearer $_token',
   };
 
+  /// POST /api/farmers/upload/  (multipart/form-data, field "file")
+  /// Uploads a PDF/JPG document and returns the parsed JSON which contains
+  /// the `s3_key` to send with registration.
+  static Future<Map<String,dynamic>> uploadDocument({
+    required Uint8List bytes,
+    required String fileName,
+    String? contentType,   // e.g. "application/pdf" or "image/jpeg"
+  }) async {
+    final uri = Uri.parse('$_base/api/farmers/upload/');
+    final req = http.MultipartRequest('POST', uri)
+      ..headers['Accept'] = 'application/json';
+    if (_token != null) {
+      req.headers['Authorization'] = 'Bearer $_token';
+    }
+    MediaType? mt;
+    if (contentType != null && contentType.contains('/')) {
+      final parts = contentType.split('/');
+      mt = MediaType(parts[0], parts[1]);
+    }
+    req.files.add(http.MultipartFile.fromBytes(
+      'file', bytes, filename: fileName, contentType: mt));
+    final streamed = await req.send().timeout(const Duration(seconds: 60));
+    final r = await http.Response.fromStream(streamed);
+    return _parseResponse(r);
+  }
+
   /// POST /api/farmers/warehouse/register/
   static Future<Map<String,dynamic>> register({
     required String username,
@@ -1347,23 +1664,27 @@ class WarehouseManagerService {
     required String location,
     required String storageType,   // must be "normal" or "cold"
     required String licenseNumber,
-    String certificationDetails = '',
+    String licenseDocumentKey = '',           // s3_key from uploadDocument()
+    List<Map<String,String>> vehicles = const [],
+    String gstNumber = '',
     double capacityTons = 0,
   }) async {
     final r = await http.post(
       Uri.parse('$_base/api/farmers/warehouse/register/'),
       headers: _hdrs,
       body: jsonEncode({
-        'username':               username,
-        'password':               password,
-        'warehouse_name':         warehouseName,
-        'capacity':               capacityTons.toStringAsFixed(2),
-        'storage_type':           storageType,   // "normal" | "cold"
-        'location':               location,
-        'phone':                  phone,
-        'email':                  email,
-        'license_number':         licenseNumber,
-        'certification_details':  certificationDetails,
+        'username':                     username,
+        'password':                     password,
+        'warehouse_name':               warehouseName,
+        'capacity':                     capacityTons.toStringAsFixed(2),
+        'storage_type':                 storageType,   // "normal" | "cold"
+        'location':                     location,
+        'phone':                        phone,
+        'email':                        email,
+        'gst_number':                   gstNumber,
+        'license_number':               licenseNumber,
+        'warehouse_license_document':   licenseDocumentKey,
+        'vehicles':                     vehicles,
       }),
     ).timeout(const Duration(seconds: 20));
     final j = _parseResponse(r);
@@ -1399,6 +1720,18 @@ class WarehouseManagerService {
     if (j is Map && j['data'] is List) return (j['data'] as List).cast();
     if (j is List) return j.cast();
     return [];
+  }
+
+  /// GET /api/farmers/warehouse/transport-info/
+  /// Returns the `data` object: { has_transport_information, transport_info: {...} }
+  static Future<Map<String,dynamic>> getTransportInfo() async {
+    final r = await http.get(
+        Uri.parse('$_base/api/farmers/warehouse/transport-info/'),
+        headers: _authHdrs)
+        .timeout(const Duration(seconds: 20));
+    final j = _parseResponse(r);
+    final data = j['data'];
+    return data is Map<String,dynamic> ? data : <String,dynamic>{};
   }
 
   /// POST /api/farmers/warehouse/racks/
@@ -1486,6 +1819,116 @@ class WarehouseManagerService {
       }),
     ).timeout(const Duration(seconds: 20));
     return _parseResponse(r);
+  }
+
+  // ═══════════════════════════════════════════════════════════════════════
+  //  VEHICLE / TRANSPORT FLOW (warehouse side)
+  // ═══════════════════════════════════════════════════════════════════════
+
+  /// PUT /api/farmers/warehouse/transport-info/
+  /// Updates the warehouse's transport profile + vehicle list.
+  static Future<Map<String,dynamic>> updateTransportInfo({
+    required String name,
+    required String location,
+    String gstNumber = '',
+    String licenseDocument = '',
+    required List<Map<String,String>> vehicles,
+  }) async {
+    final r = await http.put(
+      Uri.parse('$_base/api/farmers/warehouse/transport-info/'),
+      headers: _authHdrs,
+      body: jsonEncode({
+        'name':             name,
+        'location':         location,
+        'gst_number':       gstNumber,
+        'license_document': licenseDocument,
+        'vehicles':         vehicles,
+      }),
+    ).timeout(const Duration(seconds: 20));
+    return _parseResponse(r);
+  }
+
+  /// POST /api/farmers/vehicle-availability/
+  /// Marks one of the warehouse's vehicles available for a date/time window.
+  static Future<Map<String,dynamic>> setVehicleAvailability({
+    required String vehicleNumber,
+    required String availableDate,   // "2026-06-25"
+    required String availableFrom,   // "08:00:00"
+    required String availableTo,     // "18:00:00"
+    String status = 'active',
+    String notes = '',
+  }) async {
+    final r = await http.post(
+      Uri.parse('$_base/api/farmers/vehicle-availability/'),
+      headers: _authHdrs,
+      body: jsonEncode({
+        'status':         status,
+        'available_date': availableDate,
+        'available_from': availableFrom,
+        'available_to':   availableTo,
+        'vehicle_number': vehicleNumber,
+        'notes':          notes,
+      }),
+    ).timeout(const Duration(seconds: 20));
+    return _parseResponse(r);
+  }
+
+  /// GET /api/farmers/vehicle-bookings/?role=provider
+  /// Returns booking requests for THIS warehouse's vehicles.
+  /// The `role=provider` param tells the backend to filter by provider
+  /// (warehouse) rather than by requester (farmer).
+  static Future<List<Map<String,dynamic>>> getVehicleBookings() async {
+    final r = await http.get(
+      Uri.parse('$_base/api/farmers/vehicle-bookings/?role=provider'),
+      headers: _authHdrs,
+    ).timeout(const Duration(seconds: 20));
+    final body = r.body.trim();
+    if (body.isEmpty || r.statusCode >= 400) return [];
+    try {
+      final j = jsonDecode(body);
+      if (j is List) {
+        return j.map((e) => Map<String,dynamic>.from(e as Map)).toList();
+      }
+      if (j is Map<String,dynamic>) {
+        for (final key in ['data', 'results', 'bookings']) {
+          if (j[key] is List) {
+            return (j[key] as List).map((e) => Map<String,dynamic>.from(e as Map)).toList();
+          }
+        }
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  /// PATCH /api/farmers/vehicle-bookings/<id>/decision/
+  /// status: "accepted" | "rejected"
+  static Future<Map<String,dynamic>> decideVehicleBooking({
+    required int bookingId,
+    required String status,
+    String providerNote = '',
+  }) async {
+    final r = await http.patch(
+      Uri.parse('$_base/api/farmers/vehicle-bookings/$bookingId/decision/'),
+      headers: _authHdrs,
+      body: jsonEncode({
+        'status':        status,
+        'provider_note': providerNote,
+      }),
+    ).timeout(const Duration(seconds: 20));
+    return _parseResponse(r);
+  }
+
+  /// GET /api/farmers/notifications/  (uses warehouse token)
+  static Future<List<Map<String,dynamic>>> getNotifications() async {
+    final r = await http.get(
+      Uri.parse('$_base/api/farmers/notifications/'),
+      headers: _authHdrs,
+    ).timeout(const Duration(seconds: 20));
+    final j = _parseResponse(r);
+    final data = j['data'];
+    return data is List
+        ? data.map((e) => Map<String,dynamic>.from(e as Map)).toList()
+        : <Map<String,dynamic>>[];
   }
 
   /// GET /api/farmers/summary/ — full dashboard summary data

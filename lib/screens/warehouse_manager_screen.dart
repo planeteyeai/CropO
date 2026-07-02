@@ -1,10 +1,12 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:file_picker/file_picker.dart';
 import '../constants/app_strings.dart';
 import 'package:http/http.dart' as http;
 import '../config/app_env.dart';
 import '../constants/app_constants.dart';
 import '../services/api_service.dart';
+import '../utils/vehicle_helpers.dart';
 
 enum WMView { roleChoice, register, login, dashboard }
 
@@ -121,20 +123,120 @@ class _WMRegisterViewState extends State<_WMRegisterView> {
   final _emailCtrl = TextEditingController();
   final _passCtrl  = TextEditingController();
   final _licCtrl   = TextEditingController();
-  final _certCtrl  = TextEditingController();
+  final _gstCtrl   = TextEditingController();
   String _storageType = 'normal';
   bool _loading = false, _obscure = true;
   String? _error;
 
+  // ── License/Certification document upload ──
+  String?  _docFileName;       // local picked file name (for display)
+  String?  _docS3Key;          // s3_key returned by /upload/ (sent on register)
+  bool     _uploading = false;
+  String?  _uploadError;
+
   @override
   void dispose() {
     for (final c in [_userCtrl,_nameCtrl,_capCtrl,_locCtrl,_phoneCtrl,
-                     _emailCtrl,_passCtrl,_licCtrl,_certCtrl]) c.dispose();
+                     _emailCtrl,_passCtrl,_licCtrl,_gstCtrl]) c.dispose();
     super.dispose();
+  }
+
+  // ── Pick + upload a PDF/JPG document to /api/farmers/upload/ ──
+  Future<void> _pickAndUploadDoc() async {
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['pdf', 'jpg', 'jpeg', 'png'],
+        withData: true, // ensures bytes are available on all platforms
+      );
+      if (result == null || result.files.isEmpty) return;
+      final picked = result.files.first;
+      final bytes = picked.bytes;
+      if (bytes == null) {
+        setState(() => _uploadError = 'Could not read the selected file.');
+        return;
+      }
+      final name = picked.name;
+      final ext = (picked.extension ?? '').toLowerCase();
+      final contentType = ext == 'pdf'
+          ? 'application/pdf'
+          : (ext == 'png' ? 'image/png' : 'image/jpeg');
+
+      setState(() { _uploading = true; _uploadError = null; _docFileName = name; });
+      final res = await WarehouseManagerService.uploadDocument(
+        bytes: bytes, fileName: name, contentType: contentType);
+      final ok = res['success'] as bool? ?? false;
+      if (!mounted) return;
+      if (ok && res['s3_key'] is String) {
+        setState(() { _docS3Key = res['s3_key'] as String; _uploading = false; });
+      } else {
+        setState(() {
+          _uploading = false;
+          _uploadError = res['message']?.toString() ?? 'Upload failed';
+          _docFileName = null;
+        });
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _uploading = false;
+        _uploadError = ApiService.friendlyError(e);
+        _docFileName = null;
+      });
+    }
   }
 
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
+
+    // Ask whether the warehouse also has vehicles.
+    final hasVehicles = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18)),
+        title: const Text('Transport / Vehicles',
+            style: TextStyle(fontWeight: FontWeight.w800)),
+        content: const Text(
+            'Do you also have vehicles for transport?\n\n'
+            'Choose "Yes" to add vehicle details, or "No" to register the '
+            'warehouse only.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('No, warehouse only',
+                style: TextStyle(color: Color(0xFF7B1FA2),
+                    fontWeight: FontWeight.w700)),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF7B1FA2),
+                foregroundColor: Colors.white),
+            child: const Text('Yes, add vehicles'),
+          ),
+        ],
+      ),
+    );
+    if (hasVehicles == null) return; // dismissed
+
+    List<Map<String,String>> vehicles = const [];
+    if (hasVehicles == true) {
+      final entered = await showModalBottomSheet<List<Map<String,String>>>(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: Colors.transparent,
+        builder: (_) => const _VehicleEntrySheet(),
+      );
+      // If the user backed out of the vehicle sheet, abort registration.
+      if (entered == null) return;
+      vehicles = entered;
+    }
+
+    await _register(vehicles);
+  }
+
+  Future<void> _register(List<Map<String,String>> vehicles) async {
     setState(() { _loading = true; _error = null; });
     try {
       final res = await WarehouseManagerService.register(
@@ -146,7 +248,9 @@ class _WMRegisterViewState extends State<_WMRegisterView> {
         location: _locCtrl.text.trim(),
         storageType: _storageType,
         licenseNumber: _licCtrl.text.trim(),
-        certificationDetails: _certCtrl.text.trim(),
+        gstNumber: _gstCtrl.text.trim(),
+        licenseDocumentKey: _docS3Key ?? '',
+        vehicles: vehicles,
         capacityTons: double.tryParse(_capCtrl.text) ?? 0,
       );
       if (!mounted) return;
@@ -160,6 +264,7 @@ class _WMRegisterViewState extends State<_WMRegisterView> {
         widget.onSuccess(res['data'] as Map<String,dynamic>? ?? res);
       }
     } catch (e) {
+      if (!mounted) return;
       setState(() { _loading = false;
         _error = ApiService.friendlyError(e); });
     }
@@ -203,7 +308,9 @@ class _WMRegisterViewState extends State<_WMRegisterView> {
         _sec('📄 License & Certification'),
         _f(_licCtrl, 'License / Registration Number *', Icons.badge_rounded,
             validator: (v) => v!.isEmpty ? 'Required' : null),
-        _f(_certCtrl, 'Certification Details', Icons.verified_rounded, maxLines: 3),
+        _f(_gstCtrl, 'GST Number', Icons.receipt_long_rounded,
+            hint: 'e.g. 27AAAAA0000A1Z5'),
+        _uploadField(),
         if (_error != null) ...[
           const SizedBox(height: 12),
           Container(padding: const EdgeInsets.all(14),
@@ -255,6 +362,76 @@ class _WMRegisterViewState extends State<_WMRegisterView> {
     ]),
   );
 
+  // ── Upload License / Certification document ──
+  Widget _uploadField() {
+    final hasDoc = _docS3Key != null;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        InkWell(
+          onTap: _uploading ? null : _pickAndUploadDoc,
+          borderRadius: BorderRadius.circular(12),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                  color: hasDoc
+                      ? const Color(0xFF7B1FA2)
+                      : Colors.grey.shade300,
+                  width: hasDoc ? 1.6 : 1),
+            ),
+            child: Row(children: [
+              Icon(
+                _uploading
+                    ? Icons.hourglass_top_rounded
+                    : hasDoc
+                        ? Icons.check_circle_rounded
+                        : Icons.upload_file_rounded,
+                size: 20,
+                color: const Color(0xFF7B1FA2)),
+              const SizedBox(width: 12),
+              Expanded(child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(
+                  hasDoc
+                      ? 'Document uploaded'
+                      : _uploading
+                          ? 'Uploading…'
+                          : 'Upload License / Certification',
+                  style: const TextStyle(fontSize: 14,
+                      fontWeight: FontWeight.w700, color: Color(0xFF4A148C))),
+                const SizedBox(height: 2),
+                Text(
+                  _docFileName ?? 'PDF or image (JPG / PNG)',
+                  maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11.5, color: Colors.grey.shade600)),
+              ])),
+              if (_uploading)
+                const SizedBox(width: 18, height: 18,
+                    child: CircularProgressIndicator(
+                        strokeWidth: 2, color: Color(0xFF7B1FA2)))
+              else if (hasDoc)
+                TextButton(
+                  onPressed: _pickAndUploadDoc,
+                  child: const Text('Change',
+                      style: TextStyle(color: Color(0xFF7B1FA2),
+                          fontWeight: FontWeight.w700, fontSize: 12)))
+              else
+                const Icon(Icons.chevron_right_rounded, color: Colors.grey),
+            ]),
+          ),
+        ),
+        if (_uploadError != null) ...[
+          const SizedBox(height: 6),
+          Text(_uploadError!,
+              style: TextStyle(color: Colors.red.shade700, fontSize: 12)),
+        ],
+      ]),
+    );
+  }
+
   Widget _sec(String t) => Padding(padding: const EdgeInsets.symmetric(vertical: 12),
     child: Text(t, style: const TextStyle(fontSize: 14,
         fontWeight: FontWeight.w900, color: Color(0xFF4A148C))));
@@ -276,6 +453,206 @@ class _WMRegisterViewState extends State<_WMRegisterView> {
               borderSide: const BorderSide(color: Color(0xFF7B1FA2), width: 2)),
           labelStyle: const TextStyle(fontSize: 13),
           contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14))));
+}
+
+// ── Vehicle entry bottom sheet ──────────────────────────────────────────────
+// Collects one or more vehicles (number + category) and returns them as
+// List<Map<String,String>> matching the register payload's "vehicles" field.
+class _VehicleRow {
+  final TextEditingController numberCtrl = TextEditingController();
+  String category = 'truck';
+  void dispose() => numberCtrl.dispose();
+}
+
+class _VehicleEntrySheet extends StatefulWidget {
+  const _VehicleEntrySheet();
+  @override
+  State<_VehicleEntrySheet> createState() => _VehicleEntrySheetState();
+}
+
+class _VehicleEntrySheetState extends State<_VehicleEntrySheet> {
+  static const _accent = Color(0xFF7B1FA2);
+  static const _categories = <(String, String)>[
+    ('truck', 'Truck'),
+    ('tempo', 'Tempo'),
+    ('pickup', 'Pickup'),
+    ('tractor_trailer', 'Tractor Trailer'),
+  ];
+
+  final List<_VehicleRow> _rows = [_VehicleRow()];
+  String? _error;
+
+  @override
+  void dispose() {
+    for (final r in _rows) r.dispose();
+    super.dispose();
+  }
+
+  void _addRow() => setState(() => _rows.add(_VehicleRow()));
+
+  void _removeRow(int i) => setState(() {
+    _rows[i].dispose();
+    _rows.removeAt(i);
+    if (_rows.isEmpty) _rows.add(_VehicleRow());
+  });
+
+  void _done() {
+    final vehicles = <Map<String,String>>[];
+    for (final r in _rows) {
+      final num = r.numberCtrl.text.trim();
+      if (num.isEmpty) {
+        setState(() => _error = 'Please enter every vehicle number, or remove empty rows.');
+        return;
+      }
+      vehicles.add({
+        'vehicle_number': num,
+        'vehicle_category': r.category,
+      });
+    }
+    Navigator.pop(context, vehicles);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+    return Container(
+      decoration: const BoxDecoration(
+        color: Color(0xFFF3F0FF),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      padding: EdgeInsets.fromLTRB(20, 12, 20, 20 + bottomInset),
+      child: SafeArea(
+        top: false,
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Center(child: Container(
+            margin: const EdgeInsets.only(bottom: 14),
+            width: 40, height: 4,
+            decoration: BoxDecoration(
+              color: Colors.grey.shade400,
+              borderRadius: BorderRadius.circular(2)))),
+          Row(children: [
+            const Icon(Icons.local_shipping_rounded, color: _accent),
+            const SizedBox(width: 8),
+            const Expanded(child: Text('Vehicle Details',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900,
+                    color: Color(0xFF4A148C)))),
+            IconButton(
+              icon: const Icon(Icons.close_rounded),
+              onPressed: () => Navigator.pop(context)),
+          ]),
+          const SizedBox(height: 4),
+          Flexible(child: ListView.builder(
+            shrinkWrap: true,
+            itemCount: _rows.length,
+            itemBuilder: (_, i) => _vehicleCard(i),
+          )),
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: _addRow,
+              icon: const Icon(Icons.add_circle_outline_rounded, color: _accent),
+              label: const Text('Add another vehicle',
+                  style: TextStyle(color: _accent, fontWeight: FontWeight.w700)),
+            ),
+          ),
+          if (_error != null) ...[
+            Align(alignment: Alignment.centerLeft,
+              child: Text(_error!,
+                  style: TextStyle(color: Colors.red.shade700, fontSize: 12))),
+            const SizedBox(height: 8),
+          ],
+          SizedBox(width: double.infinity,
+            child: ElevatedButton(
+              onPressed: _done,
+              style: ElevatedButton.styleFrom(
+                  backgroundColor: _accent, foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 16),
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14))),
+              child: const Text('Save vehicles & register',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)))),
+        ]),
+      ),
+    );
+  }
+
+  Widget _vehicleCard(int i) {
+    final row = _rows[i];
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Colors.grey.shade200),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Text('Vehicle ${i + 1}',
+              style: const TextStyle(fontWeight: FontWeight.w800,
+                  color: Color(0xFF4A148C))),
+          const Spacer(),
+          if (_rows.length > 1)
+            InkWell(
+              onTap: () => _removeRow(i),
+              child: Icon(Icons.delete_outline_rounded,
+                  size: 20, color: Colors.red.shade400)),
+        ]),
+        const SizedBox(height: 10),
+        TextField(
+          controller: row.numberCtrl,
+          textCapitalization: TextCapitalization.characters,
+          decoration: InputDecoration(
+            labelText: 'Vehicle Number *',
+            hintText: 'e.g. MH-12-AA-1111',
+            prefixIcon: const Icon(Icons.confirmation_number_rounded,
+                size: 18, color: _accent),
+            filled: true, fillColor: const Color(0xFFF7F4FF),
+            border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide(color: Colors.grey.shade200)),
+            enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide(color: Colors.grey.shade200)),
+            focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: const BorderSide(color: _accent, width: 2)),
+            labelStyle: const TextStyle(fontSize: 13),
+            contentPadding:
+                const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+          ),
+        ),
+        const SizedBox(height: 10),
+        DropdownButtonFormField<String>(
+          value: row.category,
+          isExpanded: true,
+          decoration: InputDecoration(
+            labelText: 'Vehicle Category',
+            prefixIcon: const Icon(Icons.category_rounded,
+                size: 18, color: _accent),
+            filled: true, fillColor: const Color(0xFFF7F4FF),
+            border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide(color: Colors.grey.shade200)),
+            enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide(color: Colors.grey.shade200)),
+            focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: const BorderSide(color: _accent, width: 2)),
+            labelStyle: const TextStyle(fontSize: 13),
+            contentPadding:
+                const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          ),
+          items: _categories
+              .map((c) => DropdownMenuItem(value: c.$1, child: Text(c.$2)))
+              .toList(),
+          onChanged: (v) => setState(() => row.category = v ?? 'truck'),
+        ),
+      ]),
+    );
+  }
 }
 
 // ── Login ─────────────────────────────────────────────────────────────────
@@ -388,15 +765,56 @@ class _WMDashboardState extends State<_WMDashboard> {
   int _tabIndex = 0;
   final _rackStatusKey = GlobalKey<_WMRackStatusPanelState>();
 
+  // ── Transport (own vehicles) — tab shown only if vehicles were registered ──
+  bool _hasTransport = false;
+  List<Map<String,dynamic>> _vehicles = [];
+  String? _transportWarehouseName;
+  Map<String,dynamic> _transportInfo = {};
+
   @override
   void initState() {
     super.initState();
     _load();
+    _loadTransport();
   }
+
+  Future<void> _loadTransport() async {
+    try {
+      final data = await WarehouseManagerService.getTransportInfo();
+      final has = data['has_transport_information'] == true;
+      final info = data['transport_info'];
+      final rawVehicles = (info is Map) ? info['vehicles'] : null;
+      final vehicles = (rawVehicles is List)
+          ? rawVehicles.map((e) => Map<String,dynamic>.from(e as Map)).toList()
+          : <Map<String,dynamic>>[];
+      if (mounted) setState(() {
+        _hasTransport = has && vehicles.isNotEmpty;
+        _vehicles = vehicles;
+        _transportInfo = (info is Map)
+            ? Map<String,dynamic>.from(info) : <String,dynamic>{};
+        _transportWarehouseName =
+            (info is Map) ? info['name']?.toString() : null;
+      });
+    } catch (_) {
+      // If transport-info fails, simply don't show the tab.
+      if (mounted) setState(() => _hasTransport = false);
+    }
+  }
+
+  /// Tab labels in display order. Transport is inserted only when available.
+  List<String> get _tabs => [
+    'Farmers',
+    'Add Racks',
+    if (_hasTransport) 'Transport',
+    'Status',
+  ];
+
+  /// Index of the Status tab (varies with the optional Transport tab).
+  int get _statusIndex => _hasTransport ? 3 : 2;
 
   void _selectTab(int index) {
     setState(() => _tabIndex = index);
-    if (index == 2) _rackStatusKey.currentState?.load();
+    if (index == _statusIndex) _rackStatusKey.currentState?.load();
   }
 
   void _onRacksCreated() => _rackStatusKey.currentState?.load();
@@ -559,11 +977,10 @@ class _WMDashboardState extends State<_WMDashboard> {
               ]),
               const SizedBox(height: 8),
               Row(children: [
-                _tabButton(0, 'Farmers'),
-                const SizedBox(width: 12),
-                _tabButton(1, 'Add Racks'),
-                const SizedBox(width: 12),
-                _tabButton(2, 'Status'),
+                for (int i = 0; i < _tabs.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 12),
+                  _tabButton(i, _tabs[i]),
+                ],
               ]),
               const SizedBox(height: 4),
             ]),
@@ -618,6 +1035,14 @@ class _WMDashboardState extends State<_WMDashboard> {
               profile: widget.profile,
               onRacksCreated: _onRacksCreated,
             ),
+            if (_hasTransport)
+              _WMTransportPanel(
+                warehouseName: _transportWarehouseName ??
+                    widget.profile['warehouse_name']?.toString(),
+                transportInfo: _transportInfo,
+                vehicles: _vehicles,
+                onUpdated: _loadTransport,
+              ),
             _WMRackStatusPanel(key: _rackStatusKey),
           ],
         ),
@@ -1052,6 +1477,680 @@ class _WMRacksPanelState extends State<_WMRacksPanel> {
     labelStyle: const TextStyle(fontSize: 13),
     contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
   );
+}
+
+
+// ── Transport panel — view + edit own vehicles, set availability, bookings ──
+class _WMTransportPanel extends StatefulWidget {
+  final String? warehouseName;
+  final Map<String,dynamic> transportInfo;
+  final List<Map<String,dynamic>> vehicles;
+  final VoidCallback onUpdated;
+  const _WMTransportPanel({
+    required this.warehouseName,
+    required this.transportInfo,
+    required this.vehicles,
+    required this.onUpdated,
+  });
+  @override
+  State<_WMTransportPanel> createState() => _WMTransportPanelState();
+}
+
+class _WMTransportPanelState extends State<_WMTransportPanel> {
+  static const _purple = Color(0xFF7B1FA2);
+
+  Future<void> _openEditor() async {
+    final updated = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _TransportEditSheet(
+        info: widget.transportInfo,
+        vehicles: widget.vehicles,
+        fallbackName: widget.warehouseName,
+      ),
+    );
+    if (updated == true) widget.onUpdated();
+  }
+
+  Future<void> _setAvailability(Map<String,dynamic> vehicle) async {
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _VehicleAvailabilitySheet(
+        vehicleNumber: vehicle['vehicle_number']?.toString() ?? '',
+        category: vehicle['vehicle_category']?.toString() ?? '',
+      ),
+    );
+  }
+
+  void _openBookings() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => const _VehicleBookingsSheet(),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final vehicles = widget.vehicles;
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        // Header card
+        Container(
+          padding: const EdgeInsets.all(16),
+          margin: const EdgeInsets.only(bottom: 14),
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              colors: [Color(0xFF6A1B9A), Color(0xFF9C27B0)],
+              begin: Alignment.topLeft, end: Alignment.bottomRight),
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              const Icon(Icons.local_shipping_rounded, color: Colors.white, size: 28),
+              const SizedBox(width: 12),
+              Expanded(child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(widget.warehouseName ?? 'My Transport',
+                    maxLines: 1, overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800,
+                        color: Colors.white)),
+                const SizedBox(height: 2),
+                Text('${vehicles.length} vehicle${vehicles.length == 1 ? "" : "s"}',
+                    style: const TextStyle(fontSize: 12, color: Colors.white70)),
+              ])),
+              InkWell(
+                onTap: _openEditor,
+                borderRadius: BorderRadius.circular(10),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withOpacity(0.18),
+                    borderRadius: BorderRadius.circular(10)),
+                  child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(Icons.edit_rounded, color: Colors.white, size: 14),
+                    SizedBox(width: 5),
+                    Text('Edit', style: TextStyle(color: Colors.white,
+                        fontWeight: FontWeight.w700, fontSize: 12)),
+                  ])),
+              ),
+            ]),
+            const SizedBox(height: 12),
+            SizedBox(width: double.infinity, child: OutlinedButton.icon(
+              onPressed: _openBookings,
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Colors.white,
+                side: const BorderSide(color: Colors.white54),
+                padding: const EdgeInsets.symmetric(vertical: 10)),
+              icon: const Icon(Icons.event_note_rounded, size: 18),
+              label: const Text('View booking requests',
+                  style: TextStyle(fontWeight: FontWeight.w700)),
+            )),
+          ]),
+        ),
+
+        if (vehicles.isEmpty)
+          Padding(padding: const EdgeInsets.all(24),
+            child: Center(child: Text('No vehicles yet — tap Edit to add some.',
+                style: TextStyle(color: Colors.grey.shade600,
+                    fontWeight: FontWeight.w600))))
+        else
+          ...vehicles.map((v) {
+            final number = v['vehicle_number']?.toString() ?? '—';
+            final cat = v['vehicle_category']?.toString() ?? '';
+            return Container(
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(14),
+                boxShadow: [BoxShadow(
+                    color: Colors.black.withOpacity(0.05), blurRadius: 8)],
+              ),
+              child: Column(children: [
+                Row(children: [
+                  Container(
+                    width: 44, height: 44,
+                    decoration: BoxDecoration(
+                      color: _purple.withOpacity(0.10),
+                      borderRadius: BorderRadius.circular(12)),
+                    child: Icon(vehicleCategoryIcon(cat), color: _purple, size: 22)),
+                  const SizedBox(width: 14),
+                  Expanded(child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(number,
+                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800,
+                            color: Color(0xFF1F2937), letterSpacing: 0.5)),
+                    const SizedBox(height: 2),
+                    Text(vehicleCategoryLabel(cat),
+                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600,
+                            color: Colors.grey.shade600)),
+                  ])),
+                ]),
+                const SizedBox(height: 10),
+                SizedBox(width: double.infinity, child: ElevatedButton.icon(
+                  onPressed: () => _setAvailability(v),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: _purple.withOpacity(0.10),
+                    foregroundColor: _purple, elevation: 0,
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10))),
+                  icon: const Icon(Icons.event_available_rounded, size: 18),
+                  label: const Text('Set availability',
+                      style: TextStyle(fontWeight: FontWeight.w700)),
+                )),
+              ]),
+            );
+          }),
+      ],
+    );
+  }
+}
+
+// ── Edit transport info (PUT /warehouse/transport-info/) ────────────────────
+class _TransportEditSheet extends StatefulWidget {
+  final Map<String,dynamic> info;
+  final List<Map<String,dynamic>> vehicles;
+  final String? fallbackName;
+  const _TransportEditSheet({
+    required this.info, required this.vehicles, this.fallbackName});
+  @override
+  State<_TransportEditSheet> createState() => _TransportEditSheetState();
+}
+
+class _TransportEditSheetState extends State<_TransportEditSheet> {
+  static const _accent = Color(0xFF7B1FA2);
+  static const _categories = <(String,String)>[
+    ('truck','Truck'), ('tempo','Tempo'), ('pickup','Pickup'),
+    ('tractor_trailer','Tractor Trailer'),
+  ];
+
+  late final TextEditingController _nameCtrl;
+  late final TextEditingController _locCtrl;
+  late final TextEditingController _gstCtrl;
+  String _licenseDoc = '';
+  final List<_VehicleRow> _rows = [];
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameCtrl = TextEditingController(
+        text: widget.info['name']?.toString() ?? widget.fallbackName ?? '');
+    _locCtrl = TextEditingController(
+        text: widget.info['location']?.toString() ?? '');
+    _gstCtrl = TextEditingController(
+        text: widget.info['gst_number']?.toString() ?? '');
+    _licenseDoc = widget.info['license_document']?.toString() ?? '';
+    for (final v in widget.vehicles) {
+      final row = _VehicleRow();
+      row.numberCtrl.text = v['vehicle_number']?.toString() ?? '';
+      final cat = (v['vehicle_category']?.toString() ?? 'truck').toLowerCase();
+      row.category = _categories.any((c) => c.$1 == cat) ? cat : 'truck';
+      _rows.add(row);
+    }
+    if (_rows.isEmpty) _rows.add(_VehicleRow());
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose(); _locCtrl.dispose(); _gstCtrl.dispose();
+    for (final r in _rows) r.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final vehicles = <Map<String,String>>[];
+    for (final r in _rows) {
+      final num = r.numberCtrl.text.trim();
+      if (num.isEmpty) continue; // skip empty rows
+      vehicles.add({'vehicle_number': num, 'vehicle_category': r.category});
+    }
+    if (vehicles.isEmpty) {
+      setState(() => _error = 'Add at least one vehicle.');
+      return;
+    }
+    setState(() { _saving = true; _error = null; });
+    try {
+      final res = await WarehouseManagerService.updateTransportInfo(
+        name: _nameCtrl.text.trim(),
+        location: _locCtrl.text.trim(),
+        gstNumber: _gstCtrl.text.trim(),
+        licenseDocument: _licenseDoc,
+        vehicles: vehicles,
+      );
+      if (!mounted) return;
+      if (res['success'] == true) {
+        Navigator.pop(context, true);
+      } else {
+        setState(() { _saving = false;
+          _error = res['message']?.toString() ?? 'Update failed'; });
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() { _saving = false; _error = ApiService.friendlyError(e); });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bottom = MediaQuery.of(context).viewInsets.bottom;
+    return Container(
+      decoration: const BoxDecoration(
+        color: Color(0xFFF3F0FF),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      padding: EdgeInsets.fromLTRB(20, 12, 20, 20 + bottom),
+      child: SafeArea(top: false, child: Column(
+        mainAxisSize: MainAxisSize.min, children: [
+        Center(child: Container(
+          margin: const EdgeInsets.only(bottom: 12),
+          width: 40, height: 4,
+          decoration: BoxDecoration(color: Colors.grey.shade400,
+              borderRadius: BorderRadius.circular(2)))),
+        Row(children: [
+          const Icon(Icons.edit_road_rounded, color: _accent),
+          const SizedBox(width: 8),
+          const Expanded(child: Text('Edit Transport Info',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900,
+                  color: Color(0xFF4A148C)))),
+          IconButton(icon: const Icon(Icons.close_rounded),
+              onPressed: () => Navigator.pop(context)),
+        ]),
+        Flexible(child: ListView(shrinkWrap: true, children: [
+          _tf(_nameCtrl, 'Transport / Company Name', Icons.business_rounded),
+          _tf(_locCtrl, 'Location', Icons.location_on_rounded),
+          _tf(_gstCtrl, 'GST Number', Icons.receipt_long_rounded),
+          const SizedBox(height: 8),
+          const Align(alignment: Alignment.centerLeft, child: Text('Vehicles',
+              style: TextStyle(fontWeight: FontWeight.w800,
+                  color: Color(0xFF4A148C)))),
+          const SizedBox(height: 8),
+          for (int i = 0; i < _rows.length; i++) _vehicleRow(i),
+          Align(alignment: Alignment.centerLeft, child: TextButton.icon(
+            onPressed: () => setState(() => _rows.add(_VehicleRow())),
+            icon: const Icon(Icons.add_circle_outline_rounded, color: _accent),
+            label: const Text('Add vehicle',
+                style: TextStyle(color: _accent, fontWeight: FontWeight.w700)))),
+        ])),
+        if (_error != null) ...[
+          Align(alignment: Alignment.centerLeft, child: Text(_error!,
+              style: TextStyle(color: Colors.red.shade700, fontSize: 12))),
+          const SizedBox(height: 8),
+        ],
+        SizedBox(width: double.infinity, child: ElevatedButton(
+          onPressed: _saving ? null : _save,
+          style: ElevatedButton.styleFrom(
+            backgroundColor: _accent, foregroundColor: Colors.white,
+            padding: const EdgeInsets.symmetric(vertical: 16),
+            shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14))),
+          child: _saving
+              ? const SizedBox(width: 20, height: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+              : const Text('Save changes',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)))),
+      ])),
+    );
+  }
+
+  Widget _vehicleRow(int i) {
+    final row = _rows[i];
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.grey.shade200)),
+      child: Column(children: [
+        Row(children: [
+          Expanded(child: TextField(
+            controller: row.numberCtrl,
+            textCapitalization: TextCapitalization.characters,
+            decoration: const InputDecoration(
+              isDense: true, labelText: 'Vehicle Number',
+              border: OutlineInputBorder()),
+          )),
+          if (_rows.length > 1)
+            IconButton(
+              icon: Icon(Icons.delete_outline_rounded,
+                  color: Colors.red.shade400, size: 20),
+              onPressed: () => setState(() { _rows[i].dispose(); _rows.removeAt(i); })),
+        ]),
+        const SizedBox(height: 8),
+        DropdownButtonFormField<String>(
+          value: row.category, isExpanded: true,
+          decoration: const InputDecoration(isDense: true,
+              labelText: 'Category', border: OutlineInputBorder()),
+          items: _categories.map((c) =>
+              DropdownMenuItem(value: c.$1, child: Text(c.$2))).toList(),
+          onChanged: (v) => setState(() => row.category = v ?? 'truck'),
+        ),
+      ]),
+    );
+  }
+
+  Widget _tf(TextEditingController c, String label, IconData icon) => Padding(
+    padding: const EdgeInsets.only(bottom: 10),
+    child: TextField(controller: c, decoration: InputDecoration(
+      labelText: label,
+      prefixIcon: Icon(icon, size: 18, color: _accent),
+      filled: true, fillColor: Colors.white,
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+    )),
+  );
+}
+
+// ── Set vehicle availability (POST /vehicle-availability/) ──────────────────
+class _VehicleAvailabilitySheet extends StatefulWidget {
+  final String vehicleNumber;
+  final String category;
+  const _VehicleAvailabilitySheet({
+    required this.vehicleNumber, required this.category});
+  @override
+  State<_VehicleAvailabilitySheet> createState() =>
+      _VehicleAvailabilitySheetState();
+}
+
+class _VehicleAvailabilitySheetState extends State<_VehicleAvailabilitySheet> {
+  static const _accent = Color(0xFF7B1FA2);
+  DateTime _date = DateTime.now();
+  TimeOfDay _from = const TimeOfDay(hour: 8, minute: 0);
+  TimeOfDay _to = const TimeOfDay(hour: 18, minute: 0);
+  bool _saving = false;
+  String? _error, _success;
+
+  String _d(DateTime d) =>
+      '${d.year}-${d.month.toString().padLeft(2,'0')}-${d.day.toString().padLeft(2,'0')}';
+  String _t(TimeOfDay t) =>
+      '${t.hour.toString().padLeft(2,'0')}:${t.minute.toString().padLeft(2,'0')}:00';
+
+  Future<void> _pickDate() async {
+    final picked = await showDatePicker(context: context,
+      initialDate: _date,
+      firstDate: DateTime.now().subtract(const Duration(days: 1)),
+      lastDate: DateTime.now().add(const Duration(days: 365)));
+    if (picked != null) setState(() => _date = picked);
+  }
+
+  Future<void> _pickTime(bool from) async {
+    final picked = await showTimePicker(context: context,
+        initialTime: from ? _from : _to);
+    if (picked != null) setState(() => from ? _from = picked : _to = picked);
+  }
+
+  Future<void> _save() async {
+    setState(() { _saving = true; _error = null; _success = null; });
+    try {
+      final res = await WarehouseManagerService.setVehicleAvailability(
+        vehicleNumber: widget.vehicleNumber,
+        availableDate: _d(_date),
+        availableFrom: _t(_from),
+        availableTo: _t(_to),
+      );
+      if (!mounted) return;
+      if (res['success'] == true) {
+        setState(() { _saving = false;
+          _success = 'Availability saved for ${widget.vehicleNumber}'; });
+      } else {
+        setState(() { _saving = false;
+          _error = res['message']?.toString() ?? 'Could not save'; });
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() { _saving = false; _error = ApiService.friendlyError(e); });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: const BoxDecoration(color: Color(0xFFF3F0FF),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+      child: SafeArea(top: false, child: Column(
+        mainAxisSize: MainAxisSize.min, children: [
+        Center(child: Container(
+          margin: const EdgeInsets.only(bottom: 14),
+          width: 40, height: 4,
+          decoration: BoxDecoration(color: Colors.grey.shade400,
+              borderRadius: BorderRadius.circular(2)))),
+        Row(children: [
+          Icon(vehicleCategoryIcon(widget.category), color: _accent),
+          const SizedBox(width: 8),
+          Expanded(child: Text('Availability · ${widget.vehicleNumber}',
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900,
+                  color: Color(0xFF4A148C)))),
+          IconButton(icon: const Icon(Icons.close_rounded),
+              onPressed: () => Navigator.pop(context)),
+        ]),
+        const SizedBox(height: 8),
+        _pickerTile(Icons.calendar_today_rounded, 'Date', _d(_date), _pickDate),
+        _pickerTile(Icons.schedule_rounded, 'Available from',
+            _from.format(context), () => _pickTime(true)),
+        _pickerTile(Icons.schedule_outlined, 'Available to',
+            _to.format(context), () => _pickTime(false)),
+        if (_error != null) ...[
+          const SizedBox(height: 8),
+          Text(_error!, style: TextStyle(color: Colors.red.shade700, fontSize: 12)),
+        ],
+        if (_success != null) ...[
+          const SizedBox(height: 8),
+          Text(_success!, style: TextStyle(color: Colors.green.shade700,
+              fontSize: 12, fontWeight: FontWeight.w700)),
+        ],
+        const SizedBox(height: 16),
+        SizedBox(width: double.infinity, child: ElevatedButton(
+          onPressed: _saving ? null : _save,
+          style: ElevatedButton.styleFrom(backgroundColor: _accent,
+            foregroundColor: Colors.white,
+            padding: const EdgeInsets.symmetric(vertical: 16),
+            shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14))),
+          child: _saving
+              ? const SizedBox(width: 20, height: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+              : const Text('Save availability',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)))),
+      ])),
+    );
+  }
+
+  Widget _pickerTile(IconData icon, String label, String value, VoidCallback onTap) =>
+    Padding(padding: const EdgeInsets.only(bottom: 10),
+      child: InkWell(onTap: onTap, borderRadius: BorderRadius.circular(12),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+          decoration: BoxDecoration(color: Colors.white,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: Colors.grey.shade200)),
+          child: Row(children: [
+            Icon(icon, size: 18, color: _accent),
+            const SizedBox(width: 12),
+            Text(label, style: const TextStyle(fontWeight: FontWeight.w600,
+                color: Color(0xFF4A148C))),
+            const Spacer(),
+            Text(value, style: const TextStyle(fontWeight: FontWeight.w800,
+                color: Color(0xFF1F2937))),
+            const Icon(Icons.chevron_right_rounded, color: Colors.grey),
+          ]))));
+}
+
+// ── Vehicle booking requests for this warehouse (GET + PATCH decision) ──────
+class _VehicleBookingsSheet extends StatefulWidget {
+  const _VehicleBookingsSheet();
+  @override
+  State<_VehicleBookingsSheet> createState() => _VehicleBookingsSheetState();
+}
+
+class _VehicleBookingsSheetState extends State<_VehicleBookingsSheet> {
+  static const _accent = Color(0xFF7B1FA2);
+  List<Map<String,dynamic>> _bookings = [];
+  bool _loading = true;
+  String? _error;
+  int? _deciding;
+
+  @override
+  void initState() { super.initState(); _load(); }
+
+  Future<void> _load() async {
+    setState(() { _loading = true; _error = null; });
+    try {
+      final list = await WarehouseManagerService.getVehicleBookings();
+      if (mounted) setState(() { _bookings = list; _loading = false; });
+    } catch (e) {
+      if (mounted) setState(() {
+        _error = ApiService.friendlyError(e); _loading = false; });
+    }
+  }
+
+  Future<void> _decide(Map<String,dynamic> b, String status) async {
+    final id = (b['id'] is num) ? (b['id'] as num).toInt() : null;
+    if (id == null) return;
+    String note = '';
+    if (status == 'accepted') {
+      note = 'Approved! The vehicle will arrive on time.';
+    }
+    setState(() => _deciding = id);
+    try {
+      await WarehouseManagerService.decideVehicleBooking(
+        bookingId: id, status: status, providerNote: note);
+      await _load();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('Booking ${status == "accepted" ? "accepted" : "rejected"}'),
+          backgroundColor: _accent));
+      }
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(ApiService.friendlyError(e)), backgroundColor: Colors.red));
+    } finally {
+      if (mounted) setState(() => _deciding = null);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return DraggableScrollableSheet(
+      initialChildSize: 0.7, minChildSize: 0.4, maxChildSize: 0.92,
+      builder: (_, scrollCtrl) => Container(
+        decoration: const BoxDecoration(color: Color(0xFFF3F0FF),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+        child: Column(children: [
+          Center(child: Container(
+            margin: const EdgeInsets.only(bottom: 12),
+            width: 40, height: 4,
+            decoration: BoxDecoration(color: Colors.grey.shade400,
+                borderRadius: BorderRadius.circular(2)))),
+          Row(children: [
+            const Icon(Icons.event_note_rounded, color: _accent),
+            const SizedBox(width: 8),
+            const Expanded(child: Text('Vehicle Booking Requests',
+                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900,
+                    color: Color(0xFF4A148C)))),
+            IconButton(icon: const Icon(Icons.refresh_rounded, color: _accent),
+                onPressed: _loading ? null : _load),
+          ]),
+          const SizedBox(height: 4),
+          Expanded(child: _loading
+            ? const Center(child: CircularProgressIndicator(color: _accent))
+            : _error != null
+              ? Center(child: Text(_error!,
+                  style: TextStyle(color: Colors.red.shade700)))
+              : _bookings.isEmpty
+                ? Center(child: Text('No booking requests yet',
+                    style: TextStyle(color: Colors.grey.shade600,
+                        fontWeight: FontWeight.w600)))
+                : ListView.builder(
+                    controller: scrollCtrl,
+                    padding: const EdgeInsets.only(bottom: 24),
+                    itemCount: _bookings.length,
+                    itemBuilder: (_, i) => _bookingCard(_bookings[i]))),
+        ]),
+      ),
+    );
+  }
+
+  Widget _bookingCard(Map<String,dynamic> b) {
+    final status = (b['status'] ?? 'pending').toString();
+    final id = (b['id'] is num) ? (b['id'] as num).toInt() : null;
+    final isPending = status == 'pending';
+    final busy = _deciding == id;
+    Color statusColor() {
+      switch (status) {
+        case 'accepted': return Colors.green;
+        case 'rejected': return Colors.red;
+        default: return Colors.orange;
+      }
+    }
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        boxShadow: [BoxShadow(
+            color: Colors.black.withOpacity(0.05), blurRadius: 8)]),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Icon(vehicleCategoryIcon(b['vehicle_category']?.toString() ?? ''),
+              color: _accent, size: 20),
+          const SizedBox(width: 8),
+          Expanded(child: Text(b['vehicle_number']?.toString() ?? '—',
+              style: const TextStyle(fontWeight: FontWeight.w800,
+                  fontSize: 15, color: Color(0xFF1F2937)))),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(color: statusColor().withOpacity(0.12),
+                borderRadius: BorderRadius.circular(8)),
+            child: Text(status.toUpperCase(),
+                style: TextStyle(color: statusColor(),
+                    fontWeight: FontWeight.w800, fontSize: 10))),
+        ]),
+        const SizedBox(height: 8),
+        _row(Icons.person_rounded, b['farmer_name']?.toString() ?? 'Farmer'),
+        _row(Icons.calendar_today_rounded,
+            '${b['booking_date'] ?? ''}  ${b['start_time'] ?? ''} – ${b['end_time'] ?? ''}'),
+        if ((b['farmer_note'] ?? '').toString().isNotEmpty)
+          _row(Icons.sticky_note_2_outlined, b['farmer_note'].toString()),
+        if (isPending) ...[
+          const SizedBox(height: 10),
+          Row(children: [
+            Expanded(child: OutlinedButton(
+              onPressed: busy ? null : () => _decide(b, 'rejected'),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Colors.red,
+                side: const BorderSide(color: Colors.red)),
+              child: const Text('Reject', style: TextStyle(fontWeight: FontWeight.w700)))),
+            const SizedBox(width: 10),
+            Expanded(child: ElevatedButton(
+              onPressed: busy ? null : () => _decide(b, 'accepted'),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.green, foregroundColor: Colors.white),
+              child: busy
+                  ? const SizedBox(width: 16, height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                  : const Text('Accept', style: TextStyle(fontWeight: FontWeight.w700)))),
+          ]),
+        ],
+      ]),
+    );
+  }
+
+  Widget _row(IconData icon, String text) => Padding(
+    padding: const EdgeInsets.only(top: 4),
+    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Icon(icon, size: 14, color: Colors.grey.shade500),
+      const SizedBox(width: 8),
+      Expanded(child: Text(text, style: TextStyle(fontSize: 12.5,
+          color: Colors.grey.shade700))),
+    ]));
 }
 
 // ── Rack status list (GET /api/farmers/warehouse/racks/) ─────────────────

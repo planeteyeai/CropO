@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'dart:async' show unawaited;
 import '../constants/app_strings.dart';
 import 'package:intl/intl.dart';
 import 'package:latlong2/latlong.dart';
@@ -7,7 +6,6 @@ import '../constants/app_constants.dart';
 import '../constants/crop_data.dart';
 import '../services/api_service.dart';
 import '../widgets/common_widgets.dart';
-import '../services/analytics_service.dart';
 import 'map_plot_screen.dart';
 import 'face_auth_screen.dart';
 
@@ -39,6 +37,13 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
 
   String _cropType = '', _cropVariety = '', _irrigation = irrigationTypes[0];
   DateTime _plantDate = DateTime.now();
+  String _soilType = 'Clay Loam';
+  static const Map<String, Map<String, int>> _soilPresets = {
+    'Clay':       {'sand': 23, 'silt': 31, 'clay': 46},
+    'Sandy Loam': {'sand': 47, 'silt': 22, 'clay': 31},
+    'Clay Loam':  {'sand': 29, 'silt': 34, 'clay': 37},
+    'Loam':       {'sand': 51, 'silt': 29, 'clay': 20},
+  };
 
   // Face enroll state — shown after registration succeeds
   bool _showFaceEnroll  = false;
@@ -70,6 +75,10 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
         district: _district.text.trim(), state: _state.text.trim(),
         cropType: _cropType, cropVariety: _cropVariety,
         plantationDate: dateStr, irrigationType: _irrigation,
+        soilType: _soilType,
+        sandPct: _soilPresets[_soilType]!['sand']!,
+        siltPct: _soilPresets[_soilType]!['silt']!,
+        clayPct: _soilPresets[_soilType]!['clay']!,
       );
 
       // Extract farmer_id from registration response
@@ -123,18 +132,6 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
       // ── Step 3: Proceed directly to dashboard — skip face enroll at registration
       // User can register face later from Profile Settings.
       setState(() { _loading = false; _showMap = false; });
-
-      // Analytics: log registration + plot added with geo data
-      unawaited(AnalyticsService.instance.logSignUp(method: 'phone'));
-      unawaited(AnalyticsService.instance.logPlotAdded(
-        cropType: _cropType,
-        irrigationType: _irrigation,
-        state: _state.text.trim(),
-        district: _district.text.trim(),
-        taluka: _taluka.text.trim(),
-        village: _village.text.trim(),
-      ));
-
       widget.onComplete(completeData);
     } catch (e) {
       setState(() { _loading = false; _error = ApiService.friendlyError(e); _showMap = false; });
@@ -339,6 +336,47 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
 
             IrrigationSelector(options: irrigationTypes, selected: _irrigation,
               onSelect: (v) => setState(() => _irrigation = v)),
+            const SizedBox(height: 20),
+
+            // ─── Soil Type ────────────────────────────────────────
+            Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Padding(
+                padding: EdgeInsets.only(left: 8, bottom: 8),
+                child: Text('SOIL TYPE',
+                    style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900,
+                        color: AppColors.textLight, letterSpacing: 1.5)),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(24),
+                    border: Border.all(color: AppColors.borderLight, width: 2)),
+                child: DropdownButtonHideUnderline(
+                  child: DropdownButton<String>(
+                    value: _soilType,
+                    isExpanded: true,
+                    icon: const Icon(Icons.expand_more, color: AppColors.textLight),
+                    style: const TextStyle(fontWeight: FontWeight.w700,
+                        color: AppColors.textDark, fontSize: 14),
+                    items: _soilPresets.keys.map((soil) => DropdownMenuItem(
+                      value: soil, child: Text(soil),
+                    )).toList(),
+                    onChanged: (v) => setState(() => _soilType = v ?? _soilType),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 5),
+              Padding(
+                padding: const EdgeInsets.only(left: 8),
+                child: Builder(builder: (ctx) {
+                  final s = _soilPresets[_soilType]!;
+                  return Text('Sand ${s['sand']}%  ·  Silt ${s['silt']}%  ·  Clay ${s['clay']}%',
+                      style: TextStyle(fontSize: 11, color: Colors.grey.shade500,
+                          fontWeight: FontWeight.w600));
+                }),
+              ),
+            ]),
             const SizedBox(height: 32),
 
             PrimaryButton(

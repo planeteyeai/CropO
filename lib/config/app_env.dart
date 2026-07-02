@@ -66,4 +66,9 @@ class AppEnv {
   static String get googleTtsApiKey => _trimmed('GOOGLE_TTS_API_KEY') ?? '';
   static bool get googleTtsConfigured => googleTtsApiKey.isNotEmpty;
 
+  /// Sarvam AI Text-to-Speech (bulbul:v3) — primary TTS for Assist.
+  /// Add SARVAM_API_KEY to your .env file. NEVER hardcode the key in source.
+  static String get sarvamApiKey => _trimmed('SARVAM_API_KEY') ?? '';
+  static bool get sarvamConfigured => sarvamApiKey.isNotEmpty;
+
 }

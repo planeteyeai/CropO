@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as dev;
 import 'package:http/http.dart' as http;
@@ -8,51 +7,20 @@ import '../constants/app_constants.dart';
 // ═══════════════════════════════════════════════════════════════════════════
 //  WATER REMAIN API
 //
-//  POST https://cropoappapis.up.railway.app/water-remain-per-day
+//  GET https://cropoappapis.up.railway.app/water-remain-per-day
 //
-//  Multipart form-data:
-//    kml_file    — KML generated from the field polygon (required)
-//    crop_name   — e.g. "grapes" (query param)
-//    start_date  — YYYY-MM-DD  (query param)
-//    end_date    — YYYY-MM-DD  (query param)
-//    sand_pct    — from SoilData (optional query param)
-//    silt_pct    — from SoilData (optional query param)
-//    clay_pct    — from SoilData (optional query param)
+//  Query params:
+//    crop_name   — e.g. "grapes"
+//    start_date  — YYYY-MM-DD
+//    end_date    — YYYY-MM-DD
+//    lat         — field centroid latitude
+//    lon         — field centroid longitude
 //
-//  Response: JSON with plot summary + time_series array of daily entries,
-//  each with 24 hourly_steps showing ETo loss and running water balance.
+//  Response: JSON with plot summary + time_series array of daily entries.
 // ═══════════════════════════════════════════════════════════════════════════
 
 class WaterBalanceApi {
   static String get _base => AppEnv.plotLayerBaseUrl;
-
-  // ── Build a minimal KML from the field polygon ──────────────────────────
-  static String _polygonToKml(List<List<double>> polygon, String name) {
-    final coords = polygon
-        .map((p) => '${p[1]},${p[0]},0')  // KML is lng,lat,alt
-        .join('\n              ');
-    // Close the ring if needed
-    final first = polygon.first;
-    final last  = polygon.last;
-    final closed = (first[0] == last[0] && first[1] == last[1])
-        ? ''
-        : '\n              ${first[1]},${first[0]},0';
-    return '''<?xml version="1.0" encoding="UTF-8"?>
-<kml xmlns="http://www.opengis.net/kml/2.2">
-  <Placemark>
-    <name>$name</name>
-    <Polygon>
-      <outerBoundaryIs>
-        <LinearRing>
-          <coordinates>
-              $coords$closed
-          </coordinates>
-        </LinearRing>
-      </outerBoundaryIs>
-    </Polygon>
-  </Placemark>
-</kml>''';
-  }
 
   /// Fetch a 30-day water balance ending today for [field].
   ///
@@ -68,35 +36,35 @@ class WaterBalanceApi {
     final endDate   = _fmt(now);
     final startDate = _fmt(now.subtract(const Duration(days: 29)));
 
-    final kml     = _polygonToKml(field.polygon, field.plotNameForAnalysis);
-    final kmlBytes = utf8.encode(kml);
+    // Centroid of the field polygon
+    final lats = field.polygon.map((p) => p[0]);
+    final lngs = field.polygon.map((p) => p[1]);
+    final lat  = lats.reduce((a, b) => a + b) / field.polygon.length;
+    final lon  = lngs.reduce((a, b) => a + b) / field.polygon.length;
 
-    // Build URL with query params
     final params = <String, String>{
       'crop_name':  field.crop,
+      'plot_name':  field.plotNameForAnalysis,
       'start_date': startDate,
       'end_date':   endDate,
+      'lat':        lat.toStringAsFixed(6),
+      'lon':        lon.toStringAsFixed(6),
     };
 
     final uri = Uri.parse('$_base/water-remain-per-day')
         .replace(queryParameters: params);
 
-    dev.log('► POST /water-remain-per-day  crop=${field.crop}  $startDate→$endDate');
+    dev.log('► GET /water-remain-per-day  crop=${field.crop}  $startDate→$endDate  lat=$lat lon=$lon');
 
-    final req = http.MultipartRequest('POST', uri)
-      ..headers['Accept'] = 'application/json'
-      ..files.add(http.MultipartFile.fromBytes(
-        'kml_file',
-        kmlBytes,
-        filename: '${field.plotNameForAnalysis}.kml',
-      ));
+    final response = await http
+        .get(uri, headers: {'Accept': 'application/json'})
+        .timeout(const Duration(seconds: 60));
 
-    final streamed = await req.send().timeout(const Duration(seconds: 60));
-    final body     = await streamed.stream.bytesToString();
+    final body = response.body;
 
-    if (streamed.statusCode != 200) {
+    if (response.statusCode != 200) {
       throw WaterRemainException(
-          'API ${streamed.statusCode}: ${body.substring(0, body.length.clamp(0, 300))}');
+          'API ${response.statusCode}: ${body.substring(0, body.length.clamp(0, 300))}');
     }
 
     final json = jsonDecode(body) as Map<String, dynamic>;
@@ -200,6 +168,10 @@ class WaterDayEntry {
   final double? ndmi;
   final bool    hasNdmiImage;
   final List<WaterHourStep> hourlySteps;
+  // Extra daily summary fields from API
+  final double  totalWaterEvaporation;
+  final double  totalWaterRemainDay;
+  final double  averageEtoMm;
 
   const WaterDayEntry({
     required this.date,
@@ -213,6 +185,9 @@ class WaterDayEntry {
     this.ndmi,
     required this.hasNdmiImage,
     required this.hourlySteps,
+    this.totalWaterEvaporation = 0,
+    this.totalWaterRemainDay   = 0,
+    this.averageEtoMm          = 0,
   });
 
   /// Friendly short date label (e.g. "May 3").
@@ -240,6 +215,9 @@ class WaterDayEntry {
       hasNdmiImage:       j['has_ndmi_image'] == true,
       hourlySteps:        steps.map((e) => WaterHourStep.fromJson(
                               e as Map<String, dynamic>)).toList(),
+      totalWaterEvaporation: (j['total_water_evaporation'] as num?)?.toDouble() ?? 0,
+      totalWaterRemainDay:   (j['total_water_remain_a_day'] as num?)?.toDouble() ?? 0,
+      averageEtoMm:          (j['average_eto_mm'] as num?)?.toDouble() ?? 0,
     );
   }
 }

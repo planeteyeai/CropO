@@ -346,14 +346,10 @@ CropFamily _classify(String cropType, [String? fieldName]) {
       s.contains('dill')      || s.contains('thyme')     || s.contains('parsley'))
     return CropFamily.herb;
 
-  // Coffee / kafi — use tea bitmap animation (similar dense plantation look)
-  if (s.contains('coffee') || s.contains('kafi') || s.contains('kaphi') ||
-      s.contains('cacao')  || s.contains('cocoa'))
-    return CropFamily.teaBitmap;
-
   // Tree-like plantation crops with no dedicated animation → tree canopy
   if (s.contains('neem')    || s.contains('arecanut')  || s.contains('areca') ||
-      s.contains('rubber')  || s.contains('tobacco')   ||
+      s.contains('rubber')    || s.contains('coffee') || s.contains('cacao') ||
+      s.contains('tobacco')   ||
       s.contains('nutmeg')  || s.contains('clove'))
     return CropFamily.tree;
 
@@ -475,6 +471,8 @@ class _CropFieldLayerState extends State<CropFieldLayer>
   ui.Image? _bitmapImg;
   ui.Image? _seedlingImg;
   ui.Image? _grapeRowImg;
+  ui.Image? _teaFallbackImg;   // guaranteed fallback so a plot is never blank
+  List<_Plant> _teaFallbackPlants = [];
   bool _usesBitmap = false;
 
   /// True if the plantation date is within 21 days of today.
@@ -537,6 +535,19 @@ class _CropFieldLayerState extends State<CropFieldLayer>
   }
 
   void _rebuild() {
+    // Always preload the tea fallback bitmap + a grid, so that ANY crop that
+    // would otherwise render nothing can fall back to a tea animation.
+    _ImgCache.get('assets/crops/tea_plant.png').then((img) {
+      if (mounted) setState(() => _teaFallbackImg = img);
+    });
+    if (_teaFallbackPlants.isEmpty && widget.polygon.length >= 3) {
+      _teaFallbackPlants = _buildGrid(
+        widget.polygon,
+        widget.rowSpacingM > 0 ? widget.rowSpacingM : 0.6,
+        widget.plantSpacingM > 0 ? widget.plantSpacingM : 0.5,
+      );
+    }
+
     // ── Seedling stage override ───────────────────────────────────────────
     // If planted within 21 days, show the seedling image across the whole field
     if (_isSeedlingStage) {
@@ -557,15 +568,6 @@ class _CropFieldLayerState extends State<CropFieldLayer>
     }
 
     _family = _classify(widget.cropType, widget.fieldName);
-
-    // ── Universal fallback: any crop not matched → treat as teaBitmap ──
-    // This prevents the diagonal stripe pattern for unknown crops.
-    // All known crop families — anything NOT here gets teaBitmap fallback
-    final _knownFamilies = CropFamily.values.toSet()..remove(CropFamily.grass);
-    if (!_knownFamilies.contains(_family)) {
-      _family = CropFamily.teaBitmap; // show tea plant animation for unknown crops
-    }
-
     _usesBitmap = _family == CropFamily.corn || _family == CropFamily.wheat || _family == CropFamily.grape || _family == CropFamily.brinjal || _family == CropFamily.tomato || _family == CropFamily.pepper;
     // Attach to (or switch to) the shared clock for this crop family.
     // All fields of the same family will share one AnimationController,
@@ -820,9 +822,9 @@ class _CropFieldLayerState extends State<CropFieldLayer>
       _ImgCache.get(path)
           .then((img) { if (mounted) setState(() => _bitmapImg = img); });
     } else {
-      // Universal fallback — use tea/seedling plant so no crop shows
-      // as blank stripes. Tea plant works well for any unknown leafy crop.
-      _usesBitmap = true;
+      // All remaining crops (sunflower, mustard, rice, legume, veggie, herb,
+      // grass, tree, cotton, tuber, etc.) that have no dedicated bitmap fall
+      // back to tea_plant so the animated orchard-tile renderer always fires.
       _ImgCache.get('assets/crops/tea_plant.png')
           .then((img) { if (mounted) setState(() => _bitmapImg = img); });
     }
@@ -872,9 +874,62 @@ class _CropFieldLayerState extends State<CropFieldLayer>
     }
   }
 
+  /// Guaranteed fallback: renders a tea field so a plot is NEVER blank.
+  /// Accepts the MapCamera already read at build() level so the clip is
+  /// always current (MapCamera.of called inside AnimatedBuilder.builder
+  /// uses a child context not registered as a dependent of the map).
+  Widget _teaFallback(MapCamera cam) {
+    if (widget.polygon.length < 3) return const SizedBox.shrink();
+    final polyPx = _projectPoly(widget.polygon, cam);
+    final mpp = _mpp(
+      widget.polygon.map((e) => e.latitude).reduce((a, b) => a + b) /
+          widget.polygon.length,
+      cam.zoom,
+    );
+    final src  = _teaFallbackPlants.isNotEmpty ? _teaFallbackPlants : _plants;
+    final skip = src.length <= 100 ? 1 : src.length <= 400 ? 2 : src.length <= 2000 ? 4 : 8;
+    final px   = <_PxPlant>[];
+    for (int i = 0; i < src.length; i += skip) {
+      final sp = cam.latLngToScreenPoint(src[i].ll);
+      px.add(_PxPlant(Offset(sp.x.toDouble(), sp.y.toDouble()), src[i]));
+    }
+    return IgnorePointer(
+      child: AnimatedBuilder(
+        animation: Listenable.merge([_windCtrl, _rustleCtrl]),
+        builder: (_, __) => ClipPath(
+          clipper: _PolygonClipper(polyPx),
+          child: CustomPaint(
+            painter: _FieldPainter(
+              family:        CropFamily.teaBitmap,
+              polygonPx:     polyPx,
+              plants:        px,
+              wind:          _windCtrl.value,
+              rustle:        _rustleCtrl.value,
+              windSpeedMs:   widget.windSpeedMs,
+              windDeg:       widget.windDeg,
+              mpp:           mpp,
+              bitmapImg:     _teaFallbackImg,
+              customImg:     null,
+              seedlingImg:   null,
+              grapeRowImg:   null,
+              heatmapActive: widget.heatmapActive,
+            ),
+            size: Size.infinite,
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (widget.polygon.length < 3) return const SizedBox.shrink();
+
+    // Read MapCamera at build() level so Flutter registers this widget as a
+    // dependent of the map — every pan/zoom triggers rebuild with fresh camera.
+    // Must be before any _teaFallback(cam) early-return calls below.
+    final cam = MapCamera.of(context);
+
     // Screen-space renderers (grape, cabbage, etc.) don't use the plant grid.
     const screenSpace = {
       CropFamily.cabbage, CropFamily.marigold,
@@ -887,18 +942,18 @@ class _CropFieldLayerState extends State<CropFieldLayer>
       CropFamily.apple, CropFamily.banana, CropFamily.coconut,
     };
     if (_plants.isEmpty && !screenSpace.contains(_family)) {
-      return const SizedBox.shrink();
+      return _teaFallback(cam);
     }
     // Wait for custom image to load before painting
     if (widget.imagePath != null && _customImg == null) {
-      return const SizedBox.shrink();
+      return _teaFallback(cam);
     }
     // Only wait for bitmap if this family truly needs it (wheat/corn PNGs).
     // All screen-space renderers (grape, cabbage, marigold, sesame, tomato,
     // mango-fallback) draw without bitmaps so they must NOT be blocked.
     // If in seedling stage, wait for the seedling image
     if (_isSeedlingStage) {
-      if (_seedlingImg == null) return const SizedBox.shrink();
+      if (_seedlingImg == null) return _teaFallback(cam);
     } else if (_usesBitmap && widget.imagePath == null && _bitmapImg == null &&
         _family != CropFamily.cabbage  &&
         _family != CropFamily.marigold && _family != CropFamily.sesame  &&
@@ -918,80 +973,61 @@ class _CropFieldLayerState extends State<CropFieldLayer>
         _family != CropFamily.sugarcaneBitmap   &&
         _family != CropFamily.apple    && _family != CropFamily.banana   &&
         _family != CropFamily.coconut) {
-      return const SizedBox.shrink();
+      return _teaFallback(cam);
     }
 
-    // ── CRITICAL: read MapCamera here at build() level ───────────────────
-    // This context IS registered as an InheritedWidget dependent of the map,
-    // so Flutter calls build() on EVERY camera change (pan, pinch, fling,
-    // rotation). All pixel projection happens here — never inside a builder
-    // callback — so positions are always frame-accurate.
-    final cam = MapCamera.of(context);
+    // ── Density skip: draw every Nth plant for performance ─────────────────
+    final skip = _densitySkip;
 
-    // Project all geo-coordinates to current screen pixels
+    // Pre-project the polygon and plants once per build() (= once per camera
+    // change or setState), then reuse the result inside AnimatedBuilder.
     final polyPx = _projectPoly(widget.polygon, cam);
     final mpp = _mpp(
       widget.polygon.map((e) => e.latitude).reduce((a, b) => a + b) /
           widget.polygon.length,
       cam.zoom,
     );
-    // ── Density skip: draw every Nth plant for performance ─────────────────
-    final skip = _densitySkip;
 
-    // Texture mode (> 2000 plants): skip individual plant rendering entirely.
-    // For bitmap families, fall through to the normal bitmap renderer which
-    // tiles images and doesn't depend on _plants count.
-    // Only use stripe texture for pure vector families on huge fields.
-    final _bitmapFamilies = {
-      CropFamily.teaBitmap, CropFamily.bambooBitmap, CropFamily.cottonBitmap,
-      CropFamily.cabbageBitmap, CropFamily.cauliflowerBitmap,
-      CropFamily.wheatBitmap, CropFamily.sugarcaneBitmap,
-      CropFamily.mango, CropFamily.pomegranate, CropFamily.apple,
-      CropFamily.banana, CropFamily.coconut, CropFamily.lychee,
-      CropFamily.kiwi, CropFamily.okra, CropFamily.sweetlime,
-      CropFamily.strawberry, CropFamily.watermelon,
-    };
-    if (skip == -1 && !_bitmapFamilies.contains(_family)) {
+    // Texture mode (> 2000 plants): for bitmap families use the proper
+    // bitmap orchard renderer — no stripe texture for those.
+    // Only use stripe texture for pure vector families with no bitmap loaded.
+    if (skip == -1 && !screenSpace.contains(_family) &&
+        _bitmapImg == null && _customImg == null) {
       return IgnorePointer(
-        child: ClipPath(
-          clipper: _PolygonClipper(polyPx),
-          child: CustomPaint(
-            painter: _TextureFieldPainter(polyPx, _family),
-            size: Size.infinite,
+        child: AnimatedBuilder(
+          animation: _windCtrl,
+          builder: (_, __) => ClipPath(
+            clipper: _PolygonClipper(polyPx),
+            child: CustomPaint(
+              painter: _TextureFieldPainter(polyPx, _family),
+              size: Size.infinite,
+            ),
           ),
         ),
       );
     }
 
-    // Apply density skip — only project every Nth plant
-    final px = <_PxPlant>[];
+    // Pre-project plants once per build (camera change), reused each frame.
+    // If skip is -1 (texture mode bypassed for bitmap families), use skip=8
+    // so we still render a reasonable number of plants.
+    final effectiveSkip = (skip == -1) ? 8 : skip;
+    final plants = <_PxPlant>[];
     for (int i = 0; i < _plants.length; i++) {
-      if (i % skip != 0) continue;
+      if (i % effectiveSkip != 0) continue;
       final sp = cam.latLngToScreenPoint(_plants[i].ll);
-      px.add(_PxPlant(Offset(sp.x.toDouble(), sp.y.toDouble()), _plants[i]));
+      plants.add(_PxPlant(Offset(sp.x.toDouble(), sp.y.toDouble()), _plants[i]));
     }
 
-    // ── NO MobileLayerTransformer ────────────────────────────────────────
-    // MobileLayerTransformer applies an additional Transform (translation +
-    // scale) that is computed SEPARATELY from latLngToScreenPoint(). During
-    // a pinch gesture the two transforms diverge for several frames, which
-    // is exactly what causes the "floating" artefact. By omitting it and
-    // painting directly in screen space (which latLngToScreenPoint already
-    // returns) the overlay is always pixel-perfect.
-    //
-    // We use a plain IgnorePointer → ClipPath → CustomPaint stack.
-    // The ClipPath is the hard polygon boundary — nothing can ever paint
-    // outside it regardless of sway animation values.
     return IgnorePointer(
-      child: ClipPath(
-        clipper: _PolygonClipper(polyPx),
-        child: AnimatedBuilder(
-          animation: Listenable.merge([_windCtrl, _rustleCtrl]),
-          builder: (context, _) => CustomPaint(
+      child: AnimatedBuilder(
+        animation: Listenable.merge([_windCtrl, _rustleCtrl]),
+        builder: (_, __) => ClipPath(
+          clipper: _PolygonClipper(polyPx),
+          child: CustomPaint(
             painter: _FieldPainter(
               family:        _family,
               polygonPx:     polyPx,
-              plants:        px,
+              plants:        plants,
               wind:          _windCtrl.value,
               rustle:        _rustleCtrl.value,
               windSpeedMs:   widget.windSpeedMs,
@@ -1176,10 +1212,6 @@ class _FieldPainter extends CustomPainter {
       canvas.clipPath(clip);
       _drawGrapeBitmapField(canvas, bounds, clip, heatmapActive: heatmapActive);
       canvas.restore();
-      canvas.drawPath(clip, Paint()
-        ..color = const Color(0xFF76FF03).withOpacity(0.50)
-        ..strokeWidth = 1.6
-        ..style = PaintingStyle.stroke);
       return;
     }
 
@@ -1189,10 +1221,6 @@ class _FieldPainter extends CustomPainter {
       canvas.clipPath(clip);
       _drawBrinjalBitmapField(canvas, bounds, clip, heatmapActive: heatmapActive);
       canvas.restore();
-      canvas.drawPath(clip, Paint()
-        ..color = const Color(0xFF76FF03).withOpacity(0.50)
-        ..strokeWidth = 1.6
-        ..style = PaintingStyle.stroke);
       return;
     }
 
@@ -1202,10 +1230,6 @@ class _FieldPainter extends CustomPainter {
       canvas.clipPath(clip);
       _drawPepperBitmapField(canvas, bounds, clip, heatmapActive: heatmapActive);
       canvas.restore();
-      canvas.drawPath(clip, Paint()
-        ..color = const Color(0xFF76FF03).withOpacity(0.50)
-        ..strokeWidth = 1.6
-        ..style = PaintingStyle.stroke);
       return;
     }
 
@@ -1215,10 +1239,6 @@ class _FieldPainter extends CustomPainter {
       canvas.clipPath(clip);
       _drawCabbageField(canvas, bounds, size, clip, heatmapActive: heatmapActive);
       canvas.restore();
-      canvas.drawPath(clip, Paint()
-        ..color = const Color(0xFF76FF03).withOpacity(0.50)
-        ..strokeWidth = 1.6
-        ..style = PaintingStyle.stroke);
       return;
     }
 
@@ -1228,10 +1248,6 @@ class _FieldPainter extends CustomPainter {
       canvas.clipPath(clip);
       _drawMarigoldField(canvas, bounds, size, clip, heatmapActive: heatmapActive);
       canvas.restore();
-      canvas.drawPath(clip, Paint()
-        ..color = const Color(0xFF76FF03).withOpacity(0.50)
-        ..strokeWidth = 1.6
-        ..style = PaintingStyle.stroke);
       return;
     }
 
@@ -1241,10 +1257,6 @@ class _FieldPainter extends CustomPainter {
       canvas.clipPath(clip);
       _drawSesameField(canvas, bounds, size, clip, heatmapActive: heatmapActive);
       canvas.restore();
-      canvas.drawPath(clip, Paint()
-        ..color = const Color(0xFF76FF03).withOpacity(0.50)
-        ..strokeWidth = 1.6
-        ..style = PaintingStyle.stroke);
       return;
     }
 
@@ -1256,10 +1268,6 @@ class _FieldPainter extends CustomPainter {
         _drawMangoBitmapOrchard(canvas, bounds, clip);
         canvas.restore();
       }
-      canvas.drawPath(clip, Paint()
-        ..color = const Color(0xFF76FF03).withOpacity(0.40)
-        ..strokeWidth = 1.6
-        ..style = PaintingStyle.stroke);
       return;
     }
 
@@ -1271,10 +1279,6 @@ class _FieldPainter extends CustomPainter {
         _drawMangoBitmapOrchard(canvas, bounds, clip);
         canvas.restore();
       }
-      canvas.drawPath(clip, Paint()
-        ..color = const Color(0xFF8BC34A).withOpacity(0.42)
-        ..strokeWidth = 1.6
-        ..style = PaintingStyle.stroke);
       return;
     }
 
@@ -1286,10 +1290,6 @@ class _FieldPainter extends CustomPainter {
         _drawMangoBitmapOrchard(canvas, bounds, clip);
         canvas.restore();
       }
-      canvas.drawPath(clip, Paint()
-        ..color = const Color(0xFFD4A017).withOpacity(0.40)
-        ..strokeWidth = 1.6
-        ..style = PaintingStyle.stroke);
       return;
     }
 
@@ -1301,10 +1301,6 @@ class _FieldPainter extends CustomPainter {
         _drawMangoBitmapOrchard(canvas, bounds, clip);
         canvas.restore();
       }
-      canvas.drawPath(clip, Paint()
-        ..color = const Color(0xFFF5F5DC).withOpacity(0.45)
-        ..strokeWidth = 1.6
-        ..style = PaintingStyle.stroke);
       return;
     }
 
@@ -1316,10 +1312,6 @@ class _FieldPainter extends CustomPainter {
         _drawMangoBitmapOrchard(canvas, bounds, clip);
         canvas.restore();
       }
-      canvas.drawPath(clip, Paint()
-        ..color = const Color(0xFF558B2F).withOpacity(0.42)
-        ..strokeWidth = 1.6
-        ..style = PaintingStyle.stroke);
       return;
     }
 
@@ -1331,10 +1323,6 @@ class _FieldPainter extends CustomPainter {
         _drawMangoBitmapOrchard(canvas, bounds, clip);
         canvas.restore();
       }
-      canvas.drawPath(clip, Paint()
-        ..color = const Color(0xFF1B5E20).withOpacity(0.45)
-        ..strokeWidth = 1.6
-        ..style = PaintingStyle.stroke);
       return;
     }
 
@@ -1346,10 +1334,6 @@ class _FieldPainter extends CustomPainter {
         _drawMangoBitmapOrchard(canvas, bounds, clip);
         canvas.restore();
       }
-      canvas.drawPath(clip, Paint()
-        ..color = const Color(0xFF76FF03).withOpacity(0.40)
-        ..strokeWidth = 1.6
-        ..style = PaintingStyle.stroke);
       return;
     }
 
@@ -1361,10 +1345,6 @@ class _FieldPainter extends CustomPainter {
         _drawMangoBitmapOrchard(canvas, bounds, clip);
         canvas.restore();
       }
-      canvas.drawPath(clip, Paint()
-        ..color = const Color(0xFFF5F5F5).withOpacity(0.50)
-        ..strokeWidth = 1.6
-        ..style = PaintingStyle.stroke);
       return;
     }
 
@@ -1376,10 +1356,6 @@ class _FieldPainter extends CustomPainter {
         _drawMangoBitmapOrchard(canvas, bounds, clip);
         canvas.restore();
       }
-      canvas.drawPath(clip, Paint()
-        ..color = const Color(0xFF8BC34A).withOpacity(0.42)
-        ..strokeWidth = 1.6
-        ..style = PaintingStyle.stroke);
       return;
     }
 
@@ -1391,10 +1367,6 @@ class _FieldPainter extends CustomPainter {
         _drawMangoBitmapOrchard(canvas, bounds, clip);
         canvas.restore();
       }
-      canvas.drawPath(clip, Paint()
-        ..color = const Color(0xFF33691E).withOpacity(0.45)
-        ..strokeWidth = 1.6
-        ..style = PaintingStyle.stroke);
       return;
     }
 
@@ -1406,10 +1378,6 @@ class _FieldPainter extends CustomPainter {
         _drawMangoBitmapOrchard(canvas, bounds, clip);
         canvas.restore();
       }
-      canvas.drawPath(clip, Paint()
-        ..color = const Color(0xFF558B2F).withOpacity(0.42)
-        ..strokeWidth = 1.6
-        ..style = PaintingStyle.stroke);
       return;
     }
 
@@ -1421,10 +1389,6 @@ class _FieldPainter extends CustomPainter {
         _drawMangoBitmapOrchard(canvas, bounds, clip);
         canvas.restore();
       }
-      canvas.drawPath(clip, Paint()
-        ..color = const Color(0xFFE91E63).withOpacity(0.38)
-        ..strokeWidth = 1.6
-        ..style = PaintingStyle.stroke);
       return;
     }
 
@@ -1436,10 +1400,6 @@ class _FieldPainter extends CustomPainter {
         _drawMangoBitmapOrchard(canvas, bounds, clip);
         canvas.restore();
       }
-      canvas.drawPath(clip, Paint()
-        ..color = const Color(0xFF00C853).withOpacity(0.45)
-        ..strokeWidth = 1.6
-        ..style = PaintingStyle.stroke);
       return;
     }
 
@@ -1451,10 +1411,6 @@ class _FieldPainter extends CustomPainter {
         _drawMangoBitmapOrchard(canvas, bounds, clip);
         canvas.restore();
       }
-      canvas.drawPath(clip, Paint()
-        ..color = const Color(0xFFFF4081).withOpacity(0.40)
-        ..strokeWidth = 1.6
-        ..style = PaintingStyle.stroke);
       return;
     }
 
@@ -1466,10 +1422,6 @@ class _FieldPainter extends CustomPainter {
         _drawMangoBitmapOrchard(canvas, bounds, clip);
         canvas.restore();
       }
-      canvas.drawPath(clip, Paint()
-        ..color = const Color(0xFFFF1744).withOpacity(0.35)
-        ..strokeWidth = 1.6
-        ..style = PaintingStyle.stroke);
       return;
     }
 
@@ -1481,10 +1433,6 @@ class _FieldPainter extends CustomPainter {
         _drawMangoBitmapOrchard(canvas, bounds, clip);
         canvas.restore();
       }
-      canvas.drawPath(clip, Paint()
-        ..color = const Color(0xFF76FF03).withOpacity(0.40)
-        ..strokeWidth = 1.6
-        ..style = PaintingStyle.stroke);
       return;
     }
 
@@ -1496,10 +1444,6 @@ class _FieldPainter extends CustomPainter {
         _drawMangoBitmapOrchard(canvas, bounds, clip);
         canvas.restore();
       }
-      canvas.drawPath(clip, Paint()
-        ..color = const Color(0xFF76FF03).withOpacity(0.40)
-        ..strokeWidth = 1.6
-        ..style = PaintingStyle.stroke);
       return;
     }
 
@@ -1511,10 +1455,6 @@ class _FieldPainter extends CustomPainter {
         _drawMangoBitmapOrchard(canvas, bounds, clip);
         canvas.restore();
       }
-      canvas.drawPath(clip, Paint()
-        ..color = const Color(0xFF76FF03).withOpacity(0.40)
-        ..strokeWidth = 1.6
-        ..style = PaintingStyle.stroke);
       return;
     }
 
@@ -1524,15 +1464,28 @@ class _FieldPainter extends CustomPainter {
       canvas.clipPath(clip);
       _drawTomatoBitmapField(canvas, bounds, clip, heatmapActive: heatmapActive);
       canvas.restore();
-      canvas.drawPath(clip, Paint()
-        ..color = const Color(0xFF76FF03).withOpacity(0.50)
-        ..strokeWidth = 1.6
-        ..style = PaintingStyle.stroke);
       return;
     }
 
-    // ── 1. Soil base — skipped when heatmap is active so the heat-map
-    //    tile below shows through and merges with the crop animation.
+    // ── Generic families (corn, cotton, rice, sunflower, mustard, legume,
+    //    veggie, herb, grass, tree, tuber, etc.)
+    //    If a bitmap image is loaded → use the orchard-tile renderer (same
+    //    as mango/tea).  If no bitmap is ready yet → fall back to the
+    //    vector plant renderer so there is always something visible.
+    if (bitmapImg != null || customImg != null) {
+      canvas.save();
+      canvas.clipPath(clip);
+      if (customImg != null) {
+        final screen = Rect.fromLTWH(-200, -200, size.width + 400, size.height + 400);
+        _drawImageTile(canvas, screen, customImg!);
+      } else {
+        _drawMangoBitmapOrchard(canvas, bounds, clip);
+      }
+      canvas.restore();
+      return;
+    }
+
+    // ── Fallback: no bitmap loaded yet — use animated vector plants ─────
     if (!heatmapActive) {
       canvas.save();
       canvas.clipPath(clip);
@@ -1540,29 +1493,11 @@ class _FieldPainter extends CustomPainter {
       canvas.restore();
     }
 
-    // ── 2. Plants (ALSO clipped — crops NEVER leave polygon) ───────────
     canvas.save();
     canvas.clipPath(clip);
-
-    // Generous expansion: plants near polygon edges must never be culled
-    // by the screen-bounds check even if their center is slightly outside.
     final screen = Rect.fromLTWH(-200, -200, size.width + 400, size.height + 400);
-
-    if (customImg != null) {
-      _drawImageTile(canvas, screen, customImg!);
-    } else if (bitmapImg != null) {
-      _drawBitmapPlants(canvas, screen);
-    } else {
-      _drawVectorPlants(canvas, screen, bounds);
-    }
-
+    _drawVectorPlants(canvas, screen, bounds);
     canvas.restore();
-
-    // ── 3. Field border (drawn OUTSIDE clip so it's always visible) ────
-    canvas.drawPath(clip, Paint()
-      ..color = const Color(0xFF76FF03).withOpacity(0.50)
-      ..strokeWidth = 1.6
-      ..style = PaintingStyle.stroke);
   }
 
   // ═══════════════════════════════════════════════════════════════════════

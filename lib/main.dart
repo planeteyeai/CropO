@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'package:firebase_core/firebase_core.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:convert';
 import 'dart:math' as math;
@@ -21,8 +20,6 @@ import 'services/api_service.dart';
 import 'services/soil_param_api.dart';
 import 'services/streak_service.dart';
 import 'services/notification_service.dart';
-import 'services/analytics_service.dart';
-import 'firebase_options.dart';
 import 'widgets/asko_chatbot.dart';
 
 // Global locale notifier — persisted in SharedPreferences
@@ -46,11 +43,6 @@ Future<Locale> loadLocale() async {
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  // Firebase init — must be before runApp
-  await Firebase.initializeApp(
-    options: DefaultFirebaseOptions.currentPlatform,
-  );
-
   await dotenv.load(fileName: 'assets/app.env', isOptional: true);
   SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
@@ -85,7 +77,6 @@ class CropEyeApp extends StatelessWidget {
       title: 'cropO',
       navigatorKey: _rootNavKey,
       debugShowCheckedModeBanner: false,
-      navigatorObservers: [AnalyticsService.instance.observer],
       theme: AppTheme.theme,
       locale: locale,
       supportedLocales: const [
@@ -99,6 +90,18 @@ class CropEyeApp extends StatelessWidget {
         GlobalWidgetsLocalizations.delegate,
         GlobalCupertinoLocalizations.delegate,
       ],
+      // ── Global responsive guard ──────────────────────────────────────
+      // Clamp the OS text-scale so very large accessibility font settings
+      // can't overflow/overlap layouts across every screen. Allows a little
+      // scaling (0.9–1.15) for readability without breaking fixed layouts.
+      builder: (context, child) {
+        final mq = MediaQuery.of(context);
+        final scale = mq.textScaleFactor.clamp(0.9, 1.15);
+        return MediaQuery(
+          data: mq.copyWith(textScaleFactor: scale),
+          child: child ?? const SizedBox.shrink(),
+        );
+      },
       home: const AppNavigator(),
     ),
   );
@@ -1032,6 +1035,7 @@ class _AppNavigatorState extends State<AppNavigator> {
       case AppView.alertFeed:
         return AlertFeedScreen(
           alerts: _actionableAlerts,
+          activeFieldId: _currentField?.id,
           onSkip: () => setState(() => _view = AppView.dashboard),
           onAlertTap: _onAlertTap,
           onRefreshAlerts: () => _refreshAlertsForSelectedPlot(force: true),

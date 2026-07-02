@@ -1,5 +1,6 @@
 import 'dart:math';
 import '../services/path_log_service.dart';
+import '../services/api_service.dart';
 import 'package:flutter/material.dart';
 import '../constants/app_strings.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -103,6 +104,15 @@ class _MeasureScreenState extends State<MeasureScreen>
         points:     _points.map((p) => [p.latitude, p.longitude]).toList(),
         label:      name,
       ));
+      // Upload path points to backend travel-location API (fire-and-forget)
+      final travelPoints = _points.asMap().entries.map((e) {
+        return TravelLocationPoint(
+          lat:        e.value.latitude,
+          lon:        e.value.longitude,
+          recordedAt: now.subtract(Duration(seconds: (_points.length - 1 - e.key) * 3)),
+        );
+      }).toList();
+      TravelLocationService.postBatch(travelPoints);
     }
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       content: Text('Saved: $label', style: const TextStyle(fontWeight: FontWeight.w700)),

@@ -11,7 +11,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../config/app_env.dart';
 import '../constants/app_constants.dart';
 import '../services/api_service.dart';
-import '../services/analytics_service.dart';
+import 'farmer_rack_booking_screen.dart';
 
 // ═══════════════════════════════════════════════════════════════════════════
 //  MARKET & STORAGE FINDER  —  powered by OpenStreetMap / Overpass API
@@ -277,18 +277,27 @@ class _MarketStorageScreenState extends State<MarketStorageScreen>
     super.initState();
     _entryCtrl = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 700))..forward();
-    AnalyticsService.instance.logMarketViewed();
     _fetchPlaces();
     _fetchHistory();
     _fetchRegisteredWarehouses();
   }
 
-  Future<void> _fetchRegisteredWarehouses() async {
+  Future<void> _fetchRegisteredWarehouses({String? search}) async {
+    if (mounted) setState(() => _regLoading = true);
     try {
+      // Uses the hosted backend. NOTE: /api/farmers/warehouse/list/ must be
+      // deployed there for this to return data (it returns empty until then).
       final base = AppEnv.apiBaseUrl;
+      final q = (search ?? '').trim();
+      final uri = Uri.parse('$base/api/farmers/warehouse/list/'
+          '${q.isNotEmpty ? '?search=${Uri.encodeQueryComponent(q)}' : ''}');
       final r = await http.get(
-        Uri.parse('$base/api/farmers/warehouses/'),
-        headers: {'Accept': 'application/json'},
+        uri,
+        headers: {
+          'Accept': 'application/json',
+          if (ApiService.accessToken != null)
+            'Authorization': 'Bearer ${ApiService.accessToken}',
+        },
       ).timeout(const Duration(seconds: 15));
       if (r.statusCode == 200) {
         final j = jsonDecode(r.body);
@@ -500,13 +509,13 @@ class _MarketStorageScreenState extends State<MarketStorageScreen>
               hintStyle: TextStyle(color: Color(0xFF9CA3AF), fontSize: 13),
               border: InputBorder.none, isDense: true,
               contentPadding: EdgeInsets.zero),
-            onSubmitted: (_) => _fetchPlaces(),
+            onSubmitted: (_) { _fetchPlaces(); _fetchRegisteredWarehouses(search: _searchCtrl.text); },
             textInputAction: TextInputAction.search)),
           if (_searchCtrl.text.isNotEmpty)
-            GestureDetector(onTap: () { _searchCtrl.clear(); _fetchPlaces(); },
+            GestureDetector(onTap: () { _searchCtrl.clear(); _fetchPlaces(); _fetchRegisteredWarehouses(); },
               child: const Padding(padding: EdgeInsets.all(8),
                   child: Icon(Icons.close, color: Color(0xFF9CA3AF), size: 16))),
-          GestureDetector(onTap: _fetchPlaces,
+          GestureDetector(onTap: () { _fetchPlaces(); _fetchRegisteredWarehouses(search: _searchCtrl.text); },
             child: Container(height: 42,
               padding: const EdgeInsets.symmetric(horizontal: 14),
               decoration: const BoxDecoration(color: Color(0xFF2E7D32),
@@ -593,6 +602,33 @@ class _MarketStorageScreenState extends State<MarketStorageScreen>
                   Text('📦', style: TextStyle(fontSize: 12)),
                   SizedBox(width: 5),
                   Flexible(child: Text(AppStrings.of(context).requested,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800,
+                          color: Colors.white, letterSpacing: 0.2))),
+                  SizedBox(width: 2),
+                  Icon(Icons.chevron_right_rounded, color: Colors.white, size: 14),
+                ]),
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: GestureDetector(
+              onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                  builder: (_) => const FarmerRackBookingScreen())),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                      colors: [Color(0xFF1B5E20), Color(0xFF2E7D32)]),
+                  borderRadius: BorderRadius.circular(20),
+                  boxShadow: [BoxShadow(
+                      color: const Color(0xFF2E7D32).withOpacity(0.3),
+                      blurRadius: 8, offset: const Offset(0, 2))]),
+                child: const Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  Text('🚚', style: TextStyle(fontSize: 12)),
+                  SizedBox(width: 5),
+                  Flexible(child: Text('Vehicles',
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800,
                           color: Colors.white, letterSpacing: 0.2))),
@@ -753,6 +789,11 @@ class _WarehouseCard extends StatelessWidget {
     final location = w['location']?.toString() ?? w['address']?.toString() ?? '';
     final type     = w['storage_type']?.toString() ?? '';
     final capacity = w['capacity']?.toString() ?? w['capacity_tons']?.toString() ?? '';
+    final gst      = w['gst_number']?.toString() ?? '';
+    final owner    = [
+      w['first_name']?.toString() ?? '',
+      w['last_name']?.toString() ?? '',
+    ].where((s) => s.isNotEmpty).join(' ').trim();
     final typeIcon = type == 'cold' ? '❄️' : '📦';
     final typeLabel= type == 'cold' ? 'Cold Storage' : 'Normal Storage';
 
@@ -779,6 +820,10 @@ class _WarehouseCard extends StatelessWidget {
               children: [
             Text(name, style: const TextStyle(fontSize: 14,
                 fontWeight: FontWeight.w800, color: AppColors.textDark)),
+            if (owner.isNotEmpty)
+              Text('Owner: $owner', style: const TextStyle(
+                  fontSize: 11, fontWeight: FontWeight.w600,
+                  color: AppColors.textMedium)),
             if (location.isNotEmpty)
               Text(location, style: const TextStyle(
                   fontSize: 11, color: AppColors.textMedium)),
@@ -804,6 +849,14 @@ class _WarehouseCard extends StatelessWidget {
               Text('$capacity tons', style: const TextStyle(
                   fontSize: 11, fontWeight: FontWeight.w700,
                   color: AppColors.textMedium)),
+              const SizedBox(width: 12),
+            ],
+            if (gst.isNotEmpty) ...[
+              const Icon(Icons.receipt_long_rounded, size: 13, color: AppColors.textMedium),
+              const SizedBox(width: 4),
+              Flexible(child: Text(gst, overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600,
+                      color: AppColors.textMedium))),
               const SizedBox(width: 12),
             ],
             if (phone.isNotEmpty)
@@ -1238,15 +1291,20 @@ class _TrustedWarehousesSheetState extends State<_TrustedWarehousesSheet> {
   Future<void> _fetch() async {
     try {
       final base = AppEnv.apiBaseUrl;
+      // Try the correct endpoint first, then fallbacks
       final endpoints = [
+        '/api/farmers/warehouse/list/',
         '/api/farmers/warehouses/',
         '/api/farmers/warehouse/',
-        '/api/farmers/warehouses/list/',
       ];
       for (final ep in endpoints) {
         try {
           final r = await http.get(Uri.parse('$base$ep'),
-              headers: {'Accept': 'application/json'})
+              headers: {
+                'Accept': 'application/json',
+                if (ApiService.accessToken != null)
+                  'Authorization': 'Bearer ${ApiService.accessToken}',
+              })
               .timeout(const Duration(seconds: 15));
           if (r.statusCode == 200) {
             final j = jsonDecode(r.body);
@@ -1254,14 +1312,12 @@ class _TrustedWarehousesSheetState extends State<_TrustedWarehousesSheet> {
                 : j is Map && j['data'] is List    ? j['data']    as List
                 : j is Map && j['results'] is List ? j['results'] as List
                 : [];
-            if (raw.isNotEmpty) {
-              if (mounted) setState(() {
-                _warehouses = raw.map((e) =>
-                    Map<String,dynamic>.from(e as Map)).toList();
-                _loading = false;
-              });
-              return;
-            }
+            if (mounted) setState(() {
+              _warehouses = raw.map((e) =>
+                  Map<String,dynamic>.from(e as Map)).toList();
+              _loading = false;
+            });
+            return;
           }
         } catch (_) { continue; }
       }

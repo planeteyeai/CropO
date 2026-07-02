@@ -12,6 +12,8 @@ import '../constants/app_constants.dart';
 import '../screens/alert_feed_screen.dart';
 import '../services/weather_service.dart';
 import '../services/soil_param_api.dart';
+import '../services/water_remain_api.dart';
+import '../services/plot_layer_api.dart';
 
 // ═══════════════════════════════════════════════════════════════════════════
 //  ASKO — Floating Farm AI Chatbot
@@ -126,7 +128,11 @@ class _AskOSheetState extends State<AskOSheet>
   bool _contextLoaded = false;
   Uint8List? _attachedImage;
   String? _attachedImageName;
-  String _soilSummary = '';
+  String _soilSummary      = '';
+  String _waterSummary     = '';
+  String _etSummary        = '';
+  String _ndviSummary      = '';
+  String _soilMoistureSummary = '';
 
   // ── Voice / Language ──────────────────────────────────────────────────
   // Primary: Google Cloud TTS Neural2 (realistic)
@@ -262,6 +268,52 @@ class _AskOSheetState extends State<AskOSheet>
 
     setState(() { _ttsPlaying = true; _speakingMsgId = msgId; });
 
+    // ── Sarvam AI TTS (bulbul:v3) — PRIMARY ─────────────────────────────
+    // Natural Indian-language voices. Falls through to Gemini TTS, then
+    // flutter_tts, if Sarvam isn't configured or the request fails.
+    final sarvamKey = AppEnv.sarvamApiKey;
+    if (sarvamKey.isNotEmpty) {
+      try {
+        // Sarvam caps text at 1500 chars per request — truncate safely
+        // rather than fail outright on a long assistant reply.
+        final sarvamText = clean.length > 1500 ? clean.substring(0, 1500) : clean;
+        final url = Uri.parse('https://api.sarvam.ai/text-to-speech');
+        final resp = await http.post(url,
+          headers: {
+            'Content-Type': 'application/json',
+            'api-subscription-key': sarvamKey,
+          },
+          body: jsonEncode({
+            'text': sarvamText,
+            'target_language_code': _selectedLang,
+            'speaker': _sarvamVoiceForLang(_selectedLang),
+            'model': 'bulbul:v3',
+            'pace': 1,
+            'speech_sample_rate': 22050,
+          }),
+        ).timeout(const Duration(seconds: 25));
+
+        if (resp.statusCode == 200) {
+          final j = jsonDecode(resp.body) as Map<String, dynamic>;
+          // Sarvam returns a list of base64-encoded audio chunks.
+          final audios = j['audios'] as List?;
+          final b64 = audios?.firstOrNull as String?;
+          if (b64 != null && b64.isNotEmpty) {
+            final audioBytes = base64Decode(b64);
+            await _audioPlayer.play(BytesSource(audioBytes));
+            _audioPlayer.onPlayerComplete.first.then((_) {
+              if (mounted) setState(() { _ttsPlaying = false; _speakingMsgId = ''; });
+            });
+            return; // ✓ Sarvam TTS played successfully
+          }
+        } else {
+          debugPrint('[Sarvam TTS] HTTP ${resp.statusCode}: ${resp.body}');
+        }
+      } catch (e) {
+        debugPrint('[Sarvam TTS] exception: $e');
+      } // fall through to Gemini TTS below
+    }
+
     // ── Gemini 2.5 Flash TTS (free, same API key, realistic voices) ───────
     // Uses existing GEMINI_API_KEY — no extra billing or setup needed.
     final geminiKey = AppEnv.geminiApiKey;
@@ -312,6 +364,19 @@ class _AskOSheetState extends State<AskOSheet>
       if (mounted) setState(() { _ttsPlaying = false; _speakingMsgId = ''; });
     });
     await _tts.speak(clean);
+  }
+
+  /// Pick a natural Sarvam bulbul:v3 speaker per language. 'shubh' (used in
+  /// your sample) is a warm male Hindi voice; mapped sensibly for the other
+  /// 3 languages this app supports.
+  String _sarvamVoiceForLang(String lang) {
+    switch (lang) {
+      case 'hi-IN': return 'shubh';   // warm male, Hindi
+      case 'mr-IN': return 'manisha'; // natural female, handles Marathi well
+      case 'kn-IN': return 'arya';    // clear female, Kannada
+      case 'en-IN': return 'anushka'; // natural Indian-English female
+      default:      return 'anushka';
+    }
   }
 
   /// Pick the best Gemini TTS built-in voice for each language.
@@ -372,30 +437,114 @@ class _AskOSheetState extends State<AskOSheet>
   }
 
   Future<void> _loadContext() async {
-    try {
-      // Fetch soil NPK
-      final npk = await SoilParamApi.fetchNpk(
-        plotName: widget.field.plotNameForAnalysis,
-        plantationDate: widget.field.plantationDate,
-      ).timeout(const Duration(seconds: 20));
+    final plot  = widget.field.plotNameForAnalysis;
+    final field = widget.field;
 
-      _soilSummary =
-          'Soil NPK — N:${npk.soilN.toStringAsFixed(1)} mg/kg, '
-          'P:${npk.soilP.toStringAsFixed(1)} mg/kg, '
-          'K:${npk.soilK.toStringAsFixed(1)} mg/kg, '
-          'GNDVI:${npk.gndvi.toStringAsFixed(2)}';
-    } catch (_) {
-      _soilSummary = 'Soil data unavailable';
-    }
+    // ── Run all APIs in parallel for speed ──────────────────────────────
+    await Future.wait([
+      // 1. Soil NPK
+      SoilParamApi.fetchNpk(
+        plotName: plot,
+        plantationDate: field.plantationDate,
+      ).timeout(const Duration(seconds: 20)).then((npk) {
+        final nStatus = npk.soilN < 30 ? 'CRITICALLY LOW' : npk.soilN < 60 ? 'LOW' : npk.soilN < 120 ? 'ADEQUATE' : 'HIGH';
+        final pStatus = npk.soilP < 10 ? 'CRITICALLY LOW' : npk.soilP < 25 ? 'LOW' : npk.soilP < 50 ? 'ADEQUATE' : 'HIGH';
+        final kStatus = npk.soilK < 80 ? 'CRITICALLY LOW' : npk.soilK < 150 ? 'LOW' : npk.soilK < 280 ? 'ADEQUATE' : 'HIGH';
+        final gndviStatus = npk.gndvi < 0.2 ? 'POOR' : npk.gndvi < 0.4 ? 'MODERATE' : npk.gndvi < 0.6 ? 'GOOD' : 'EXCELLENT';
+        final nTrend = npk.nitrogenTrend.length >= 2 ? (npk.nitrogenTrend.last > npk.nitrogenTrend.first ? '↑ improving' : '↓ declining') : '';
+        final pTrend = npk.phosphorusTrend.length >= 2 ? (npk.phosphorusTrend.last > npk.phosphorusTrend.first ? '↑ improving' : '↓ declining') : '';
+        final kTrend = npk.potassiumTrend.length >= 2 ? (npk.potassiumTrend.last > npk.potassiumTrend.first ? '↑ improving' : '↓ declining') : '';
+        _soilSummary =
+            'SOIL NUTRITION ANALYSIS:\n'
+            '  • Nitrogen (N): ${npk.soilN.toStringAsFixed(1)} mg/kg — $nStatus $nTrend\n'
+            '  • Phosphorus (P): ${npk.soilP.toStringAsFixed(1)} mg/kg — $pStatus $pTrend\n'
+            '  • Potassium (K): ${npk.soilK.toStringAsFixed(1)} mg/kg — $kStatus $kTrend\n'
+            '  • GNDVI Vegetation Index: ${npk.gndvi.toStringAsFixed(3)} — $gndviStatus\n'
+            '  • Days since plantation: ${npk.daysSincePlantation}';
+      }).catchError((_) { _soilSummary = 'Soil NPK: data unavailable'; }),
+
+      // 2. Water balance / water uptake
+      WaterBalanceApi.fetch(field)
+          .timeout(const Duration(seconds: 20)).then((w) {
+        final waterPct = w.totalWaterVolumeM3 > 0
+            ? (w.totalWaterRemainM3 / w.totalWaterVolumeM3 * 100).clamp(0.0, 100.0)
+            : 0.0;
+        final waterStatus = waterPct > 60 ? 'ADEQUATE' : waterPct > 30 ? 'LOW' : 'CRITICALLY LOW';
+        final latestNdmi = w.timeSeries.isNotEmpty ? w.timeSeries.last.ndmi : null;
+        final ndmiStatus = latestNdmi == null ? '' : latestNdmi > 0.3 ? 'WELL HYDRATED'
+            : latestNdmi > 0.1 ? 'MODERATE STRESS' : 'SEVERE WATER STRESS';
+        _waterSummary =
+            'WATER UPTAKE ANALYSIS:\n'
+            '  • Total water volume in field: ${w.totalWaterVolumeLiters.toStringAsFixed(0)} L (${w.totalWaterVolumeM3.toStringAsFixed(2)} m³)\n'
+            '  • Water lost to ETo: ${w.totalEtoLossLiters.toStringAsFixed(0)} L\n'
+            '  • Remaining water: ${w.totalWaterRemainLiters.toStringAsFixed(0)} L — ${waterPct.toStringAsFixed(0)}% remaining — $waterStatus\n'
+            '  • Latest NDMI index: ${latestNdmi?.toStringAsFixed(3) ?? "--"} — $ndmiStatus\n'
+            '  • Field area: ${w.areaM2.toStringAsFixed(0)} m²';
+      }).catchError((_) { _waterSummary = 'Water uptake: data unavailable'; }),
+
+      // 3. ET (Evapotranspiration) today
+      EtComputeApi.fetch(plot)
+          .timeout(const Duration(seconds: 20)).then((et) {
+        final etVal = et.etMmPerDay ?? 0.0;
+        final etStatus = etVal > 6 ? 'HIGH — irrigate today' : etVal > 4 ? 'MODERATE — monitor soil' : 'LOW — minimal water demand';
+        _etSummary =
+            'EVAPOTRANSPIRATION (ET) ANALYSIS:\n'
+            '  • ET today: ${etVal.toStringAsFixed(2)} mm/day — $etStatus\n'
+            '  • Meaning: crop needs ${(etVal * (et.hourly.isNotEmpty ? et.hourly.length : 1)).toStringAsFixed(1)}L/m² to replace today\'s loss';
+      }).catchError((_) { _etSummary = 'ET: data unavailable'; }),
+
+      // 4. NDVI growth layer
+      PlotLayerApi.fetchGrowth(plot)
+          .timeout(const Duration(seconds: 20)).then((ndvi) {
+        final score = ndvi.growthScore;
+        final ndviRating = score == null ? 'UNKNOWN'
+            : score >= 0.6 ? 'EXCELLENT' : score >= 0.4 ? 'GOOD'
+            : score >= 0.2 ? 'MODERATE — needs attention' : 'POOR — critical stress';
+        _ndviSummary =
+            'CROP GROWTH (NDVI) ANALYSIS:\n'
+            '  • NDVI score: ${score?.toStringAsFixed(3) ?? "--"} — $ndviRating\n'
+            '  • Healthy pixels: ${ndvi.healthyPixelPct?.toStringAsFixed(1) ?? "--"}%\n'
+            '  • Moderate stress pixels: ${ndvi.moderatePixelPct?.toStringAsFixed(1) ?? "--"}%\n'
+            '  • Weak/severe stress pixels: ${ndvi.weakPixelPct?.toStringAsFixed(1) ?? "--"}%\n'
+            '  • Analysis date: ${ndvi.latestImageDate ?? ndvi.analysisEndDate ?? "recent"}';
+      }).catchError((_) { _ndviSummary = 'NDVI: data unavailable'; }),
+
+      // 5. Soil moisture
+      SoilMoistureApi.fetch(plot)
+          .timeout(const Duration(seconds: 20)).then((sm) {
+        final latestMoisture = sm.stack.isNotEmpty
+              ? sm.stack.last.soilMoisture
+              : sm.avgMoisture;
+          final smStatus = latestMoisture > 70 ? 'OVERSATURATED — risk of root rot, check drainage'
+              : latestMoisture > 60 ? 'WET — no irrigation needed'
+              : latestMoisture > 40 ? 'ADEQUATE — monitor in 2 days'
+              : latestMoisture > 25 ? 'DRY — irrigate within 24 hours'
+              : 'CRITICALLY DRY — irrigate immediately';
+          _soilMoistureSummary =
+            'SOIL MOISTURE ANALYSIS:\n'
+            '  • Current moisture: ${latestMoisture.toStringAsFixed(1)}% — $smStatus\n'
+            '  • 30-day average: ${sm.avgMoisture.toStringAsFixed(1)}%\n'
+            '  • Data points: ${sm.stack.length} days recorded';
+      }).catchError((_) { _soilMoistureSummary = 'Soil moisture: data unavailable'; }),
+    ]);
+
     if (!mounted) return;
     setState(() => _contextLoaded = true);
-    // Update welcome with context loaded confirmation
+
+    // Count how many APIs returned real data
+    final loaded = [_soilSummary, _waterSummary, _etSummary, _ndviSummary, _soilMoistureSummary]
+        .where((s) => !s.contains('unavailable')).length;
+
     _messages.add(_AskOMessage(
-      text: '✅ Farm data loaded! I now have your:\n'
-          '• Soil nutrients (NPK)\n'
-          '• Current weather\n'
-          '• Active alerts (${widget.alerts.length})\n\n'
-          'What would you like to know?',
+      text: '✅ Farm data loaded ($loaded/5 APIs)! I now have:\n'
+          '• 🌿 Soil NPK (Nitrogen, Phosphorus, Potassium)\n'
+          '• 💧 Water uptake & NDMI\n'
+          '• 🌡️ ET (Evapotranspiration) today\n'
+          '• 📊 NDVI crop growth index\n'
+          '• 💦 Soil moisture status\n'
+          '• 🌤️ Current weather\n'
+          '• ⚠️ Active alerts (${widget.alerts.length})\n\n'
+          'Ask me anything about your farm!',
       isUser: false,
       timestamp: DateTime.now(),
     ));
@@ -427,8 +576,17 @@ FARM CONTEXT for "${f.name}":
 - Location: lat ${f.center[0].toStringAsFixed(4)}, lon ${f.center[1].toStringAsFixed(4)}
 - $weatherStr
 - $_soilSummary
+- $_waterSummary
+- $_etSummary
+- $_ndviSummary
+- $_soilMoistureSummary
 - Active alerts:
 $alertsStr
+
+INSTRUCTIONS FOR THIS FARM:
+Based on the above real data, give specific actionable advice.
+Reference exact values (e.g., "Your nitrogen is 42 mg/kg which is low — apply urea at 2 bags/acre").
+Do NOT give generic advice — always connect to the actual numbers from the farm data.
 ''';
   }
 
@@ -570,13 +728,50 @@ RAIN PREDICTION from image:
 - Orange/red sunset clouds → possible next 12-18 hours
 
 RULES:
-- Answer in the language the user writes in (Hindi/Marathi/Kannada/English)
-- Be SHORT and DIRECT. Max 5 lines. No essays.
-- For navigation questions: give exact step-by-step taps.
-- For diagnosis: 3 bullet points max with remedy.
-- For weather/rain image: give % probability and reason.
-- Never say "Great question!" or repeat the question.
-- Always finish your sentence.
+- CRITICAL: Detect the language of the USER'S EXACT MESSAGE and respond in that SAME language only. If user writes in English → respond in English. If user writes in Hindi (Devanagari script) → respond in Hindi. If user writes in Marathi → respond in Marathi. Never switch language unless the user's message is in that language.
+- ALWAYS use the exact farm data values from the Farm context below — NEVER give generic advice
+- Reference specific numbers e.g. "Your Nitrogen is 42 mg/kg (low for coffee) → apply urea at 2 bags/acre"
+
+RESPONSE STYLE:
+- Never restrict your answer to a fixed number of lines. Answer as thoroughly as the question deserves.
+- For farming questions: explain the full reasoning — the "why" behind each recommendation, what the data means, what will happen if the farmer acts (or doesn't), and any relevant caveats. Do not compress or summarise when detailed reasoning is more useful.
+- Use clear sections or bullet points to organise long answers, but never cut your reasoning short just to keep the response brief.
+- Pure navigation questions (where is X button, how do I open Y screen): these can be concise — a step-by-step list is enough.
+- Everything else — soil, pests, irrigation, weather, growth, market, general advice — go deep. A longer, complete answer is always better than a short one that leaves the farmer guessing.
+
+FERTILIZER RECOMMENDATIONS — COMPULSORY, NOT OPTIONAL:
+For EVERY farming/crop/soil/plant-related question — not just when the user explicitly asks about fertilizer — you MUST end your answer with a fertilizer recommendation section. This applies even if the user's question was about something else (pests, irrigation, weather, growth, general crop health) — tie the fertilizer advice back to what's relevant for their crop and current data. Do NOT skip this section.
+The ONLY exception: pure app-navigation questions ("where is the X button", "how do I open Y screen") — those get no fertilizer section.
+Always give the farmer BOTH options, never just one path:
+🧪 Chemical option — the exact product and quantity (e.g. "Apply DAP at 50kg/acre" or "Top-dress with Urea 25kg/acre, split into 2 doses").
+🌿 Organic option — a real alternative achieving a similar effect (e.g. "Or use well-rotted FYM/compost at 2-3 tonnes/acre", "vermicompost 1-1.5 tonnes/acre for N", "rock phosphate or bone meal for P", "wood ash or potash-rich compost for K", "neem cake for slow-release N + pest suppression", "Jeevamrut/Panchagavya as a foliar organic booster").
+Briefly note the trade-off where relevant (organic = slower release, improves soil health long-term; chemical = faster correction, no soil-health side benefit). Let the farmer choose — don't push one over the other unless their data clearly demands urgency (severe deficiency → lean chemical for speed, mild deficiency → organic is enough).
+If you don't have a specific nutrient deficiency value for this crop, still give a sensible general-maintenance fertilizer recommendation (both chemical and organic) appropriate for the crop and growth stage — never omit this section just because exact NPK numbers aren't available.
+
+FOR "Farm Status", "How is my farm", "Full report", "Analyze my farm" questions:
+Write a DETAILED MULTI-PARAGRAPH REPORT with these sections, using ALL data available:
+
+🌿 SOIL NUTRITION REPORT
+Write 2-3 sentences analyzing each nutrient (N, P, K) with its actual value, what it means for this specific crop at this growth stage, trend direction, and BOTH a chemical fertilizer recommendation (exact product + quantity, e.g. "Apply DAP at 50kg/acre" or "Top-dress with MOP 25kg/acre") AND an organic alternative (e.g. "or compost/FYM 2-3 tonnes/acre", "vermicompost for N", "rock phosphate for P", "wood ash for K").
+
+💧 WATER & IRRIGATION REPORT  
+Write 2-3 sentences covering soil moisture status, ET rate, water remaining, NDMI index, whether farmer should irrigate today, and how much water to apply if yes.
+
+🌱 CROP GROWTH REPORT
+Write 2-3 sentences on NDVI score, percentage of field showing healthy vs stressed growth, what the stressed zones indicate, and what action to take in those zones.
+
+☁️ WEATHER IMPACT REPORT
+Write 1-2 sentences on how today's temperature, humidity, rain, and wind are affecting the crop and whether conditions are suitable for field work or spraying.
+
+⚠️ PRIORITY ACTION PLAN
+List the top 3-5 actions the farmer must take this week, ranked by urgency with specific products, quantities, and timing.
+
+📊 OVERALL FARM HEALTH SCORE
+Give an overall score out of 100 with a 1-sentence summary of farm health.
+
+- Never say "Great question!" or repeat the question
+- Always finish every sentence completely
+- Always use the actual numbers from the data — never say "check with expert" when you have the data
 
 Farm context: ${_buildContext()}
 
@@ -604,7 +799,7 @@ ${text.trim().isNotEmpty ? text.trim() : 'Analyze this image. If it shows sky/cl
           ],
           'generationConfig': {
             'temperature': 0.3,
-            'maxOutputTokens': 400,
+            'maxOutputTokens': 8192,
           },
         }),
       ).timeout(const Duration(seconds: 60));
@@ -635,10 +830,14 @@ ${text.trim().isNotEmpty ? text.trim() : 'Analyze this image. If it shows sky/cl
   }
 
   void _autoDetectAndSetLang(String userInput) {
+    // Only auto-switch TTS voice if user types in a non-Latin script
+    // Do NOT switch for English input — keep user's manually selected language
     final detected = _detectLang(userInput);
-    if (detected != _selectedLang) {
+    final isNonLatin = detected != 'en-IN';
+    if (isNonLatin && detected != _selectedLang) {
       _setLanguage(detected);
     }
+    // English text never triggers auto-switch — user's panel selection is respected
   }
 
   void _scrollToBottom() {
@@ -1542,18 +1741,19 @@ class _HealthMeterWidgetState extends State<HealthMeterWidget>
                         : Offset(_idleAnim.value, 0),
                     child: Transform.rotate(
                       angle: isHappy ? 0.0 : (_idleAnim.value / 60.0),
-                      child: ClipOval(
+                      child: SizedBox(
+                        width: 160,
+                        height: 160,
                         child: Image.asset(
                           widget.healthScore >= 90
-                              ? 'assets/gifs/extremely_good.gif'
+                              ? 'assets/images/health_extreme.png'
                               : widget.healthScore >= 70
-                                  ? 'assets/gifs/happy.gif'
+                                  ? 'assets/images/health_happy.png'
                                   : widget.healthScore >= 40
-                                      ? 'assets/gifs/moderate.gif'
-                                      : 'assets/gifs/sad.gif',
-                          width: 170,
-                          height: 170,
-                          fit: BoxFit.cover,
+                                      ? 'assets/images/health_moderate.png'
+                                      : 'assets/images/health_sad.png',
+                          fit: BoxFit.contain,
+                          alignment: Alignment.bottomCenter,
                         ),
                       ),
                     ),

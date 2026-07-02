@@ -128,6 +128,15 @@ class _DashboardScreenState extends State<DashboardScreen>
   bool _isMoving = false;     // true when walking speed > 0.5 m/s
   String? _distance;
 
+  // ── Auto GPS path recording — last 5 paths ───────────────────────
+  // Points accumulate whenever the user moves. After _pathIdleSeconds of
+  // no movement (speed < 0.5 m/s) the session is saved automatically.
+  final List<LatLng> _currentGpsPath = [];
+  DateTime? _lastMovementTime;
+  static const int _pathIdleSeconds = 60;  // save after 60s of stillness
+  static const double _pathMinDistM  = 50; // only save if path > 50m
+  int _autoPathCounter = 0;
+
   // ── Footprint trail ──────────────────────────────────────────────
   final List<LatLng> _footprintTrail = [];
   final List<double> _footprintOpacity = [];
@@ -150,6 +159,49 @@ class _DashboardScreenState extends State<DashboardScreen>
   // ── Cluster FAB state ─────────────────────────────────────────
   String? _openCluster; // 'ai_help' | 'farm_board' | 'map_layers' | null
   bool _showClusterFabs = false; // gear/cross toggle: false = hidden, true = visible
+
+  // Single-FAB cycle: which cluster the green-house FAB currently represents.
+  // 0 = AI HELP, 1 = FARM BOARD, 2 = FARM STATUS. Double-tap advances it.
+  final List<String> _clusterCycle = const ['ai_help', 'farm_board', 'map_layers'];
+  int _activeClusterIdx = 0;
+  String get _activeClusterKey => _clusterCycle[_activeClusterIdx];
+
+  void _cycleActiveCluster() {
+    setState(() {
+      _activeClusterIdx = (_activeClusterIdx + 1) % _clusterCycle.length;
+      // Switching cluster collapses any open options for the previous one.
+      _openCluster = null;
+      _showClusterFabs = true; // keep cluster row visible
+    });
+  }
+
+  /// Toggle map between the user's current location and their plot/field.
+  /// Used by the FAB "My Field" item AND the bottom-bar AskO icon.
+  void _toggleUserLocation() {
+    setState(() => _showingUserLoc = !_showingUserLoc);
+    if (_showingUserLoc) {
+      if (_userPos != null) _mapCtrl.move(_userPos!, 18);
+    } else {
+      final poly = widget.field.polygon
+          .map((p) => LatLng(p[0], p[1])).toList();
+      if (poly.length >= 3) {
+        final lats = poly.map((p) => p.latitude).toList();
+        final lngs = poly.map((p) => p.longitude).toList();
+        _mapCtrl.fitCamera(CameraFit.bounds(
+          bounds: LatLngBounds(
+            LatLng(lats.reduce((a, b) => a < b ? a : b),
+                   lngs.reduce((a, b) => a < b ? a : b)),
+            LatLng(lats.reduce((a, b) => a > b ? a : b),
+                   lngs.reduce((a, b) => a > b ? a : b)),
+          ),
+          padding: const EdgeInsets.all(80), maxZoom: 22));
+      } else {
+        _mapCtrl.move(
+          LatLng(widget.field.center[0], widget.field.center[1]), 18);
+      }
+    }
+  }
+
 
   // ── Crop visualization (maize tiles, vector crops, etc.) ──────
   bool _showCrops = true;
@@ -227,6 +279,8 @@ class _DashboardScreenState extends State<DashboardScreen>
   final GlobalKey _tourKeyMyLands     = GlobalKey();
   final GlobalKey _tourKeyDroneView    = GlobalKey();
   final GlobalKey _tourKeyLeftFab      = GlobalKey();
+  final GlobalKey _tourKeyAskO         = GlobalKey();
+  final GlobalKey _tourKeyAssist       = GlobalKey();
 
   // ── Google Earth zoom-in animation ───────────────────────────────
   late AnimationController _zoomInCtrl;
@@ -1096,6 +1150,7 @@ class _DashboardScreenState extends State<DashboardScreen>
         // Keep FARM STATUS cluster open so user can toggle layer off after panning.
         _showClusterFabs = true;
         _openCluster = 'map_layers';
+        _activeClusterIdx = _clusterCycle.indexOf('map_layers'); // sync single-FAB
       });
       _scheduleLayerTileReveal();
 
@@ -1558,7 +1613,7 @@ class _DashboardScreenState extends State<DashboardScreen>
           perm == LocationPermission.deniedForever) return;
       Geolocator.getPositionStream(
         locationSettings: const LocationSettings(accuracy: LocationAccuracy.high),
-      ).listen((pos) {
+      ).listen((pos) async {
         if (!mounted) return;
         final bearing = _calcBearing(pos.latitude, pos.longitude,
             widget.field.center[0], widget.field.center[1]);
@@ -1593,6 +1648,47 @@ class _DashboardScreenState extends State<DashboardScreen>
         });
         // Refresh weather using actual GPS on first fix
         if (isFirst) _fetchWeather(pos.latitude, pos.longitude);
+
+        // ── Auto GPS path recording ─────────────────────────────────
+        final isMovingNow = (pos.speed) > 0.5;
+        if (isMovingNow) {
+          final newPt = LatLng(pos.latitude, pos.longitude);
+          if (_currentGpsPath.isEmpty) {
+            _currentGpsPath.add(newPt);
+          } else {
+            final last = _currentGpsPath.last;
+            if (_calcDistanceM(last.latitude, last.longitude,
+                newPt.latitude, newPt.longitude) >= 5) {
+              _currentGpsPath.add(newPt);
+            }
+          }
+          _lastMovementTime = DateTime.now();
+        } else if (_lastMovementTime != null &&
+            DateTime.now().difference(_lastMovementTime!).inSeconds >= _pathIdleSeconds &&
+            _currentGpsPath.length >= 2) {
+          // Idle — save path inline (no reference to _ProfilePanelState fields)
+          double totalDist = 0;
+          for (int i = 1; i < _currentGpsPath.length; i++) {
+            totalDist += _calcDistanceM(
+              _currentGpsPath[i-1].latitude, _currentGpsPath[i-1].longitude,
+              _currentGpsPath[i].latitude,   _currentGpsPath[i].longitude,
+            );
+          }
+          if (totalDist >= _pathMinDistM) {
+            _autoPathCounter++;
+            await PathLogService.savePath(PathLogEntry(
+              id:         'auto_${DateTime.now().millisecondsSinceEpoch}',
+              timestamp:  DateTime.now(),
+              distanceM:  totalDist,
+              points:     _currentGpsPath
+                  .map((ll) => [ll.latitude, ll.longitude])
+                  .toList(),
+              label:      'Field Path $_autoPathCounter',
+            ));
+          }
+          _currentGpsPath.clear();
+          _lastMovementTime = null;
+        }
       });
     } catch (_) {}
   }
@@ -1714,9 +1810,11 @@ class _DashboardScreenState extends State<DashboardScreen>
     final polygon =
         widget.field.polygon.map((p) => LatLng(p[0], p[1])).toList();
     final hasAlerts = widget.alerts.isNotEmpty;
+    // All three clusters share one box size so the morphing FAB stays put
+    // (the trigger sits at the box's bottom-right; equal boxes = equal anchor).
     final fabAiHelp = _fabClusterBox(context, 220);
-    final fabFarmBoard = _fabClusterBox(context, 220);
-    final fabMapLayers = _fabClusterBox(context, 210);
+    final fabFarmBoard = fabAiHelp;
+    final fabMapLayers = fabAiHelp;
 
     return Scaffold(
       backgroundColor: Colors.white,
@@ -1827,7 +1925,9 @@ class _DashboardScreenState extends State<DashboardScreen>
                   ),
 
               // ── Plant buffer circles (translucent, spacing-based) ──
-              if (_plotAnalysisTileUrls.isEmpty)
+              // Only shown when crop animation is OFF — avoids green dots
+              // appearing on top of the crop animation layer.
+              if (!_showCrops && _plotAnalysisTileUrls.isEmpty)
                 _PlantBufferLayer(
                   polygon:      polygon,
                   rowSpacingM:  widget.field.rowSpacingM,
@@ -2144,56 +2244,44 @@ class _DashboardScreenState extends State<DashboardScreen>
 
         // ─── WINDY ANIMATED OVERLAY ──────────────────────────────────
 
-        // ─── LEFT FAB — expandable vertically ───────────────────────
+        // ─── LEFT FAB — single WIND toggle (cluster removed) ────────
         Positioned(
-          bottom: 146 + MediaQuery.of(context).padding.bottom,
+          bottom: 203 + MediaQuery.of(context).padding.bottom,
           left: 16,
           child: SlideTransition(
             position: _slideLeft,
-            child: SizedBox(
-            key: _tourKeyLeftFab,
-            child: _ExpandableFab(
-            windEnabled:     _windEnabled,
-            showingUserLoc:  _showingUserLoc,
-            distance:        _distance,
-            deviceHeading:   _deviceHeading,
-            mapType:         _mapType,
-            onWindToggle:    () => setState(() => _windEnabled = !_windEnabled),
-            onLocationToggle: () {
-              setState(() => _showingUserLoc = !_showingUserLoc);
-              if (_showingUserLoc) {
-                if (_userPos != null) _mapCtrl.move(_userPos!, 18);
-              } else {
-                final poly = widget.field.polygon
-                    .map((p) => LatLng(p[0], p[1])).toList();
-                if (poly.length >= 3) {
-                  final lats = poly.map((p) => p.latitude).toList();
-                  final lngs = poly.map((p) => p.longitude).toList();
-                  _mapCtrl.fitCamera(CameraFit.bounds(
-                    bounds: LatLngBounds(
-                      LatLng(lats.reduce((a,b)=>a<b?a:b),
-                             lngs.reduce((a,b)=>a<b?a:b)),
-                      LatLng(lats.reduce((a,b)=>a>b?a:b),
-                             lngs.reduce((a,b)=>a>b?a:b)),
-                    ),
-                    padding: const EdgeInsets.all(80), maxZoom: 22));
-                } else {
-                  _mapCtrl.move(
-                    LatLng(widget.field.center[0], widget.field.center[1]), 18);
-                }
-              }
-            },
-            onMapTypeChanged: (t) => setState(() => _mapType = t),
-          ),  // _ExpandableFab
-          ),  // SizedBox
-            ), // end SlideTransition left FAB
+            child: GestureDetector(
+              key: _tourKeyLeftFab,
+              onTap: () => setState(() => _windEnabled = !_windEnabled),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 220),
+                width: 54, height: 54,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: _windEnabled
+                      ? const Color(0xFFB3E5FC)   // light blue when active
+                      : Colors.white,
+                  border: Border.all(
+                      color: const Color(0xFF29B6F6),
+                      width: 2),
+                  boxShadow: [BoxShadow(
+                    color: const Color(0xFF29B6F6).withOpacity(_windEnabled ? 0.50 : 0.18),
+                    blurRadius: _windEnabled ? 14 : 8,
+                    offset: const Offset(0, 4))],
+                ),
+                child: Icon(Icons.air_rounded,
+                    size: 26,
+                    color: _windEnabled ? const Color(0xFF0277BD) : const Color(0xFF29B6F6)),
+              ),
+            ),
+          ),
         ),
 
 
 
         // ─── 3D / 2D SLIDER TOGGLE ──────────────────────────────────
         Positioned(
-          bottom: 88 + MediaQuery.of(context).padding.bottom,
+          bottom: 145 + MediaQuery.of(context).padding.bottom,
           left: 10,
           child: GestureDetector(
             onTap: () {
@@ -2283,8 +2371,8 @@ class _DashboardScreenState extends State<DashboardScreen>
         if (_droneMode)
           Positioned(
             left: 8,
-            // Raised ~3cm (≈115 logical px) above its previous position.
-            bottom: 88 + MediaQuery.of(context).padding.bottom + 36 + 8 + 115,
+            // Raised ~5cm (≈135 logical px + additional 20px = ~155px) above bottom bar.
+            bottom: 88 + MediaQuery.of(context).padding.bottom + 36 + 8 + 115 + 20,
             child: SizedBox(
               height: 200,
               child: Column(
@@ -2473,14 +2561,14 @@ class _DashboardScreenState extends State<DashboardScreen>
             ),
           ),
 
-        // ─── TOP RIGHT: PROFILE AVATAR — hidden when AI HELP open ──
+        // ─── TOP RIGHT: PROFILE AVATAR — always visible ──
         Positioned(
           top: 110, right: 16,
           child: AnimatedOpacity(
             duration: const Duration(milliseconds: 200),
-            opacity: _openCluster == 'ai_help' ? 0.0 : 1.0,
+            opacity: 1.0,
             child: IgnorePointer(
-              ignoring: _openCluster == 'ai_help',
+              ignoring: false,
               child: SlideTransition(
             position: _slideRight,
             child: GestureDetector(
@@ -2596,32 +2684,33 @@ class _DashboardScreenState extends State<DashboardScreen>
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  // ── Animated cluster FABs (hidden until gear tapped) ──
-                  AnimatedSize(
-                    duration: const Duration(milliseconds: 300),
-                    curve: Curves.easeInOutCubic,
-                    alignment: Alignment.bottomCenter,
+                  // ── The active cluster IS the morphing FAB (always shown) ──
+                  // No AnimatedSize: clusters share one fixed box, so swapping
+                  // them does not move the trigger button.
+                  KeyedSubtree(
+                    key: _tourKeyGear,
                     child: AnimatedOpacity(
-                      opacity: _showClusterFabs ? 1.0 : 0.0,
+                      opacity: 1.0,
                       duration: const Duration(milliseconds: 250),
                       child: IgnorePointer(
-                        ignoring: !_showClusterFabs,
-                        child: _showClusterFabs ? Column(
+                        ignoring: false,
+                        child: Column(
                           mainAxisSize: MainAxisSize.min,
                           crossAxisAlignment: CrossAxisAlignment.end,
                           children: [
                             // ── AI HELP cluster (AI Scan, Assist, AI Cam) ──
+                            if (_activeClusterKey == 'ai_help')
                             ClusterFab(
                                 key: _tourKeyAiHelp,
                                 clusterName: 'AI HELP',
                                 clusterIcon: Icons.auto_awesome,
                                 clusterImage: 'assets/images/ai_help.png',
                                 clusterColor: AppColors.accent,
-                                healthScore: _fieldScore,
                                 isOpen: _openCluster == 'ai_help',
                                 onToggle: () { _lastInteractionTime = DateTime.now(); setState(() =>
                                     _openCluster =
                                         _openCluster == 'ai_help' ? null : 'ai_help'); },
+                                onDoubleTap: () { _lastInteractionTime = DateTime.now(); _cycleActiveCluster(); },
                                 onClose: () => setState(() => _openCluster = null),
                                 arcStartDeg: 190.0,
                                 arcEndDeg:   268.0,
@@ -2671,20 +2760,19 @@ class _DashboardScreenState extends State<DashboardScreen>
                                 ],
                               ),
 
-                              const SizedBox(height: 4),
-
                               // ── FARM BOARD cluster (Insights, Soil) ──────
+                              if (_activeClusterKey == 'farm_board')
                               ClusterFab(
                                 key: _tourKeyFarmBoard,
                                 clusterName: 'FARM BOARD',
                                 clusterIcon: Icons.dashboard_outlined,
                                 clusterImage: 'assets/images/farmboard.png',
-                                clusterColor: const Color(0xFFFBC02D),
-                                healthScore: _fieldScore,
+                                clusterColor: const Color(0xFF2E7D32),
                                 isOpen: _openCluster == 'farm_board',
                                 onToggle: () => setState(() =>
                                     _openCluster =
                                         _openCluster == 'farm_board' ? null : 'farm_board'),
+                                onDoubleTap: () { _lastInteractionTime = DateTime.now(); _cycleActiveCluster(); },
                                 onClose: () => setState(() => _openCluster = null),
                                 arcStartDeg: 190.0,
                                 arcEndDeg:   268.0,
@@ -2734,15 +2822,15 @@ class _DashboardScreenState extends State<DashboardScreen>
                                 ],
                               ),
 
-                              const SizedBox(height: 4),
-
                               // ── FARM STATUS cluster (NDVI/NDWI/Pest layers) ──
+                              if (_activeClusterKey == 'map_layers')
                               MapLayersCluster(
                                 key: _tourKeyMapLayers,
                                 isOpen: _openCluster == 'map_layers',
                                 onToggle: () => setState(() =>
                                     _openCluster =
                                         _openCluster == 'map_layers' ? null : 'map_layers'),
+                                onDoubleTap: () { _lastInteractionTime = DateTime.now(); _cycleActiveCluster(); },
                                 plotName: widget.field.plotNameForAnalysis,
                                 analysisEndDate:
                                     DateFormat('yyyy-MM-dd').format(DateTime.now()),
@@ -2752,68 +2840,11 @@ class _DashboardScreenState extends State<DashboardScreen>
 
                               const SizedBox(height: 6),
                           ],
-                        ) : const SizedBox.shrink(),
+                        ),
                       ),
                     ),
                   ),
 
-                  // ── Cluster toggle — gearwheel when closed, × when open ─
-                  GestureDetector(
-                    key: _tourKeyGear,
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () => setState(() {
-                      _showClusterFabs = !_showClusterFabs;
-                      if (!_showClusterFabs && !_farmStatusLayerActive) {
-                        _openCluster = null;
-                      }
-                    }),
-                    child: AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 220),
-                      transitionBuilder: (child, anim) =>
-                          ScaleTransition(scale: anim, child: child),
-                      child: _showClusterFabs
-                          // ── Open: × close ──────────────────────────────
-                          ? Container(
-                              key: const ValueKey('gear_cluster_close'),
-                              width: 54, height: 54,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: Colors.black.withOpacity(0.65),
-                                border: Border.all(
-                                    color: Colors.white.withOpacity(0.45),
-                                    width: 1.5),
-                                boxShadow: [BoxShadow(
-                                  color: Colors.black.withOpacity(0.3),
-                                  blurRadius: 10,
-                                  offset: const Offset(0, 3))],
-                              ),
-                              child: const Icon(Icons.close_rounded,
-                                  color: Colors.white, size: 24),
-                            )
-                          // ── Closed: original gearwheel image ───────────
-                          : Container(
-                              key: const ValueKey('gear_cluster_open'),
-                              width: 54, height: 54,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: Colors.white,
-                                border: Border.all(
-                                    color: const Color(0xFF4CAF50), width: 2),
-                                boxShadow: [BoxShadow(
-                                  color: Colors.black.withOpacity(0.25),
-                                  blurRadius: 10,
-                                  offset: const Offset(0, 4))],
-                              ),
-                              child: ClipOval(
-                                child: Image.asset(
-                                  'assets/images/fab_icon.png',
-                                  width: 54, height: 54,
-                                  fit: BoxFit.cover,
-                                ),
-                              ),
-                            ),
-                    ),
-                  ),
                 ],
               ),
             ),
@@ -2821,7 +2852,7 @@ class _DashboardScreenState extends State<DashboardScreen>
             ), // end SlideTransition right FABs
         ),
 
-        // ── BOTTOM BAR: 2 pills + free-floating AskO + assist ────
+        // ── BOTTOM BAR: drop + asko + leaf + chatbot ──────────────
         Positioned(
           bottom: 24, left: 16, right: 16,
           child: SlideTransition(
@@ -2830,79 +2861,68 @@ class _DashboardScreenState extends State<DashboardScreen>
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
 
-                // ── Pill 1: Irrigation (💧 + value) ──────────────────
+                // ── Pill 1: Drop icon + "Soil Moisture" label (no bar) ────
                 Expanded(
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(28),
-                    child: BackdropFilter(
-                      filter: ui.ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-                      child: Container(
-                        height: 42,
-                        padding: const EdgeInsets.symmetric(horizontal: 14),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(0.18),
-                          borderRadius: BorderRadius.circular(28),
-                          border: Border.all(color: Colors.white.withOpacity(0.25), width: 1),
-                          boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.12), blurRadius: 16)],
-                        ),
-                        child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                          const Icon(Icons.water_drop_rounded, size: 18, color: Color(0xFF4FC3F7)),
-                          const SizedBox(width: 6),
-                          Text(
-                            (_bgFetching && !_bgReady) ? '...' : (_bgValues['💧'] ?? '––'),
-                            style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13, color: Colors.white),
-                          ),
-                        ]),
-                      ),
-                    ),
+                  child: GestureDetector(
+                    onTap: () => _pushFullScreen(context, InsightsFullScreen(
+                      soilData: widget.field.soilData,
+                      fieldLat: widget.field.center[0],
+                      fieldLon: widget.field.center[1],
+                      plotName: widget.field.plotNameForAnalysis,
+                      field: widget.field,
+                      actionableAlerts: widget.actionableAlerts,
+                      initialSection: 'moisture',
+                    )),
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      Icon(Icons.water_drop_rounded, size: 24, color: const Color(0xFF4FC3F7)),
+                      const SizedBox(height: 2),
+                      Text((_bgFetching && !_bgReady) ? '...' : (_bgValues['💧'] ?? '––'),
+                          style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 11,
+                              color: Colors.white)),
+                      const SizedBox(height: 1),
+                      const Text('Soil Moisture', style: TextStyle(fontSize: 8,
+                          fontWeight: FontWeight.w600, color: Colors.white70)),
+                    ]),
                   ),
                 ),
 
-                // ── AskO directly in middle — no pill ────────────────
+                // ── AskO directly in middle — no pill, bigger ─────────────
                 Padding(
+                  key: _tourKeyAskO,
                   padding: const EdgeInsets.symmetric(horizontal: 6),
                   child: _BottomBarAskO(
                     field: widget.field,
                     weather: _weather,
                     alerts: widget.actionableAlerts,
+                    onTap: _toggleUserLocation,
                   ),
                 ),
 
-                // ── Pill 2: Leaf + field score ────────────────────────
+                // ── Pill 2: Leaf icon + "Field Score" label (no bar) ──────
                 Expanded(
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(28),
-                    child: BackdropFilter(
-                      filter: ui.ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-                      child: Container(
-                        height: 42,
-                        padding: const EdgeInsets.symmetric(horizontal: 14),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(0.18),
-                          borderRadius: BorderRadius.circular(28),
-                          border: Border.all(color: Colors.white.withOpacity(0.25), width: 1),
-                          boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.12), blurRadius: 16)],
-                        ),
-                        child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                          const Icon(Icons.eco_rounded, size: 18, color: Color(0xFF81C784)),
-                          const SizedBox(width: 6),
-                          Text(
-                            _fieldScoreLabel,
-                            style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13, color: Colors.white),
-                          ),
-                        ]),
-                      ),
+                  child: GestureDetector(
+                    onTap: () => InsightsFullScreen.pushNutrientDetail(
+                      context,
+                      soilData: widget.field.soilData,
+                      plotName: widget.field.plotNameForAnalysis,
+                      actionableAlerts: widget.actionableAlerts,
                     ),
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      Icon(Icons.eco_rounded, size: 24, color: const Color(0xFF81C784)),
+                      const SizedBox(height: 2),
+                      Text(_fieldScoreLabel, style: const TextStyle(
+                          fontWeight: FontWeight.w900, fontSize: 11, color: Colors.white)),
+                      const SizedBox(height: 1),
+                      const Text('Field Score', style: TextStyle(fontSize: 8,
+                          fontWeight: FontWeight.w600, color: Colors.white70)),
+                    ]),
                   ),
                 ),
 
-                const SizedBox(width: 8),
-
-                // ── Assist — opens AI chatbot (AskO's old job) ───────
-                GestureDetector(
-                  key: _tourKeyMyLands,
-                  onTap: () {
-                    showModalBottomSheet(
+                // ── Chatbot FAB — floating animated AskO chatbot ──
+                Expanded(
+                  child: GestureDetector(
+                    onTap: () => showModalBottomSheet(
                       context: context,
                       isScrollControlled: true,
                       backgroundColor: Colors.transparent,
@@ -2912,23 +2932,8 @@ class _DashboardScreenState extends State<DashboardScreen>
                         weather: _weather,
                         alerts:  widget.actionableAlerts,
                       ),
-                    );
-                  },
-                  child: Container(
-                    width: 50, height: 50,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: AppColors.primary,
-                      border: Border.all(color: Colors.white, width: 2),
-                      boxShadow: [BoxShadow(color: AppColors.primary.withOpacity(0.4), blurRadius: 12)],
                     ),
-                    child: ClipOval(
-                      child: Image.asset(
-                        'assets/images/assist_icon.png',
-                        width: 50, height: 50,
-                        fit: BoxFit.cover,
-                      ),
-                    ),
+                    child: const _FloatingAskOBot(),
                   ),
                 ),
 
@@ -3153,11 +3158,12 @@ class _DashboardScreenState extends State<DashboardScreen>
               myLands:     _tourKeyMyLands,
               droneView:   _tourKeyDroneView,
               leftFab:     _tourKeyLeftFab,
+              askO:        _tourKeyAskO,
+              assist:      _tourKeyAssist,
             ),
             onStepChanged: (stepId) {
-              // Auto-open gear FAB when entering cluster icon steps
-              if (stepId == 'gear_fab' || stepId == 'ai_help' ||
-                  stepId == 'farm_board' || stepId == 'map_layers') {
+              // Keep the FAB cluster visible while its steps are explained.
+              if (stepId == 'fab_double' || stepId == 'fab_single') {
                 _tourOpenClusterFabs();
               } else {
                 _tourCloseClusterFabs();
@@ -3362,14 +3368,438 @@ class _FloatingAskOBackState extends State<_FloatingAskOBack>
 //  BOTTOM BAR ASKO BUTTON — "Back to Dashboard" nav button
 //  Tapping pops all pushed routes back to the root dashboard screen.
 // ═══════════════════════════════════════════════════════════════════════════
+// ── Floating green chatbot FAB with rotating popup messages ───────────────
+class _FloatingChatbot extends StatefulWidget {
+  final FieldModel field;
+  final WeatherData? weather;
+  final List<ActionableAlert> alerts;
+  const _FloatingChatbot({
+    required this.field,
+    this.weather,
+    this.alerts = const [],
+  });
+  @override State<_FloatingChatbot> createState() => _FloatingChatbotState();
+}
+
+class _FloatingChatbotState extends State<_FloatingChatbot>
+    with TickerProviderStateMixin {
+  static const _messages = [
+    "I'm AskO 👋 Ask me anything!",
+    "Let me help with your field 🌱",
+    "I can help you with this crop 🌾",
+    "Ask me about soil, pests, or weather 🌤️",
+    "Your farm AI is here! 🤖",
+  ];
+
+  int _msgIdx = 0;
+  bool _showBubble = true;
+  late AnimationController _bubbleCtrl;
+  late Animation<double> _bubbleFade;
+  late AnimationController _pulseCtrl;
+  late Animation<double> _pulse;
+  late Timer _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _bubbleCtrl = AnimationController(
+        vsync: this, duration: const Duration(milliseconds: 350));
+    _bubbleFade = CurvedAnimation(parent: _bubbleCtrl, curve: Curves.easeOut);
+    _bubbleCtrl.forward();
+
+    _pulseCtrl = AnimationController(
+        vsync: this, duration: const Duration(milliseconds: 1600))
+      ..repeat(reverse: true);
+    _pulse = Tween<double>(begin: 1.0, end: 1.10)
+        .animate(CurvedAnimation(parent: _pulseCtrl, curve: Curves.easeInOut));
+
+    // Cycle message every 4 seconds
+    _timer = Timer.periodic(const Duration(seconds: 4), (_) {
+      if (!mounted) return;
+      _bubbleCtrl.reverse().then((_) {
+        if (!mounted) return;
+        setState(() => _msgIdx = (_msgIdx + 1) % _messages.length);
+        _bubbleCtrl.forward();
+      });
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer.cancel();
+    _bubbleCtrl.dispose();
+    _pulseCtrl.dispose();
+    super.dispose();
+  }
+
+  void _openChat() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      barrierColor: Colors.black.withOpacity(0.35),
+      builder: (_) => AskOSheet(
+        field: widget.field,
+        weather: widget.weather,
+        alerts: widget.alerts,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        // ── Speech bubble ──────────────────────────────────────────────
+        FadeTransition(
+          opacity: _bubbleFade,
+          child: GestureDetector(
+            onTap: _openChat,
+            child: Container(
+              constraints: const BoxConstraints(maxWidth: 190),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: const BorderRadius.only(
+                  topLeft: Radius.circular(16),
+                  topRight: Radius.circular(16),
+                  bottomLeft: Radius.circular(16),
+                  bottomRight: Radius.circular(4),
+                ),
+                boxShadow: [BoxShadow(
+                  color: Colors.black.withOpacity(0.14),
+                  blurRadius: 12, offset: const Offset(0, 4))],
+              ),
+              child: Text(_messages[_msgIdx],
+                style: const TextStyle(
+                  fontSize: 12, fontWeight: FontWeight.w600,
+                  color: Color(0xFF1A2E1B), height: 1.35),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        // ── Green FAB ─────────────────────────────────────────────────
+        GestureDetector(
+          onTap: _openChat,
+          child: AnimatedBuilder(
+            animation: _pulse,
+            builder: (_, child) => Transform.scale(
+              scale: _pulse.value,
+              child: child,
+            ),
+            child: Container(
+              width: 56, height: 56,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: const LinearGradient(
+                  colors: [Color(0xFF2E9E5B), Color(0xFF1B5E20)],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                boxShadow: [
+                  BoxShadow(color: const Color(0xFF2E7D32).withOpacity(0.45),
+                      blurRadius: 16, offset: const Offset(0, 6)),
+                ],
+              ),
+              child: const Center(
+                child: Text('🤖', style: TextStyle(fontSize: 26)),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// ─── Floating AskO Chatbot Animation for bottom bar Assist slot ───────────────
+class _FloatingAskOBot extends StatefulWidget {
+  const _FloatingAskOBot();
+  @override State<_FloatingAskOBot> createState() => _FloatingAskOBotState();
+}
+
+class _FloatingAskOBotState extends State<_FloatingAskOBot>
+    with TickerProviderStateMixin {
+  late AnimationController _floatCtrl;
+  late AnimationController _pulseCtrl;
+  late AnimationController _msgCtrl;
+  late AnimationController _dotCtrl;
+  late Animation<double> _floatAnim;
+  late Animation<double> _pulseAnim;
+  late Animation<double> _msgFade;
+  late Animation<double> _dotAnim;
+
+  int _msgIndex = 0;
+  bool _showMsg = false;
+
+  static const List<String> _messages = [
+    "I'm AskO!\nAsk me anything 🌱",
+    "Let me help\nwith your field 🌾",
+    "I can help you\nwith this! 💡",
+    "How's your crop\ndoing today? 🚜",
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+
+    // Gentle float up-down
+    _floatCtrl = AnimationController(
+        vsync: this, duration: const Duration(milliseconds: 1600))
+      ..repeat(reverse: true);
+    _floatAnim = Tween<double>(begin: 0, end: -6)
+        .animate(CurvedAnimation(parent: _floatCtrl, curve: Curves.easeInOut));
+
+    // Subtle glow pulse
+    _pulseCtrl = AnimationController(
+        vsync: this, duration: const Duration(milliseconds: 2000))
+      ..repeat(reverse: true);
+    _pulseAnim = Tween<double>(begin: 0.6, end: 1.0)
+        .animate(CurvedAnimation(parent: _pulseCtrl, curve: Curves.easeInOut));
+
+    // Message fade in/out
+    _msgCtrl = AnimationController(
+        vsync: this, duration: const Duration(milliseconds: 400));
+    _msgFade = CurvedAnimation(parent: _msgCtrl, curve: Curves.easeOut);
+
+    // Typing dots
+    _dotCtrl = AnimationController(
+        vsync: this, duration: const Duration(milliseconds: 700))
+      ..repeat();
+    _dotAnim = CurvedAnimation(parent: _dotCtrl, curve: Curves.linear);
+
+    _scheduleMsgCycle();
+  }
+
+  void _scheduleMsgCycle() async {
+    // Wait 2 minutes before showing the next popup
+    await Future.delayed(const Duration(seconds: 120));
+    if (!mounted) return;
+    setState(() { _showMsg = true; });
+    await _msgCtrl.forward();
+    // Stay visible for 25 seconds (minus the ~400ms fade-in)
+    await Future.delayed(const Duration(milliseconds: 24600));
+    if (!mounted) return;
+    await _msgCtrl.reverse();
+    setState(() { _showMsg = false; _msgIndex = (_msgIndex + 1) % _messages.length; });
+    if (mounted) _scheduleMsgCycle();
+  }
+
+  @override
+  void dispose() {
+    _floatCtrl.dispose();
+    _pulseCtrl.dispose();
+    _msgCtrl.dispose();
+    _dotCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 70,
+      child: Stack(
+        clipBehavior: Clip.none,
+        alignment: Alignment.bottomCenter,
+        children: [
+          // Speech bubble above — anchored right so it doesn't overflow
+          if (_showMsg)
+            Positioned(
+              bottom: 58,
+              right: 0,
+              child: FadeTransition(
+                opacity: _msgFade,
+                child: Container(
+                  constraints: const BoxConstraints(maxWidth: 150),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF1B5E20).withOpacity(0.95),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: const Color(0xFF66BB6A), width: 1),
+                      boxShadow: [BoxShadow(
+                        color: const Color(0xFF388E3C).withOpacity(0.4),
+                        blurRadius: 8, offset: const Offset(0, 2))],
+                    ),
+                    child: Text(
+                      _messages[_msgIndex],
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 8,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.white,
+                        height: 1.4,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+
+          // Bubble tail
+          if (_showMsg)
+            Positioned(
+              bottom: 52,
+              child: FadeTransition(
+                opacity: _msgFade,
+                child: CustomPaint(
+                  size: const Size(10, 6),
+                  painter: _BubbleTailPainter(),
+                ),
+              ),
+            ),
+
+          // Floating bot body
+          AnimatedBuilder(
+            animation: Listenable.merge([_floatAnim, _pulseAnim]),
+            builder: (_, child) => Transform.translate(
+              offset: Offset(0, _floatAnim.value),
+              child: child,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // Bot icon drawn in pure Flutter — no gif
+                AnimatedBuilder(
+                  animation: _pulseAnim,
+                  builder: (_, __) => Container(
+                    width: 38, height: 38,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: const LinearGradient(
+                        colors: [Color(0xFF2E7D32), Color(0xFF66BB6A)],
+                        begin: Alignment.topLeft, end: Alignment.bottomRight),
+                      boxShadow: [BoxShadow(
+                        color: const Color(0xFF4CAF50).withOpacity(_pulseAnim.value * 0.7),
+                        blurRadius: 12, spreadRadius: 2)],
+                    ),
+                    child: Stack(alignment: Alignment.center, children: [
+                      // Head
+                      Positioned(
+                        top: 5,
+                        child: Container(
+                          width: 22, height: 18,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFE8F5E9),
+                            borderRadius: BorderRadius.circular(11),
+                            border: Border.all(color: const Color(0xFF388E3C), width: 1),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              _Eye(),
+                              const SizedBox(width: 5),
+                              _Eye(),
+                            ],
+                          ),
+                        ),
+                      ),
+                      // Antenna
+                      Positioned(
+                        top: 1,
+                        child: Container(
+                          width: 2, height: 5,
+                          color: const Color(0xFF81C784),
+                        ),
+                      ),
+                      Positioned(
+                        top: 0,
+                        child: Container(
+                          width: 5, height: 5,
+                          decoration: const BoxDecoration(
+                            color: Color(0xFFA5D6A7),
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                      ),
+                      // Body
+                      Positioned(
+                        bottom: 4,
+                        child: Container(
+                          width: 18, height: 10,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFE8F5E9),
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(color: const Color(0xFF388E3C), width: 1),
+                          ),
+                          child: Center(
+                            child: Container(
+                              width: 8, height: 3,
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF66BB6A),
+                                borderRadius: BorderRadius.circular(2),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ]),
+                  ),
+                ),
+                const SizedBox(height: 2),
+                const Text('Assist', style: TextStyle(
+                    fontSize: 8, fontWeight: FontWeight.w600, color: Colors.white70)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Eye extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 5, height: 5,
+      decoration: const BoxDecoration(
+        color: Color(0xFF1B5E20),
+        shape: BoxShape.circle,
+      ),
+      child: Center(
+        child: Container(
+          width: 2, height: 2,
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            shape: BoxShape.circle,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _BubbleTailPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()..color = const Color(0xFF1B5E20).withOpacity(0.92);
+    final path = ui.Path()
+      ..moveTo(0, 0)
+      ..lineTo(size.width / 2, size.height)
+      ..lineTo(size.width, 0)
+      ..close();
+    canvas.drawPath(path, paint);
+    final borderPaint = Paint()
+      ..color = const Color(0xFF66BB6A)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1;
+    canvas.drawPath(path, borderPaint);
+  }
+  @override bool shouldRepaint(_) => false;
+}
+
 class _BottomBarAskO extends StatefulWidget {
   final FieldModel field;
   final WeatherData? weather;
   final List<ActionableAlert> alerts;
+  final VoidCallback? onTap;   // location/plot toggle (moved here from My Field)
   const _BottomBarAskO({
     required this.field,
     this.weather,
     this.alerts = const [],
+    this.onTap,
   });
   @override State<_BottomBarAskO> createState() => _BottomBarAskOState();
 }
@@ -3399,7 +3829,7 @@ class _BottomBarAskOState extends State<_BottomBarAskO>
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
-      onTap: _backToDashboard,
+      onTap: widget.onTap ?? _backToDashboard,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 6),
         child: AnimatedBuilder(
@@ -3410,8 +3840,8 @@ class _BottomBarAskOState extends State<_BottomBarAskO>
           ),
           child: Image.asset(
             'assets/images/asko_chatbot.gif',
-            width: 50,
-            height: 50,
+            width: 62,
+            height: 62,
             fit: BoxFit.contain,
           ),
         ),
@@ -4410,6 +4840,12 @@ class _WeatherForecastSheetState extends State<_WeatherForecastSheet> {
   List<_DailyForecast> _dailyForecast = [];
   bool _dailyLoading = true;
 
+  // ── Today's UV index (from the same Open-Meteo daily call) ───────────
+  double? _uvIndexToday;
+
+  // ── Forecast segmented control: 0 = Hourly, 1 = Weekly, 2 = Monthly ──
+  int _forecastTab = 0;
+
   @override
   void initState() {
     super.initState();
@@ -4486,7 +4922,7 @@ class _WeatherForecastSheetState extends State<_WeatherForecastSheet> {
       final uri = Uri.parse(
         'https://api.open-meteo.com/v1/forecast'
         '?latitude=$lat&longitude=$lon'
-        '&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weathercode'
+        '&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weathercode,uv_index_max'
         '&forecast_days=7&timezone=auto',
       );
       final r = await http.get(uri).timeout(const Duration(seconds: 15));
@@ -4497,6 +4933,7 @@ class _WeatherForecastSheetState extends State<_WeatherForecastSheet> {
         final minT   = (j['daily']['temperature_2m_min'] as List).map((e) => (e as num).toDouble()).toList();
         final rainP  = (j['daily']['precipitation_probability_max'] as List).map((e) => (e as num).toInt()).toList();
         final wcode  = (j['daily']['weathercode'] as List).map((e) => (e as num).toInt()).toList();
+        final uvRaw  = (j['daily']['uv_index_max'] as List?)?.map((e) => e == null ? null : (e as num).toDouble()).toList();
         final list   = List.generate(dates.length, (i) => _DailyForecast(
           date: dates[i],
           maxTempC: maxT[i],
@@ -4504,7 +4941,11 @@ class _WeatherForecastSheetState extends State<_WeatherForecastSheet> {
           rainPct: rainP[i],
           weatherCode: wcode[i],
         ));
-        if (mounted) setState(() { _dailyForecast = list; _dailyLoading = false; });
+        if (mounted) setState(() {
+          _dailyForecast = list;
+          _uvIndexToday  = (uvRaw != null && uvRaw.isNotEmpty) ? uvRaw[0] : null;
+          _dailyLoading  = false;
+        });
       } else {
         if (mounted) setState(() => _dailyLoading = false);
       }
@@ -4520,288 +4961,334 @@ class _WeatherForecastSheetState extends State<_WeatherForecastSheet> {
     return '${days[now.weekday - 1]}, ${now.day} ${months[now.month - 1]}';
   }
 
-  String _conditionIcon(String desc) {
-    final d = desc.toLowerCase();
-    if (d.contains('rain') || d.contains('shower')) return '🌧️';
-    if (d.contains('cloud')) return '⛅';
-    if (d.contains('thunder')) return '⛈️';
-    if (d.contains('snow')) return '❄️';
-    if (d.contains('fog') || d.contains('mist')) return '🌫️';
-    if (d.contains('clear') || d.contains('sun')) return '☀️';
-    return '🌤️';
-  }
-
   @override
   Widget build(BuildContext context) {
     final w = widget.weather;
-    final bg = const Color(0xFFEAF6EC);
-    final accent = const Color(0xFF2E7D32);
+    final h = MediaQuery.of(context).size.height;
     return Container(
-      height: MediaQuery.of(context).size.height * 0.88,
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+      height: h * 0.92,
+      decoration: const BoxDecoration(
+        color: Color(0xFFF8FBFF),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
-      child: Column(children: [
-        // ── Drag handle ──
-        Center(child: Container(
-          margin: const EdgeInsets.only(top: 10, bottom: 6),
-          width: 40, height: 4,
-          decoration: BoxDecoration(
-            color: Colors.grey.shade300,
-            borderRadius: BorderRadius.circular(2)))),
-        Expanded(child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            // ── Header: location + date ──
-            Row(children: [
-              const Icon(Icons.location_on_rounded, color: Color(0xFF2E7D32), size: 16),
-              const SizedBox(width: 4),
-              Text('Farm', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: accent)),
-              const Spacer(),
-              Text(_dayLabel(), style: const TextStyle(fontSize: 12, color: Colors.black54)),
-            ]),
-            const SizedBox(height: 16),
-            // ── Main temperature + condition ──
-            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              Column(crossAxisAlignment: CrossAxisAlignment.center, children: [
-                Text(_conditionIcon(w.description),
-                    style: const TextStyle(fontSize: 64)),
-                const SizedBox(height: 8),
-                Text('${w.tempC.round()}°C',
-                    style: const TextStyle(fontSize: 52, fontWeight: FontWeight.w300, color: Colors.black87)),
-                const SizedBox(height: 4),
-                Text(w.description.toUpperCase(),
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700,
-                        color: accent, letterSpacing: 1.2)),
+      clipBehavior: Clip.antiAlias,
+      child: Stack(children: [
+        // ── Premium glassmorphic background: light-blue → white + blobs ──
+        const Positioned.fill(child: _WeatherBackdrop()),
+        Column(children: [
+          // ── Drag handle ──
+          Center(child: Container(
+            margin: const EdgeInsets.only(top: 10, bottom: 4),
+            width: 40, height: 4,
+            decoration: BoxDecoration(
+              color: const Color(0xFFB9CCE6),
+              borderRadius: BorderRadius.circular(2)))),
+          Expanded(child: SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(
+                18, 6, 18, 24 + MediaQuery.of(context).padding.bottom),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              // ── Header: location + date ──
+              Row(children: [
+                const Icon(Icons.location_on_rounded,
+                    color: Color(0xFF5B8CFF), size: 18),
+                const SizedBox(width: 4),
+                Flexible(child: Text(
+                  widget.weather.cityName.isNotEmpty
+                      ? widget.weather.cityName
+                      : 'Farm',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                      fontSize: 17, fontWeight: FontWeight.w800,
+                      color: Color(0xFF1F2937)))),
               ]),
-            ]),
-            const SizedBox(height: 20),
-            // ── Weather metrics grid ──
-            GridView.count(
-              crossAxisCount: 3, shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              childAspectRatio: 1.1,
-              mainAxisSpacing: 10, crossAxisSpacing: 10,
-              children: [
-                _metricCard('💧', '${w.humidity}%', 'Humidity'),
-                _metricCard('🌬️', '${w.windSpeedMs.toStringAsFixed(1)} m/s', 'Wind'),
-                _metricCard('🧭', _degToDir(w.windDeg), 'Direction'),
-                _metricCard('🌧️', '${(w.rainMmLastHour ?? 0.0).toStringAsFixed(1)} mm', 'Rain 1h'),
-                if (_etMmPerDay != null)
-                  GestureDetector(
-                    onTap: () => showModalBottomSheet(
-                      context: context,
-                      isScrollControlled: true,
-                      backgroundColor: Colors.transparent,
-                      builder: (_) => _EtHourlyChart(
-                        plotName: widget.plotName,
-                        hourly: _etHourly,
-                        etMmPerDay: _etMmPerDay,
-                        accent: const Color(0xFF2E7D32),
-                        onRefresh: _fetchEt,
-                      ),
-                    ),
-                    child: _metricCardTappable('🌿', '${_etMmPerDay!.toStringAsFixed(1)} mm', 'ET Today'),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            // ── Farm advice ──
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: Colors.white.withOpacity(0.7),
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Row(children: [
-                const Text('🌾', style: TextStyle(fontSize: 24)),
-                const SizedBox(width: 12),
-                Expanded(child: Text(_farmAdvice(w),
-                    style: const TextStyle(fontSize: 13, color: Colors.black87, height: 1.4))),
-              ]),
-            ),
-            const SizedBox(height: 20),
-            // ── Hourly temperature from new API ──
-            Text('Hourly Forecast',
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: accent)),
-            const SizedBox(height: 10),
-            if (_weatherLoading)
-              const Center(child: Padding(padding: EdgeInsets.all(20),
-                child: CircularProgressIndicator(color: Color(0xFF2E7D32))))
-            else if (_weatherError != null)
-              _buildFallbackHourly()
-            else if (_hourlyWeather.isEmpty)
-              _buildFallbackHourly()
-            else
-              _buildHourlyStrip(_hourlyWeather),
-            const SizedBox(height: 24),
-            // ── 7-Day Forecast ──
-            Text('7-Day Forecast',
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: accent)),
-            const SizedBox(height: 10),
-            if (_dailyLoading)
-              const Center(child: Padding(
-                padding: EdgeInsets.all(16),
-                child: CircularProgressIndicator(color: Color(0xFF2E7D32))))
-            else if (_dailyForecast.isEmpty)
-              Center(child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Text('Forecast unavailable',
-                    style: TextStyle(color: Colors.black45, fontSize: 12))))
-            else
-              _buildDailyStrip(_dailyForecast),
-            const SizedBox(height: 20),
-            // ── Sunset hint ──
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  colors: [const Color(0xFFFFF8E1), const Color(0xFFFFECB3)],
-                  begin: Alignment.topLeft, end: Alignment.bottomRight),
-                borderRadius: BorderRadius.circular(12)),
-              child: Row(children: [
-                const Text('🌅', style: TextStyle(fontSize: 20)),
+              const SizedBox(height: 2),
+              Text(_dayLabel(),
+                  style: const TextStyle(
+                      fontSize: 12.5, fontWeight: FontWeight.w500,
+                      color: Color(0xFF7C8798))),
+              const SizedBox(height: 16),
+
+              // ── Large blue weather card (35–40% top) ──
+              _HeroWeatherCard(weather: w),
+              const SizedBox(height: 16),
+
+              // ── 4 metric cards in one row ──
+              Row(children: [
+                Expanded(child: _MetricCard(
+                  icon: '🌡️', value: '${w.tempC.round()}°C',
+                  label: 'Temperature')),
                 const SizedBox(width: 10),
-                Expanded(child: Text("Good farming conditions today. Ideal time for field inspection.",
-                    style: const TextStyle(fontSize: 12, color: Colors.black87))),
+                Expanded(child: _MetricCard(
+                  icon: '💧', value: '${w.humidity}%',
+                  label: 'Humidity')),
+                const SizedBox(width: 10),
+                Expanded(child: _MetricCard(
+                  icon: '🌧️',
+                  value: '${(w.rainMmLastHour ?? 0.0).toStringAsFixed(1)}mm',
+                  label: 'Rain')),
+                const SizedBox(width: 10),
+                Expanded(child: _MetricCard(
+                  icon: '☀️',
+                  value: _uvIndexToday != null
+                      ? _uvIndexToday!.toStringAsFixed(0)
+                      : '—',
+                  label: 'UV Index')),
               ]),
-            ),
+              const SizedBox(height: 16),
+
+              // ── ET graph card (existing ET API) ──
+              _EtGraphCard(
+                hourly: _etHourly,
+                etMmPerDay: _etMmPerDay,
+                loading: _etLoading,
+              ),
+              const SizedBox(height: 18),
+
+              // ── Forecast: iOS segmented control ──
+              _SegmentedControl(
+                segments: const ['Hourly', 'Weekly', 'Monthly'],
+                selected: _forecastTab,
+                onChanged: (i) => setState(() => _forecastTab = i),
+              ),
+              const SizedBox(height: 14),
+
+              // ── Forecast content (AnimatedSwitcher) ──
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 280),
+                transitionBuilder: (child, anim) => FadeTransition(
+                  opacity: anim,
+                  child: SizeTransition(
+                    sizeFactor: anim, axisAlignment: -1, child: child),
+                ),
+                child: _buildForecastBody(),
+              ),
+            ]),
+          )),
+        ]),
+      ]),
+    );
+  }
+
+  Widget _buildForecastBody() {
+    switch (_forecastTab) {
+      case 1:
+        return KeyedSubtree(
+          key: const ValueKey('weekly'),
+          child: _dailyLoading
+              ? _loader()
+              : _dailyForecast.isEmpty
+                  ? _emptyForecast()
+                  : _buildWeeklyCards(_dailyForecast));
+      case 2:
+        return KeyedSubtree(
+          key: const ValueKey('monthly'),
+          child: _dailyLoading
+              ? _loader()
+              : _dailyForecast.isEmpty
+                  ? _emptyForecast()
+                  : _buildMonthlyCards(_dailyForecast));
+      default:
+        return KeyedSubtree(
+          key: const ValueKey('hourly'),
+          child: _weatherLoading
+              ? _loader()
+              : (_weatherError != null || _hourlyWeather.isEmpty)
+                  ? _buildFallbackHourly()
+                  : _buildHourlyStrip(_hourlyWeather));
+    }
+  }
+
+  Widget _loader() => const Center(child: Padding(
+      padding: EdgeInsets.all(24),
+      child: CircularProgressIndicator(color: Color(0xFF5B8CFF))));
+
+  Widget _emptyForecast() => const Center(child: Padding(
+      padding: EdgeInsets.all(16),
+      child: Text('Forecast unavailable',
+          style: TextStyle(color: Color(0xFF7C8798), fontSize: 12))));
+
+  // ── Forecast card (blue gradient, white text) — reference style ──
+  Widget _forecastCard({
+    required String top,
+    required String icon,
+    required String temp,
+    String? sub,
+    bool highlight = false,
+  }) {
+    // Map icon string to an OWM conditionCode for WeatherData
+    int iconToCode(String ic) {
+      if (ic == '☀️') return 800;          // clear
+      if (ic == '🌙') return 800;          // clear night
+      if (ic == '⛅' || ic == '🌤') return 801; // partly cloudy
+      if (ic == '☁️') return 804;          // cloudy
+      if (ic == '🌧️' || ic == '🌦️') return 500; // rain
+      if (ic == '⛈️') return 211;          // thunderstorm
+      if (ic == '❄️') return 601;          // snow
+      if (ic == '🌫️') return 741;          // fog
+      return 801;
+    }
+    final animData = WeatherData(
+      tempC: 25, feelsLikeC: 25,
+      humidity: 60,
+      windSpeedMs: icon == '⛈️' ? 12.0 : 3.0,
+      windDeg: 0,
+      description: icon,
+      cityName: '',
+      conditionCode: iconToCode(icon),
+      isDay: icon != '🌙',
+      cloudCoverPct: icon == '☀️' ? 5 : 60,
+      rainMmLastHour: null,
+    );
+    return Container(
+      width: 78,
+      margin: const EdgeInsets.only(right: 10),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topCenter, end: Alignment.bottomCenter,
+          colors: [Color(0xFF6DA8FF), Color(0xFF4A7DFF)]),
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF4A7DFF).withOpacity(highlight ? 0.45 : 0.22),
+            blurRadius: 14, offset: const Offset(0, 6)),
+        ],
+        border: highlight
+            ? Border.all(color: Colors.white.withOpacity(0.9), width: 1.6)
+            : null,
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Stack(children: [
+        // Live weather animation as subtle background
+        Positioned.fill(child: Opacity(
+          opacity: 0.75,
+          child: WeatherAnimationOverlay(weather: animData))),
+        // Content on top
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Text(top, style: const TextStyle(
+                fontSize: 12, fontWeight: FontWeight.w700, color: Colors.white)),
+            const SizedBox(height: 8),
+            Text(icon, style: const TextStyle(fontSize: 22)),
+            const SizedBox(height: 8),
+            Text(temp, style: const TextStyle(
+                fontSize: 16, fontWeight: FontWeight.w900, color: Colors.white)),
+            if (sub != null) ...[
+              const SizedBox(height: 3),
+              Text(sub, style: TextStyle(
+                  fontSize: 10, fontWeight: FontWeight.w600,
+                  color: Colors.white.withOpacity(0.85))),
+            ],
           ]),
-        )),
-      ]),
-    );
-  }
-
-  Widget _metricCard(String emoji, String value, String label) {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.75),
-        borderRadius: BorderRadius.circular(14),
-      ),
-      padding: const EdgeInsets.all(10),
-      child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-        Text(emoji, style: const TextStyle(fontSize: 22)),
-        const SizedBox(height: 4),
-        Text(value, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: Colors.black87)),
-        Text(label, style: const TextStyle(fontSize: 10, color: Colors.black54)),
-      ]),
-    );
-  }
-
-  Widget _metricCardTappable(String emoji, String value, String label) {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.75),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFF2E7D32).withOpacity(0.4), width: 1.2),
-      ),
-      padding: const EdgeInsets.all(10),
-      child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-        Text(emoji, style: const TextStyle(fontSize: 22)),
-        const SizedBox(height: 4),
-        Text(value, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: Color(0xFF2E7D32))),
-        Text(label, style: const TextStyle(fontSize: 10, color: Colors.black54)),
-        const SizedBox(height: 2),
-        const Icon(Icons.bar_chart_rounded, size: 12, color: Color(0xFF2E7D32)),
+        ),
       ]),
     );
   }
 
   Widget _buildHourlyStrip(List<_HourlyWeather> hours) {
-    final display = hours.take(8).toList();
+    final display = hours.take(12).toList();
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
-      child: Row(children: display.map((h) => Container(
-        width: 72,
-        margin: const EdgeInsets.only(right: 8),
-        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 6),
-        decoration: BoxDecoration(
-          color: Colors.white.withOpacity(0.75),
-          borderRadius: BorderRadius.circular(14),
-        ),
-        child: Column(children: [
-          Text(h.hourLabel, style: const TextStyle(fontSize: 11, color: Colors.black54)),
-          const SizedBox(height: 6),
-          Text(h.rainPct < 30 ? '☀️' : h.rainPct < 60 ? '⛅' : '🌧️',
-              style: const TextStyle(fontSize: 20)),
-          const SizedBox(height: 4),
-          Text('${h.tempC.round()}°',
-              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
-          const SizedBox(height: 2),
-          Text('${h.rainPct}%',
-              style: const TextStyle(fontSize: 10, color: Colors.blueAccent)),
-        ]),
+      child: Row(children: display.map((h) => _forecastCard(
+        top: h.hourLabel,
+        icon: h.rainPct < 30 ? '☀️' : h.rainPct < 60 ? '⛅' : '🌧️',
+        temp: '${h.tempC.round()}°C',
+        sub: '${h.rainPct}%',
       )).toList()),
     );
   }
 
-  Widget _buildDailyStrip(List<_DailyForecast> days) {
-    final accent = const Color(0xFF2E7D32);
+  Widget _buildWeeklyCards(List<_DailyForecast> days) {
     final dayNames = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
-      child: Row(
-        children: days.map((d) {
-          final dt = DateTime.tryParse(d.date);
-          final dayName = dt != null ? dayNames[dt.weekday - 1] : '---';
-          final dayNum  = dt != null ? '${dt.day}' : '';
-          final isToday = dt != null &&
-              dt.day == DateTime.now().day &&
-              dt.month == DateTime.now().month;
-          return Container(
-            width: 72,
-            margin: const EdgeInsets.only(right: 8),
-            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
-            decoration: BoxDecoration(
-              color: isToday ? accent.withOpacity(0.12) : Colors.white.withOpacity(0.75),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(
-                color: isToday ? accent : Colors.transparent,
-                width: 1.5),
-            ),
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Text(isToday ? 'Today' : dayName,
-                  style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w800,
-                      color: isToday ? accent : Colors.black54)),
-              Text(dayNum,
-                  style: TextStyle(
-                      fontSize: 10,
-                      color: isToday ? accent : Colors.black38)),
-              const SizedBox(height: 6),
-              Text(d.icon, style: const TextStyle(fontSize: 24)),
-              const SizedBox(height: 6),
-              Text('${d.maxTempC.round()}°',
-                  style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w900,
-                      color: Colors.black87)),
-              Text('${d.minTempC.round()}°',
-                  style: const TextStyle(
-                      fontSize: 11,
-                      color: Colors.black45)),
-              const SizedBox(height: 4),
-              Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                const Text('💧', style: TextStyle(fontSize: 9)),
-                Text('${d.rainPct}%',
-                    style: TextStyle(
-                        fontSize: 9,
-                        fontWeight: FontWeight.w700,
-                        color: d.rainPct > 50
-                            ? const Color(0xFF1565C0)
-                            : Colors.black38)),
-              ]),
-            ]),
-          );
-        }).toList(),
-      ),
+      child: Row(children: days.map((d) {
+        final dt = DateTime.tryParse(d.date);
+        final isToday = dt != null &&
+            dt.day == DateTime.now().day && dt.month == DateTime.now().month;
+        final name = isToday ? 'Today'
+            : (dt != null ? dayNames[dt.weekday - 1] : '---');
+        return _forecastCard(
+          top: name,
+          icon: d.icon,
+          temp: '${d.maxTempC.round()}°C',
+          sub: '${d.minTempC.round()}°C · ${d.rainPct}%',
+          highlight: isToday,
+        );
+      }).toList()),
     );
   }
 
+  // Monthly summary — derived purely from the existing 7-day daily data.
+  Widget _buildMonthlyCards(List<_DailyForecast> days) {
+    if (days.isEmpty) return _emptyForecast();
+    final months = ['Jan','Feb','Mar','Apr','May','Jun',
+                    'Jul','Aug','Sep','Oct','Nov','Dec'];
+    final avgMax = days.map((d) => d.maxTempC).reduce((a, b) => a + b) / days.length;
+    final avgMin = days.map((d) => d.minTempC).reduce((a, b) => a + b) / days.length;
+    final avgRain = days.map((d) => d.rainPct).reduce((a, b) => a + b) / days.length;
+    final peak = days.reduce((a, b) => a.maxTempC > b.maxTempC ? a : b);
+    final wettest = days.reduce((a, b) => a.rainPct > b.rainPct ? a : b);
+    final now = DateTime.now();
+    final monthLabel = months[now.month - 1];
+
+    Widget summary(String label, String value, String sub) => Expanded(
+      child: Container(
+        margin: const EdgeInsets.only(right: 10),
+        padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 12),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            begin: Alignment.topLeft, end: Alignment.bottomRight,
+            colors: [Color(0xFF6DA8FF), Color(0xFF4A7DFF)]),
+          borderRadius: BorderRadius.circular(20),
+          boxShadow: [BoxShadow(
+            color: const Color(0xFF4A7DFF).withOpacity(0.22),
+            blurRadius: 14, offset: const Offset(0, 6))],
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(label, style: const TextStyle(
+              fontSize: 11, fontWeight: FontWeight.w700, color: Colors.white70)),
+          const SizedBox(height: 8),
+          Text(value, style: const TextStyle(
+              fontSize: 22, fontWeight: FontWeight.w900, color: Colors.white)),
+          const SizedBox(height: 4),
+          Text(sub, style: const TextStyle(
+              fontSize: 10, fontWeight: FontWeight.w600, color: Colors.white70)),
+        ]),
+      ),
+    );
+
+    return Column(children: [
+      Row(children: [
+        summary('$monthLabel · Avg High', '${avgMax.round()}°C',
+            'Low ${avgMin.round()}°C'),
+        summary('Avg Rain Chance', '${avgRain.round()}%',
+            'next ${days.length} days'),
+      ]),
+      const SizedBox(height: 4),
+      Container(
+        margin: const EdgeInsets.only(right: 10),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: Colors.white.withOpacity(0.7),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: const Color(0xFFDCEBFF)),
+        ),
+        child: Row(children: [
+          const Text('🌡️', style: TextStyle(fontSize: 20)),
+          const SizedBox(width: 10),
+          Expanded(child: Text(
+            'Peak ${peak.maxTempC.round()}°C expected. '
+            'Wettest day ahead: ${wettest.rainPct}% rain chance.',
+            style: const TextStyle(
+                fontSize: 12, color: Color(0xFF1F2937), height: 1.4))),
+        ]),
+      ),
+    ]);
+  }
+
   Widget _buildFallbackHourly() {
-    // Fallback using existing weather data
     final now = DateTime.now();
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
@@ -4809,317 +5296,476 @@ class _WeatherForecastSheetState extends State<_WeatherForecastSheet> {
         final hour = (now.hour + i) % 24;
         final suffix = hour >= 12 ? 'pm' : 'am';
         final h12 = hour % 12 == 0 ? 12 : hour % 12;
-        return Container(
-          width: 72, margin: const EdgeInsets.only(right: 8),
-          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 6),
-          decoration: BoxDecoration(
-            color: Colors.white.withOpacity(0.75),
-            borderRadius: BorderRadius.circular(14)),
-          child: Column(children: [
-            Text('$h12$suffix', style: const TextStyle(fontSize: 11, color: Colors.black54)),
-            const SizedBox(height: 6),
-            Text(i == 0 ? '⛅' : i < 3 ? '☀️' : '⛅', style: const TextStyle(fontSize: 20)),
-            const SizedBox(height: 4),
-            Text('${(widget.weather.tempC - i * 0.3).round()}°',
-                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
-            const SizedBox(height: 2),
-            Text('${(widget.weather.rainMmLastHour ?? 0) > 0 ? (10 + i * 2) : 2}%',
-                style: const TextStyle(fontSize: 10, color: Colors.blueAccent)),
-          ]),
+        return _forecastCard(
+          top: '$h12$suffix',
+          icon: i == 0 ? '⛅' : i < 3 ? '☀️' : '⛅',
+          temp: '${(widget.weather.tempC - i * 0.3).round()}°C',
+          sub: '${(widget.weather.rainMmLastHour ?? 0) > 0 ? (10 + i * 2) : 2}%',
         );
       })),
     );
   }
+}
 
-  String _degToDir(double deg) {
-    const dirs = ['N','NE','E','SE','S','SW','W','NW'];
-    return dirs[((deg + 22.5) / 45).floor() % 8];
+// ═══════════════════════════════════════════════════════════════════════════
+//  WEATHER DETAIL — REDESIGN SUPPORT WIDGETS (reference-matched)
+// ═══════════════════════════════════════════════════════════════════════════
+
+/// Premium glassmorphic backdrop: very-light-blue → white gradient with
+/// soft blurred floating circular blobs. Almost no green.
+class _WeatherBackdrop extends StatelessWidget {
+  const _WeatherBackdrop();
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter, end: Alignment.bottomCenter,
+          colors: [Color(0xFFEAF2FF), Color(0xFFF8FBFF), Color(0xFFFFFFFF)],
+          stops: [0.0, 0.45, 1.0],
+        ),
+      ),
+      child: Stack(fit: StackFit.expand, children: [
+        const SizedBox.expand(),
+        Positioned(top: -50, right: -40, child: _blob(180, const Color(0xFFDCEBFF), 0.7)),
+        Positioned(top: 120, left: -60, child: _blob(160, const Color(0xFFEAF2FF), 0.6)),
+        Positioned(bottom: 80, right: -30, child: _blob(140, const Color(0xFFDCEBFF), 0.5)),
+      ]),
+    );
   }
 
-  String _farmAdvice(WeatherData w) {
-    if ((w.rainMmLastHour ?? 0) > 2) return 'Rain detected. Avoid field operations and check drainage.';
-    if (w.tempC > 38) return 'High temperature. Water crops in early morning or evening.';
-    if (w.windSpeedMs > 8) return 'Strong winds. Avoid spraying pesticides or fertilizers today.';
-    if (w.humidity > 85) return 'High humidity. Monitor for fungal diseases on crops.';
-    return 'Good farming conditions today. Ideal time for field inspection.';
+  Widget _blob(double size, Color color, double opacity) => ImageFiltered(
+    imageFilter: ui.ImageFilter.blur(sigmaX: 40, sigmaY: 40),
+    child: Container(
+      width: size, height: size,
+      decoration: BoxDecoration(
+        color: color.withOpacity(opacity), shape: BoxShape.circle),
+    ),
+  );
+}
+
+/// Large blue gradient hero card. Left: live Flutter weather animation
+/// (no Lottie). Right: very large temperature + condition.
+class _HeroWeatherCard extends StatelessWidget {
+  final WeatherData weather;
+  const _HeroWeatherCard({required this.weather});
+  @override
+  Widget build(BuildContext context) {
+    final cardH = (MediaQuery.of(context).size.height * 0.30).clamp(190.0, 280.0);
+    return Container(
+      height: cardH,
+      width: double.infinity,
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft, end: Alignment.bottomRight,
+          colors: [Color(0xFF6DA8FF), Color(0xFF4A7DFF)]),
+        borderRadius: BorderRadius.circular(28),
+        boxShadow: [
+          BoxShadow(
+            color: const Color(0xFF4A7DFF).withOpacity(0.28),
+            blurRadius: 24, offset: const Offset(0, 12)),
+        ],
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Stack(children: [
+        // Live Flutter-only weather animation, contained inside the card
+        Positioned.fill(child: Opacity(
+          opacity: 0.95,
+          child: WeatherAnimationOverlay(weather: weather))),
+        // Soft inner light
+        Positioned(top: -30, left: -20, child: Container(
+          width: 140, height: 140,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: Colors.white.withOpacity(0.12)))),
+        // Content
+        Padding(
+          padding: const EdgeInsets.all(22),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            // Left — animated condition icon (bobs gently) over the live
+            // weather animation layer behind it.
+            Expanded(child: Align(
+              alignment: Alignment.bottomLeft,
+              child: _BobbingIcon(emoji: _emoji(weather.condition)))),
+            // Right — big temperature + condition
+            Column(
+              mainAxisAlignment: MainAxisAlignment.end,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text('${weather.tempC.round()}°C',
+                    style: const TextStyle(
+                        fontSize: 64, height: 1.0,
+                        fontWeight: FontWeight.w800, color: Colors.white)),
+                const SizedBox(height: 4),
+                Text(_titleCase(weather.description),
+                    textAlign: TextAlign.right,
+                    style: const TextStyle(
+                        fontSize: 17, fontWeight: FontWeight.w600,
+                        color: Colors.white)),
+                const SizedBox(height: 2),
+                Text('Feels like ${weather.feelsLikeC.round()}°',
+                    style: TextStyle(
+                        fontSize: 12, fontWeight: FontWeight.w500,
+                        color: Colors.white.withOpacity(0.85))),
+              ],
+            ),
+          ]),
+        ),
+      ]),
+    );
+  }
+
+  String _titleCase(String s) => s.isEmpty ? s
+      : s.split(' ').map((w) =>
+          w.isEmpty ? w : '${w[0].toUpperCase()}${w.substring(1)}').join(' ');
+
+  String _emoji(WeatherCondition c) {
+    switch (c) {
+      case WeatherCondition.clearDay: return '☀️';
+      case WeatherCondition.clearNight: return '🌙';
+      case WeatherCondition.partlyCloudyDay: return '⛅';
+      case WeatherCondition.partlyCloudyNight: return '🌤️';
+      case WeatherCondition.cloudy: return '☁️';
+      case WeatherCondition.rain: return '🌧️';
+      case WeatherCondition.thunderstorm: return '⛈️';
+      case WeatherCondition.snow: return '❄️';
+      case WeatherCondition.foggy: return '🌫️';
+    }
   }
 }
 
+/// Gently bobbing/floating condition icon for the hero card.
+class _BobbingIcon extends StatefulWidget {
+  final String emoji;
+  const _BobbingIcon({required this.emoji});
+  @override
+  State<_BobbingIcon> createState() => _BobbingIconState();
+}
 
-// ═══════════════════════════════════════════════════════════════════════════
-//  ET HOURLY CHART SHEET  — top-level class
-// ═══════════════════════════════════════════════════════════════════════════
-class _EtHourlyChart extends StatelessWidget {
-  final String        plotName;
-  final List<_EtHour> hourly;
-  final double?       etMmPerDay;
-  final Color         accent;
-  final VoidCallback  onRefresh;
+class _BobbingIconState extends State<_BobbingIcon>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+  late final Animation<double> _dy;
 
-  const _EtHourlyChart({
-    super.key,
-    required this.plotName,
-    required this.hourly,
-    required this.etMmPerDay,
-    required this.accent,
-    required this.onRefresh,
-  });
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+        vsync: this, duration: const Duration(seconds: 3))
+      ..repeat(reverse: true);
+    _dy = Tween<double>(begin: -5.0, end: 5.0).animate(
+        CurvedAnimation(parent: _ctrl, curve: Curves.easeInOut));
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final nowHour = DateTime.now().hour;
-    final maxEt   = hourly.isEmpty
-        ? 0.5
-        : hourly.map((h) => h.etMm).reduce((a, b) => a > b ? a : b);
-    final yMax    = (maxEt * 1.3).clamp(0.1, double.infinity);
+    return AnimatedBuilder(
+      animation: _dy,
+      builder: (context, child) =>
+          Transform.translate(offset: Offset(0, _dy.value), child: child),
+      child: Text(widget.emoji, style: const TextStyle(fontSize: 72)),
+    );
+  }
+}
 
-    return DraggableScrollableSheet(
-      initialChildSize: 0.55,
-      minChildSize:     0.40,
-      maxChildSize:     0.85,
-      builder: (_, scrollCtrl) => Container(
-        decoration: const BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+/// Compact glassmorphism metric card (white bg, soft shadow, rounded).
+class _MetricCard extends StatelessWidget {
+  final String icon;
+  final String value;
+  final String label;
+  const _MetricCard({
+    required this.icon, required this.value, required this.label});
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 6),
+      decoration: BoxDecoration(
+        color: Colors.white.withOpacity(0.85),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: const Color(0xFFEAF2FF)),
+        boxShadow: const [
+          BoxShadow(color: Color(0x14000000),
+              blurRadius: 12, offset: Offset(0, 4)),
+        ],
+      ),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Text(icon, style: const TextStyle(fontSize: 20)),
+        const SizedBox(height: 6),
+        FittedBox(child: Text(value, style: const TextStyle(
+            fontSize: 15, fontWeight: FontWeight.w900,
+            color: Color(0xFF1F2937)))),
+        const SizedBox(height: 2),
+        Text(label, textAlign: TextAlign.center,
+            style: const TextStyle(
+                fontSize: 10, fontWeight: FontWeight.w600,
+                color: Color(0xFF7C8798))),
+      ]),
+    );
+  }
+}
+
+/// Full-width ET graph card: white, rounded, animated curved line with
+/// gradient fill, tooltip, and the current hour highlighted.
+/// Animated, gently pulsing/glowing ET value (the "3.7 mm/day" highlight).
+class _PulsingEtValue extends StatefulWidget {
+  final double value;
+  final Color color;
+  const _PulsingEtValue({required this.value, required this.color});
+  @override
+  State<_PulsingEtValue> createState() => _PulsingEtValueState();
+}
+
+class _PulsingEtValueState extends State<_PulsingEtValue>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+  late final Animation<double> _scale;
+  late final Animation<double> _glow;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+        vsync: this, duration: const Duration(milliseconds: 1300))
+      ..repeat(reverse: true);
+    _scale = Tween<double>(begin: 1.0, end: 1.10).animate(
+        CurvedAnimation(parent: _ctrl, curve: Curves.easeInOut));
+    _glow = Tween<double>(begin: 0.10, end: 0.28).animate(
+        CurvedAnimation(parent: _ctrl, curve: Curves.easeInOut));
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _ctrl,
+      builder: (context, _) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(
+          color: widget.color.withOpacity(_glow.value * 0.5),
+          borderRadius: BorderRadius.circular(12),
+          boxShadow: [
+            BoxShadow(
+              color: widget.color.withOpacity(_glow.value),
+              blurRadius: 14, spreadRadius: 1),
+          ],
         ),
-        child: Column(children: [
-          const SizedBox(height: 10),
-          Container(width: 40, height: 4,
-            decoration: BoxDecoration(color: Colors.grey.shade300,
-                borderRadius: BorderRadius.circular(2))),
-          SizedBox(height: 14),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
-            child: Row(children: [
-              Container(width: 40, height: 40,
-                decoration: BoxDecoration(
-                  color: accent.withOpacity(0.12),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Center(child: Text('🌿',
-                    style: TextStyle(fontSize: 20)))),
-              SizedBox(width: 12),
-              Expanded(child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(AppStrings.of(context).evapotranspiration,
-                    style: TextStyle(fontSize: 16,
-                        fontWeight: FontWeight.w900,
-                        color: Color(0xFF1A2E1B))),
-                Text('Hourly ET₀ · today · plot $plotName',
-                    style: const TextStyle(fontSize: 11,
-                        color: Color(0xFF9CA3AF),
-                        fontWeight: FontWeight.w600)),
-              ])),
-              if (etMmPerDay != null)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 10, vertical: 5),
-                  decoration: BoxDecoration(
-                    color: accent.withOpacity(0.12),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Column(mainAxisSize: MainAxisSize.min, children: [
-                    Text('${etMmPerDay!.toStringAsFixed(1)}',
-                        style: TextStyle(fontSize: 14,
-                            fontWeight: FontWeight.w900, color: accent)),
-                    const Text('mm/day',
-                        style: TextStyle(fontSize: 8,
-                            color: Color(0xFF9CA3AF),
-                            fontWeight: FontWeight.w600)),
-                  ]),
-                ),
-              const SizedBox(width: 8),
-              GestureDetector(
-                onTap: () => Navigator.of(context).pop(),
-                child: Container(width: 30, height: 30,
-                  decoration: BoxDecoration(color: Colors.grey.shade100,
-                      shape: BoxShape.circle),
-                  child: Icon(Icons.close, size: 15,
-                      color: Colors.grey.shade500)),
-              ),
-            ]),
+        child: Column(mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.end, children: [
+          Transform.scale(
+            scale: _scale.value,
+            alignment: Alignment.centerRight,
+            child: Text(widget.value.toStringAsFixed(1),
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900,
+                    color: widget.color)),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
-            child: Divider(height: 1, color: Colors.grey.shade200),
-          ),
-          Expanded(child: ListView(
-            controller: scrollCtrl,
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
-            children: [
-              if (hourly.isEmpty)
-                const Center(
-                  child: Padding(
-                    padding: EdgeInsets.all(32),
-                    child: Text('No hourly data available',
-                        style: TextStyle(color: Color(0xFF9CA3AF),
-                            fontWeight: FontWeight.w600)),
-                  ),
-                )
-              else
-                SizedBox(
-                  height: 220,
-                  child: BarChart(
-                    BarChartData(
-                      maxY: yMax, minY: 0,
-                      barTouchData: BarTouchData(
-                        enabled: true,
-                        touchTooltipData: BarTouchTooltipData(
-                          getTooltipColor: (_) => const Color(0xFF1A2E1B),
-                          tooltipRoundedRadius: 8,
-                          getTooltipItem: (group, _, rod, __) =>
-                              BarTooltipItem(
-                                '${group.x.toString().padLeft(2,'0')}:00\n'
-                                '${rod.toY.toStringAsFixed(2)} mm',
-                                const TextStyle(color: Colors.white,
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w700),
-                              ),
-                        ),
-                      ),
-                      titlesData: FlTitlesData(
-                        topTitles: AxisTitles(
-                            sideTitles: SideTitles(showTitles: false)),
-                        rightTitles: AxisTitles(
-                            sideTitles: SideTitles(showTitles: false)),
-                        leftTitles: AxisTitles(
-                          sideTitles: SideTitles(
-                            showTitles: true,
-                            reservedSize: 36,
-                            getTitlesWidget: (v, _) => Text(
-                              v.toStringAsFixed(1),
-                              style: const TextStyle(fontSize: 8.5,
-                                  color: Color(0xFF9CA3AF),
-                                  fontWeight: FontWeight.w600),
-                            ),
-                          ),
-                        ),
-                        bottomTitles: AxisTitles(
-                          sideTitles: SideTitles(
-                            showTitles: true,
-                            reservedSize: 24,
-                            interval: 4,
-                            getTitlesWidget: (v, _) {
-                              final h = v.toInt();
-                              if (h % 4 != 0) return const SizedBox.shrink();
-                              return Padding(
-                                padding: const EdgeInsets.only(top: 4),
-                                child: Text('${h}h',
-                                    style: const TextStyle(fontSize: 9,
-                                        color: Color(0xFF9CA3AF),
-                                        fontWeight: FontWeight.w600)),
-                              );
-                            },
-                          ),
-                        ),
-                      ),
-                      gridData: FlGridData(
-                        show: true,
-                        drawVerticalLine: false,
-                        horizontalInterval: yMax / 4,
-                        getDrawingHorizontalLine: (_) => FlLine(
-                            color: Colors.grey.withOpacity(0.10),
-                            strokeWidth: 1),
-                      ),
-                      borderData: FlBorderData(
-                        show: true,
-                        border: Border(
-                          bottom: BorderSide(
-                              color: Colors.grey.withOpacity(0.20)),
-                          left: BorderSide(
-                              color: Colors.grey.withOpacity(0.20)),
-                        ),
-                      ),
-                      barGroups: hourly.map((h) {
-                        final isPast    = h.hour < nowHour;
-                        final isCurrent = h.hour == nowHour;
-                        final barColor  = isCurrent
-                            ? accent
-                            : isPast
-                                ? accent.withOpacity(0.55)
-                                : accent.withOpacity(0.25);
-                        return BarChartGroupData(
-                          x: h.hour,
-                          barRods: [
-                            BarChartRodData(
-                              toY: h.etMm,
-                              color: barColor,
-                              width: 8,
-                              borderRadius: const BorderRadius.vertical(
-                                  top: Radius.circular(3)),
-                              backDrawRodData: BackgroundBarChartRodData(
-                                show: true,
-                                toY: yMax,
-                                color: Colors.grey.withOpacity(0.05),
-                              ),
-                            ),
-                          ],
-                        );
-                      }).toList(),
-                    ),
-                  ),
-                ),
-              const SizedBox(height: 16),
-              Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                _legend('Past',    accent.withOpacity(0.55)),
-                const SizedBox(width: 16),
-                _legend('Now',     accent),
-                const SizedBox(width: 16),
-                _legend('Upcoming', accent.withOpacity(0.25)),
-              ]),
-              const SizedBox(height: 20),
-              Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: accent.withOpacity(0.06),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: accent.withOpacity(0.18)),
-                ),
-                child: Row(children: [
-                  const Text('ℹ️', style: TextStyle(fontSize: 16)),
-                  const SizedBox(width: 10),
-                  Expanded(child: Text(
-                    etMmPerDay != null
-                        ? 'Daily ET₀: ${etMmPerDay!.toStringAsFixed(2)} mm  ·  ${(etMmPerDay! * 10).toStringAsFixed(0)} L/ha'
-                        : 'Reference evapotranspiration (FAO-56)',
-                    style: const TextStyle(fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                        color: Color(0xFF1A2E1B), height: 1.5),
-                  )),
-                ]),
-              ),
-              const SizedBox(height: 12),
-              SizedBox(
-                width: double.infinity,
-                child: TextButton.icon(
-                  onPressed: () {
-                    Navigator.of(context).pop();
-                    onRefresh();
-                  },
-                  icon: Icon(Icons.refresh_rounded, size: 15, color: accent),
-                  label: Text('Refresh ET data',
-                      style: TextStyle(color: accent, fontSize: 12,
-                          fontWeight: FontWeight.w700)),
-                ),
-              ),
-            ],
-          )),
+          const Text('mm/day', style: TextStyle(fontSize: 9,
+              fontWeight: FontWeight.w600, color: Color(0xFF7C8798))),
         ]),
       ),
     );
   }
+}
 
-  Widget _legend(String label, Color color) => Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      Container(width: 10, height: 10,
-          decoration: BoxDecoration(color: color,
-              borderRadius: BorderRadius.circular(2))),
-      const SizedBox(width: 4),
-      Text(label, style: const TextStyle(fontSize: 9.5,
-          color: Color(0xFF9CA3AF), fontWeight: FontWeight.w600)),
-    ],
-  );
+/// Green is used ONLY here (ET values), per spec.
+class _EtGraphCard extends StatelessWidget {
+  final List<_EtHour> hourly;
+  final double? etMmPerDay;
+  final bool loading;
+  const _EtGraphCard({
+    required this.hourly, required this.etMmPerDay, required this.loading});
+
+  static const _etGreen = Color(0xFF1565C0);  // blue for ETo
+  static const _etDotColor = Color(0xFF29B6F6); // distinct lighter blue for current hour dot
+
+  @override
+  Widget build(BuildContext context) {
+    final nowHour = DateTime.now().hour;
+    final sorted = [...hourly]..sort((a, b) => a.hour.compareTo(b.hour));
+    final maxEt = sorted.isEmpty ? 0.5
+        : sorted.map((h) => h.etMm).reduce((a, b) => a > b ? a : b);
+    final yMax = (maxEt * 1.3).clamp(0.1, double.infinity);
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+      decoration: BoxDecoration(
+        color: Colors.white.withOpacity(0.9),
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: const Color(0xFFEAF2FF)),
+        boxShadow: const [
+          BoxShadow(color: Color(0x14000000),
+              blurRadius: 16, offset: Offset(0, 6)),
+        ],
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Container(width: 34, height: 34,
+            decoration: BoxDecoration(
+              color: _etGreen.withOpacity(0.12),
+              borderRadius: BorderRadius.circular(10)),
+            child: const Center(child: Text('🌿',
+                style: TextStyle(fontSize: 17)))),
+          const SizedBox(width: 10),
+          const Expanded(child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Evapotranspiration',
+                  style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800,
+                      color: Color(0xFF1F2937))),
+              Text('Hourly ET₀ · today',
+                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w500,
+                      color: Color(0xFF7C8798))),
+            ])),
+          if (etMmPerDay != null)
+            _PulsingEtValue(value: etMmPerDay!, color: _etGreen),
+        ]),
+        const SizedBox(height: 14),
+        if (loading)
+          const SizedBox(height: 150, child: Center(
+            child: CircularProgressIndicator(color: _etGreen)))
+        else if (sorted.isEmpty)
+          const SizedBox(height: 150, child: Center(
+            child: Text('No ET data available',
+                style: TextStyle(color: Color(0xFF7C8798), fontSize: 12))))
+        else
+          SizedBox(height: 170, child: LineChart(LineChartData(
+            minX: sorted.first.hour.toDouble(),
+            maxX: sorted.last.hour.toDouble(),
+            minY: 0, maxY: yMax,
+            lineTouchData: LineTouchData(
+              enabled: true,
+              touchTooltipData: LineTouchTooltipData(
+                getTooltipColor: (_) => const Color(0xFF1A2E1B),
+                tooltipRoundedRadius: 8,
+                getTooltipItems: (spots) => spots.map((s) => LineTooltipItem(
+                  '${s.x.toInt().toString().padLeft(2, '0')}:00\n'
+                  '${s.y.toStringAsFixed(2)} mm',
+                  const TextStyle(color: Colors.white, fontSize: 11,
+                      fontWeight: FontWeight.w700),
+                )).toList(),
+              ),
+            ),
+            titlesData: FlTitlesData(
+              topTitles: const AxisTitles(
+                  sideTitles: SideTitles(showTitles: false)),
+              rightTitles: const AxisTitles(
+                  sideTitles: SideTitles(showTitles: false)),
+              leftTitles: AxisTitles(sideTitles: SideTitles(
+                showTitles: true, reservedSize: 34, interval: yMax / 3,
+                getTitlesWidget: (v, _) => Text(v.toStringAsFixed(1),
+                    style: const TextStyle(fontSize: 8.5,
+                        color: Color(0xFF9CA3AF), fontWeight: FontWeight.w600)),
+              )),
+              bottomTitles: AxisTitles(sideTitles: SideTitles(
+                showTitles: true, reservedSize: 22, interval: 4,
+                getTitlesWidget: (v, _) {
+                  final hh = v.toInt();
+                  if (hh % 4 != 0) return const SizedBox.shrink();
+                  return Padding(padding: const EdgeInsets.only(top: 4),
+                    child: Text('${hh}h', style: const TextStyle(fontSize: 9,
+                        color: Color(0xFF9CA3AF), fontWeight: FontWeight.w600)));
+                },
+              )),
+            ),
+            gridData: FlGridData(
+              show: true, drawVerticalLine: false,
+              horizontalInterval: yMax / 3,
+              getDrawingHorizontalLine: (_) => FlLine(
+                  color: Colors.grey.withOpacity(0.10), strokeWidth: 1),
+            ),
+            borderData: FlBorderData(show: false),
+            lineBarsData: [LineChartBarData(
+              spots: sorted.map((h) =>
+                  FlSpot(h.hour.toDouble(), h.etMm)).toList(),
+              isCurved: true,
+              curveSmoothness: 0.32,
+              color: _etGreen,
+              barWidth: 1.5,
+              isStrokeCapRound: true,
+              dotData: FlDotData(
+                show: true,
+                checkToShowDot: (spot, _) => spot.x.toInt() == nowHour,
+                getDotPainter: (spot, _, __, ___) => FlDotCirclePainter(
+                  radius: 5, color: Colors.white,
+                  strokeWidth: 2, strokeColor: _etDotColor),
+              ),
+              belowBarData: BarAreaData(
+                show: true,
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter, end: Alignment.bottomCenter,
+                  colors: [_etGreen.withOpacity(0.22), _etGreen.withOpacity(0.02)]),
+              ),
+            )],
+          ))),
+        // Daily ETo footer removed per user request
+      ]),
+    );
+  }
+}
+
+/// iOS-style segmented control with an animated sliding selection pill.
+class _SegmentedControl extends StatelessWidget {
+  final List<String> segments;
+  final int selected;
+  final ValueChanged<int> onChanged;
+  const _SegmentedControl({
+    required this.segments, required this.selected, required this.onChanged});
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(builder: (context, c) {
+      final segW = c.maxWidth / segments.length;
+      return Container(
+        height: 40,
+        padding: const EdgeInsets.all(4),
+        decoration: BoxDecoration(
+          color: const Color(0xFFE7EFFB),
+          borderRadius: BorderRadius.circular(14),
+        ),
+        child: Stack(children: [
+          AnimatedAlign(
+            duration: const Duration(milliseconds: 260),
+            curve: Curves.easeOutCubic,
+            alignment: Alignment(
+                segments.length == 1 ? 0
+                  : -1 + (2 * selected / (segments.length - 1)), 0),
+            child: Container(
+              width: segW - 8, height: 32,
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(11),
+                boxShadow: const [BoxShadow(
+                    color: Color(0x1F000000), blurRadius: 6,
+                    offset: Offset(0, 2))],
+              ),
+            ),
+          ),
+          Row(children: List.generate(segments.length, (i) => Expanded(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => onChanged(i),
+              child: Center(child: Text(segments[i],
+                  style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: i == selected
+                          ? FontWeight.w800 : FontWeight.w600,
+                      color: i == selected
+                          ? const Color(0xFF1F2937)
+                          : const Color(0xFF7C8798)))),
+            ),
+          ))),
+        ]),
+      );
+    });
+  }
 }
 
 
@@ -6939,38 +7585,6 @@ class _ExpandableFabState extends State<_ExpandableFab>
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // ── Location / Field toggle ─────────────────────────
-                _FabItem(
-                  onTap: () { widget.onLocationToggle(); _toggle(); },
-                  bgColor: widget.showingUserLoc
-                      ? const Color(0xFF1565C0)
-                      : AppColors.primary,
-                  glowColor: widget.showingUserLoc
-                      ? Colors.blue
-                      : AppColors.primary,
-                  child: AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 200),
-                    child: widget.showingUserLoc
-                        ? AnimatedRotation(
-                            key: const ValueKey('exp_fab_nav'),
-                            turns: widget.deviceHeading / 360,
-                            duration: const Duration(milliseconds: 200),
-                            child: const Icon(Icons.navigation_rounded,
-                                color: Colors.white, size: 22))
-                        : const Icon(Icons.agriculture_rounded,
-                            key: ValueKey('exp_fab_field'),
-                            color: Colors.white, size: 22),
-                  ),
-                  label: widget.showingUserLoc
-                      ? (widget.distance ?? 'Locating...')
-                      : 'MY FIELD',
-                  labelColor: widget.showingUserLoc
-                      ? const Color(0xFF1565C0)
-                      : AppColors.primary,
-                ),
-
-                const SizedBox(height: 8),
-
                 // ── Wind toggle ─────────────────────────────────────
                 _FabItem(
                   onTap: widget.onWindToggle,
