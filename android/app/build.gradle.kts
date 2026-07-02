@@ -50,7 +50,7 @@ android {
 
     defaultConfig {
         applicationId = "com.cropeye.app"
-        minSdk = 21
+        minSdk = 24
         targetSdk = 36
         versionCode = flutter.versionCode
         versionName = flutter.versionName
