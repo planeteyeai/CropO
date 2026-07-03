@@ -601,7 +601,7 @@ class PlotLayerApi {
               msg.contains('Failed to fetch') ||
               msg.contains('SocketException') ||
               msg.contains('XMLHttpRequest')) {
-            lastError = PlotLayerApiException(
+            lastError = const PlotLayerApiException(
               'Network error while fetching layer data. '
               'Check your internet connection and try again.',
             );
@@ -1134,14 +1134,14 @@ class PixelStatusResult {
     // API may nest under 'data', 'result', or top level — handle all
     final d = (j['data'] ?? j['result'] ?? j) as Map<String, dynamic>;
 
-    double? _num(String key) {
+    double? num(String key) {
       final v = d[key];
       if (v == null) return null;
       if (v is num) return v.toDouble();
       if (v is String) return double.tryParse(v.trim());
       return null;
     }
-    String? _str(String key) {
+    String? str(String key) {
       final v = d[key];
       if (v == null) return null;
       final s = v.toString().trim();
@@ -1152,7 +1152,7 @@ class PixelStatusResult {
     final vv = d['values'];
     if (vv is Map<String, dynamic>) values = vv;
 
-    double? _numAny(String key) {
+    double? numAny(String key) {
       final v = d[key] ?? values?[key];
       if (v == null) return null;
       if (v is num) return v.toDouble();
@@ -1161,13 +1161,13 @@ class PixelStatusResult {
     }
 
     // Pest risk may be 0–100 or 0–1 — normalise to 0–1
-    double? pest = _numAny('pest_risk') ?? _numAny('pest_score') ?? _numAny('pests');
+    double? pest = numAny('pest_risk') ?? numAny('pest_score') ?? numAny('pests');
     if (pest != null && pest > 1.0) pest = pest / 100.0;
 
-    double? moisture = _numAny('soil_moisture') ?? _numAny('moisture') ?? _numAny('water_content');
+    double? moisture = numAny('soil_moisture') ?? numAny('moisture') ?? numAny('water_content');
     if (moisture != null && moisture <= 1.0) moisture = moisture * 100.0;
 
-    double? water = _numAny('water_uptake') ?? _numAny('water') ?? _numAny('water_index');
+    double? water = numAny('water_uptake') ?? numAny('water') ?? numAny('water_index');
     if (water != null && water <= 1.0) water = water * 100.0;
 
     // ET is sometimes provided as an hourly series under `values.eto_last_two_hours`
@@ -1177,7 +1177,7 @@ class PixelStatusResult {
     final rawSeries = values?['eto_last_two_hours'] ?? d['eto_last_two_hours'];
     if (rawSeries is List && rawSeries.isNotEmpty) {
       etoSeries = rawSeries
-          .where((e) => e is Map)
+          .whereType<Map>()
           .map((m) => Map<String, dynamic>.from(m as Map))
           .toList();
       var sum = 0.0;
@@ -1196,24 +1196,24 @@ class PixelStatusResult {
 
     return PixelStatusResult(
       soilMoisture: moisture,
-      ndvi:         _numAny('ndvi') ?? _numAny('growth_index'),
+      ndvi:         numAny('ndvi') ?? numAny('growth_index'),
       waterUptake:  water,
       pestRisk:     pest,
-      growthIndex:  _numAny('growth') ?? _numAny('canopy'),
-      etoMm:        _numAny('eto_mm') ?? _numAny('eto') ?? _numAny('et0_mm') ?? etoLatestHour,
-      etoLastTwoHours: _numAny('eto_last_two_hours') ?? _numAny('eto_last_2_hours') ?? eto2hSum,
+      growthIndex:  numAny('growth') ?? numAny('canopy'),
+      etoMm:        numAny('eto_mm') ?? numAny('eto') ?? numAny('et0_mm') ?? etoLatestHour,
+      etoLastTwoHours: numAny('eto_last_two_hours') ?? numAny('eto_last_2_hours') ?? eto2hSum,
       etoLastTwoHoursSeries: etoSeries,
-      pixelDate:    _str('pixel_date') ??
-                   _str('date') ??
-                   _str('growth_image_date') ??
-                   _str('water_uptake_image_date') ??
-                   _str('soil_moisture_image_date') ??
-                   _str('pest_detection_image_date'),
-      status:       _str('status') ?? _str('health'),
-      soilMoistureClass: _str('soil_moisture'),
-      waterUptakeClass:  _str('water_uptake'),
-      pestDetectionClass:_str('pest_detection'),
-      growthClass:       _str('growth'),
+      pixelDate:    str('pixel_date') ??
+                   str('date') ??
+                   str('growth_image_date') ??
+                   str('water_uptake_image_date') ??
+                   str('soil_moisture_image_date') ??
+                   str('pest_detection_image_date'),
+      status:       str('status') ?? str('health'),
+      soilMoistureClass: str('soil_moisture'),
+      waterUptakeClass:  str('water_uptake'),
+      pestDetectionClass:str('pest_detection'),
+      growthClass:       str('growth'),
       raw:          j,
     );
   }
@@ -1517,7 +1517,9 @@ class NdviPerPixelResponse {
   double? get meanNdvi {
     if (pixels.isEmpty) return null;
     var sum = 0.0;
-    for (final p in pixels) sum += p.ndvi;
+    for (final p in pixels) {
+      sum += p.ndvi;
+    }
     return sum / pixels.length;
   }
 }
@@ -1699,7 +1701,9 @@ class NdmiPerPixelResponse {
   double? get meanNdmi {
     if (pixels.isEmpty) return null;
     var sum = 0.0;
-    for (final p in pixels) sum += p.ndmi;
+    for (final p in pixels) {
+      sum += p.ndmi;
+    }
     return sum / pixels.length;
   }
 }

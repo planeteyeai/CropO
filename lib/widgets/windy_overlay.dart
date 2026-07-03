@@ -46,8 +46,9 @@ class WindyInfoBadge extends StatelessWidget {
     int trend = 0;
     if (previousTempC != null) {
       final delta = w.tempC - previousTempC!;
-      if (delta > 0.5)       trend =  1;
-      else if (delta < -0.5) trend = -1;
+      if (delta > 0.5) {
+        trend =  1;
+      } else if (delta < -0.5) trend = -1;
     }
 
     return Row(
@@ -200,15 +201,26 @@ class _LiveWeatherFlipBadgeState extends State<LiveWeatherFlipBadge>
 
   Widget _frontFace(Color bg) {
     if (widget.isLoading) {
+      // Keep the chip visibly present while weather loads (don't collapse to
+      // a bare spinner) so the live-weather badge never appears to vanish.
       return _pill(
         bg: bg,
-        child: const SizedBox(
-          width: 14,
-          height: 14,
-          child: CircularProgressIndicator(
-            strokeWidth: 1.8,
-            color: _pillText,
-          ),
+        child: const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text('⛅', style: TextStyle(fontSize: 20)),
+            SizedBox(width: 6),
+            Text('Live', style: _labelStyle),
+            SizedBox(width: 8),
+            SizedBox(
+              width: 12,
+              height: 12,
+              child: CircularProgressIndicator(
+                strokeWidth: 1.6,
+                color: _pillText,
+              ),
+            ),
+          ],
         ),
       );
     }
@@ -411,4 +423,3 @@ class _ArrowPainter extends CustomPainter {
   @override
   bool shouldRepaint(_ArrowPainter old) => old.pulse != pulse;
 }
-

@@ -142,7 +142,7 @@ class SidePanelController extends StatelessWidget {
 
   Widget _panelContent(BuildContext context) {
     // Derive current field for soil panel
-    final _currentField = fields.isEmpty ? null
+    final currentField = fields.isEmpty ? null
         : fields.firstWhere((f) => f.id == selectedFieldId,
             orElse: () => fields.first);
 
@@ -150,10 +150,10 @@ class SidePanelController extends StatelessWidget {
       case ActivePanel.soil: return SoilPanel(
         soilData:        soilData,
         onClose:         onClose,
-        plotName:        _currentField?.plotNameForAnalysis ?? '',
-        polygon:         _currentField?.polygon ?? const [],
-        center:          _currentField?.center  ?? const [20.5937, 78.9629],
-        plantationDate:  _currentField?.plantationDate,
+        plotName:        currentField?.plotNameForAnalysis ?? '',
+        polygon:         currentField?.polygon ?? const [],
+        center:          currentField?.center  ?? const [20.5937, 78.9629],
+        plantationDate:  currentField?.plantationDate,
         initialSection:  'npk',
       );
       case ActivePanel.insights: return InsightsPanel(
@@ -347,8 +347,11 @@ class _SoilPanelState extends State<SoilPanel> {
   @override
   void initState() {
     super.initState();
-    if (widget.plotName.isNotEmpty) _fetchAll();
-    else setState(() => _loading = false);
+    if (widget.plotName.isNotEmpty) {
+      _fetchAll();
+    } else {
+      setState(() => _loading = false);
+    }
   }
 
   Future<void> _fetchAll() async {
@@ -391,10 +394,12 @@ class _SoilPanelState extends State<SoilPanel> {
       // keep fallback
     }
 
-    if (mounted) setState(() {
+    if (mounted) {
+      setState(() {
       _loading     = false;
       _hasLiveData = anySuccess;
     });
+    }
   }
 
   // ── Resolve values: live API > fallback soilData ────────────────
@@ -514,11 +519,11 @@ class _SoilPanelState extends State<SoilPanel> {
                 ),
               ),
             ],
-            if ((_analysisData?.date?.isNotEmpty == true) ||
+            if ((_analysisData?.date.isNotEmpty == true) ||
                 (_npkData?.date?.isNotEmpty == true)) ...[
               const Spacer(),
               Text(
-                'Soil date: ${(_analysisData?.date?.isNotEmpty == true) ? _analysisData!.date : _npkData!.date}',
+                'Soil date: ${(_analysisData?.date.isNotEmpty == true) ? _analysisData!.date : _npkData!.date}',
                 style: const TextStyle(
                   fontSize: 10,
                   fontWeight: FontWeight.w700,
@@ -584,12 +589,12 @@ class _SoilPanelState extends State<SoilPanel> {
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           color: const Color(0xFFF0F4F0),
           child: Row(children: [
-            SizedBox(width: 14, height: 14,
+            const SizedBox(width: 14, height: 14,
                 child: CircularProgressIndicator(strokeWidth: 2,
                     color: AppColors.primary)),
-            SizedBox(width: 10),
+            const SizedBox(width: 10),
             Text(AppStrings.of(context).fetchingLiveSoilData,
-                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600,
+                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600,
                     color: AppColors.textLight)),
           ]),
         )
@@ -610,8 +615,8 @@ class _SoilPanelState extends State<SoilPanel> {
                 Container(width: 6, height: 6,
                     decoration: const BoxDecoration(
                         color: AppColors.primary, shape: BoxShape.circle)),
-                SizedBox(width: 5),
-                Text(AppStrings.of(context).live, style: TextStyle(fontSize: 9,
+                const SizedBox(width: 5),
+                Text(AppStrings.of(context).live, style: const TextStyle(fontSize: 9,
                     fontWeight: FontWeight.w900, color: AppColors.primary,
                     letterSpacing: 0.8)),
               ]),
@@ -911,7 +916,7 @@ class _SoilHealthBanner extends StatelessWidget {
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(AppStrings.of(context).overallSoilHealth,
-              style: TextStyle(
+              style: const TextStyle(
                   fontSize: 9,
                   fontWeight: FontWeight.w800,
                   color: Colors.white70,
@@ -1610,10 +1615,12 @@ class _VegetationIndexScreenState extends State<VegetationIndexScreen>
 
         if (tileUrl != null && tileUrl.isNotEmpty) {
           // Apply the complete GEE tile exactly as farm-status does — no fake zones
-          if (mounted) setState(() {
+          if (mounted) {
+            setState(() {
             _ndviTileUrl = tileUrl;
             _zones = []; // real tile covers the field completely
           });
+          }
         }
 
         // Also try to get a scalar value for the badge
@@ -2060,7 +2067,7 @@ class _VegetationIndexScreenState extends State<VegetationIndexScreen>
                           decoration: BoxDecoration(
                             color: col.withOpacity(0.88),
                             borderRadius: BorderRadius.circular(5),
-                            boxShadow: [BoxShadow(color: Colors.black26, blurRadius: 3)],
+                            boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 3)],
                           ),
                           alignment: Alignment.center,
                           child: Text(
@@ -2215,8 +2222,8 @@ class _VegetationIndexScreenState extends State<VegetationIndexScreen>
                           ),
                         ),
                       ),
-                      SizedBox(width: 5),
-                      Text(AppStrings.of(context).live, style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900,
+                      const SizedBox(width: 5),
+                      Text(AppStrings.of(context).live, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w900,
                           color: Colors.white, letterSpacing: 1)),
                     ]),
                   ),
@@ -2241,12 +2248,12 @@ class _VegetationIndexScreenState extends State<VegetationIndexScreen>
                   ),
                   child: Column(mainAxisSize: MainAxisSize.min, children: [
                     CircularProgressIndicator(color: accentColor, strokeWidth: 3),
-                    SizedBox(height: 16),
+                    const SizedBox(height: 16),
                     Text('Fetching ${widget.indexType} data...',
                         style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.textDark)),
-                    SizedBox(height: 4),
+                    const SizedBox(height: 4),
                     Text(AppStrings.of(context).realTimeSatellite,
-                        style: TextStyle(fontSize: 11, color: AppColors.textLight)),
+                        style: const TextStyle(fontSize: 11, color: AppColors.textLight)),
                   ]),
                 ),
               ),
@@ -2491,7 +2498,7 @@ class _InsightsPanelState extends State<InsightsPanel> {
 
   @override
   Widget build(BuildContext context) {
-    final data = MockData.historicalData;
+    const data = MockData.historicalData;
 
     return Column(children: [
       _PanelHeader(title: 'Farm Insights', onClose: widget.onClose),
@@ -2505,8 +2512,8 @@ class _InsightsPanelState extends State<InsightsPanel> {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
               Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(AppStrings.of(context).soilHealthTrends, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900, color: AppColors.textDark)),
-                Text(AppStrings.of(context).last7Days, style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: AppColors.textLight, letterSpacing: 1)),
+                Text(AppStrings.of(context).soilHealthTrends, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w900, color: AppColors.textDark)),
+                Text(AppStrings.of(context).last7Days, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: AppColors.textLight, letterSpacing: 1)),
               ]),
               Row(children: [
                 _legend(AppColors.primary, 'Nitrogen'),
@@ -2570,7 +2577,7 @@ class _InsightsPanelState extends State<InsightsPanel> {
                 : ins['status'] as String;
 
             return GestureDetector(
-              onTap: () => setState(() => _selected = isSel ? null : ins['label'] as String?),
+              onTap: () => setState(() => _selected = isSel ? null : ins['label']),
               child: Container(
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
@@ -2610,15 +2617,15 @@ class _InsightsPanelState extends State<InsightsPanel> {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(ins['title'] as String,
                   style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: AppColors.primary, letterSpacing: 1)),
-                SizedBox(height: 8),
+                const SizedBox(height: 8),
                 Text(ins['detail'] as String,
                   style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.textDark, height: 1.4)),
-                SizedBox(height: 12),
+                const SizedBox(height: 12),
                 Container(padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16),
                     border: Border.all(color: AppColors.borderLight)),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(AppStrings.of(context).aiActionPlanLabel, style: TextStyle(fontSize: 9, fontWeight: FontWeight.w900, color: Color(0xFFD97706), letterSpacing: 1)),
+                    Text(AppStrings.of(context).aiActionPlanLabel, style: const TextStyle(fontSize: 9, fontWeight: FontWeight.w900, color: Color(0xFFD97706), letterSpacing: 1)),
                     const SizedBox(height: 4),
                     Text(ins['action'] as String,
                       style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: AppColors.textMedium, fontStyle: FontStyle.italic)),
@@ -2699,7 +2706,7 @@ class _WeatherDetailCard extends StatelessWidget {
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
           child: Row(children: [
-            Text(AppStrings.of(context).microClimate, style: TextStyle(fontSize: 9, fontWeight: FontWeight.w900, color: Colors.white70, letterSpacing: 1.5)),
+            Text(AppStrings.of(context).microClimate, style: const TextStyle(fontSize: 9, fontWeight: FontWeight.w900, color: Colors.white70, letterSpacing: 1.5)),
             const Spacer(),
             Text(w.cityName, style: const TextStyle(fontSize: 9, fontWeight: FontWeight.w700, color: Colors.white60)),
           ]),
@@ -2750,7 +2757,7 @@ class _WeatherDetailCard extends StatelessWidget {
               border: Border.all(color: Colors.white.withOpacity(0.2)),
             ),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(AppStrings.of(context).aiActionPlan, style: TextStyle(fontSize: 9, fontWeight: FontWeight.w900, color: Color(0xFFFFD54F), letterSpacing: 1.2)),
+              Text(AppStrings.of(context).aiActionPlan, style: const TextStyle(fontSize: 9, fontWeight: FontWeight.w900, color: Color(0xFFFFD54F), letterSpacing: 1.2)),
               const SizedBox(height: 6),
               Text(advice, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.white, height: 1.4)),
             ]),
@@ -2926,15 +2933,19 @@ class _ChatPanelState extends State<ChatPanel> {
       if (mounted) {
         setState(() { _history.add({'role': 'a', 'text': reply}); _loading = false; });
         Future.delayed(const Duration(milliseconds: 100), () {
-          if (_scroll.hasClients) _scroll.animateTo(_scroll.position.maxScrollExtent,
+          if (_scroll.hasClients) {
+            _scroll.animateTo(_scroll.position.maxScrollExtent,
               duration: const Duration(milliseconds: 300), curve: Curves.easeOut);
+          }
         });
       }
     } catch (e) {
-      if (mounted) setState(() {
+      if (mounted) {
+        setState(() {
         _history.add({'role': 'a', 'text': '🌾 Connection error. Please check your internet and try again.'});
         _loading = false;
       });
+      }
     }
   }
 
@@ -3178,11 +3189,11 @@ class _LandsPanelState extends State<LandsPanel> {
                                 borderRadius: BorderRadius.circular(20)),
                             backgroundColor: Colors.white,
                             title: Row(children: [
-                              Icon(Icons.warning_amber_rounded,
+                              const Icon(Icons.warning_amber_rounded,
                                   color: Colors.red, size: 22),
-                              SizedBox(width: 8),
+                              const SizedBox(width: 8),
                               Text(AppStrings.of(context).deletePlot,
-                                  style: TextStyle(
+                                  style: const TextStyle(
                                       fontSize: 16,
                                       fontWeight: FontWeight.w900,
                                       color: AppColors.textDark)),
@@ -3212,7 +3223,7 @@ class _LandsPanelState extends State<LandsPanel> {
                               TextButton(
                                 onPressed: () => Navigator.of(ctx).pop(false),
                                 child: Text(AppStrings.of(context).cancel,
-                                    style: TextStyle(
+                                    style: const TextStyle(
                                         color: AppColors.textMedium,
                                         fontWeight: FontWeight.w700)),
                               ),
@@ -3225,7 +3236,7 @@ class _LandsPanelState extends State<LandsPanel> {
                                       borderRadius: BorderRadius.circular(12)),
                                 ),
                                 child: Text(AppStrings.of(context).delete,
-                                    style: TextStyle(fontWeight: FontWeight.w900)),
+                                    style: const TextStyle(fontWeight: FontWeight.w900)),
                               ),
                             ],
                           ),
@@ -3258,9 +3269,9 @@ class _LandsPanelState extends State<LandsPanel> {
               borderRadius: BorderRadius.circular(28),
               border: Border.all(color: AppColors.borderLight, width: 2, style: BorderStyle.solid)),
             child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              Icon(Icons.add_circle_outline, color: AppColors.textLight),
-              SizedBox(width: 10),
-              Text(AppStrings.of(context).registerNewPlot, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: AppColors.textLight)),
+              const Icon(Icons.add_circle_outline, color: AppColors.textLight),
+              const SizedBox(width: 10),
+              Text(AppStrings.of(context).registerNewPlot, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: AppColors.textLight)),
             ]),
           ),
         ),
@@ -3313,7 +3324,7 @@ class _LandsPanelState extends State<LandsPanel> {
           decoration: BoxDecoration(color: AppColors.greenLight, borderRadius: BorderRadius.circular(24),
             border: Border.all(color: AppColors.primary.withOpacity(0.2))),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(AppStrings.of(context).activeStrategy, style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: AppColors.primary, letterSpacing: 1.5)),
+            Text(AppStrings.of(context).activeStrategy, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: AppColors.primary, letterSpacing: 1.5)),
             const SizedBox(height: 4),
             Text(sol['title'] as String, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: AppColors.textDark)),
           ])),
@@ -3329,18 +3340,18 @@ class _LandsPanelState extends State<LandsPanel> {
                 border: Border.all(color: AppColors.primary, width: 2)),
               alignment: Alignment.center,
               child: Text('${i + 1}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: AppColors.primary))),
-            SizedBox(width: 14),
+            const SizedBox(width: 14),
             Expanded(child: Text(steps[i], style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.textDark, height: 1.4))),
           ]),
         )),
-        SizedBox(height: 8),
+        const SizedBox(height: 8),
         SizedBox(width: double.infinity,
           child: ElevatedButton(
             onPressed: () { widget.onResolveAlert(alert.id); setState(() => _solutionAlert = null); },
             style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary, foregroundColor: Colors.white,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
               padding: const EdgeInsets.symmetric(vertical: 18)),
-            child: Text(AppStrings.of(context).markResolved, style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16)))),
+            child: Text(AppStrings.of(context).markResolved, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 16)))),
         const SizedBox(height: 24),
       ])),
     ]);
@@ -3382,9 +3393,9 @@ class _MarketPanelState extends State<MarketPanel> {
             border: Border.all(color: const Color(0xFFFDE68A))),
           child: Row(children: [
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(AppStrings.of(context).marketTrends, style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: AppColors.textDark)),
-              SizedBox(height: 4),
-              Text('Tap any crop to see 7-day price trend', style: TextStyle(fontSize: 12, color: AppColors.textMedium)),
+              Text(AppStrings.of(context).marketTrends, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: AppColors.textDark)),
+              const SizedBox(height: 4),
+              const Text('Tap any crop to see 7-day price trend', style: TextStyle(fontSize: 12, color: AppColors.textMedium)),
             ])),
             const Text('📊', style: TextStyle(fontSize: 32)),
           ])),
@@ -3414,10 +3425,10 @@ class _MarketPanelState extends State<MarketPanel> {
                     decoration: BoxDecoration(color: Colors.grey.shade50, borderRadius: BorderRadius.circular(14)),
                     alignment: Alignment.center,
                     child: Text(item['emoji'] as String, style: const TextStyle(fontSize: 24))),
-                  SizedBox(width: 14),
+                  const SizedBox(width: 14),
                   Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text(crop, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: AppColors.textDark)),
-                    Text(AppStrings.of(context).perQuintal, style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: AppColors.textLight, letterSpacing: 0.5)),
+                    Text(AppStrings.of(context).perQuintal, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: AppColors.textLight, letterSpacing: 0.5)),
                   ])),
                   Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
                     Text(priceStr, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: AppColors.textDark)),
@@ -3780,7 +3791,7 @@ class _ScanPanelState extends State<ScanPanel>
 
     // Determine the YOLO fruit endpoint based on selected crop slug
     // Falls back to /fruits/image (multi-class) if not matched
-    final slug = 'fruits'; // unused — all modes use Gemini now
+    const slug = 'fruits'; // unused — all modes use Gemini now
     final yoloUrl = '${AppEnv.scannerApiBase}/$slug/image';
 
     // Run YOLO + Gemini in parallel for speed
@@ -3942,8 +3953,9 @@ class _ScanPanelState extends State<ScanPanel>
     if (start != -1) {
       int depth = 0, end = -1;
       for (int i = start; i < text.length; i++) {
-        if (text[i] == '{') depth++;
-        else if (text[i] == '}') { depth--; if (depth == 0) { end = i; break; } }
+        if (text[i] == '{') {
+          depth++;
+        } else if (text[i] == '}') { depth--; if (depth == 0) { end = i; break; } }
       }
       if (end != -1) text = text.substring(start, end + 1);
     }
@@ -4004,7 +4016,7 @@ class _ScanPanelState extends State<ScanPanel>
                 child: const Icon(Icons.arrow_back_ios_new, color: Colors.white54, size: 16),
               ),
             ),
-            SizedBox(width: 12),
+            const SizedBox(width: 12),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
               decoration: BoxDecoration(
@@ -4014,7 +4026,7 @@ class _ScanPanelState extends State<ScanPanel>
               ),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
                 Icon(Icons.document_scanner, color: _modeColor, size: 14),
-                SizedBox(width: 6),
+                const SizedBox(width: 6),
                 Text(AppStrings.of(context).smartScanner,
                     style: TextStyle(color: _modeColor,
                         fontWeight: FontWeight.w900, fontSize: 11, letterSpacing: 1.2)),
@@ -4200,7 +4212,7 @@ class _ScanPanelState extends State<ScanPanel>
         ),
 
         const SizedBox(height: 8),
-        Text(_modeEmoji + '  ' + _modeLabel,
+        Text('$_modeEmoji  $_modeLabel',
             style: TextStyle(
               color: _modeColor,
               fontWeight: FontWeight.w900,
@@ -4255,14 +4267,14 @@ class _ScanPanelState extends State<ScanPanel>
                 ),
                 child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                   const Icon(Icons.camera_alt_rounded, color: Colors.white, size: 20),
-                  SizedBox(width: 10),
+                  const SizedBox(width: 10),
                   Text(AppStrings.of(context).takePhoto,
-                      style: TextStyle(color: Colors.white,
+                      style: const TextStyle(color: Colors.white,
                           fontWeight: FontWeight.w900, fontSize: 16)),
                 ]),
               ),
             ),
-            SizedBox(height: 10),
+            const SizedBox(height: 10),
 
             // Gallery
             GestureDetector(
@@ -4277,7 +4289,7 @@ class _ScanPanelState extends State<ScanPanel>
                 ),
                 child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                   const Icon(Icons.photo_library_outlined, color: Colors.white60, size: 20),
-                  SizedBox(width: 10),
+                  const SizedBox(width: 10),
                   Text(AppStrings.of(context).uploadFromGallery,
                       style: const TextStyle(color: Colors.white60,
                           fontWeight: FontWeight.w700, fontSize: 15)),
@@ -4416,7 +4428,7 @@ class _ScanPanelState extends State<ScanPanel>
         child: CircularProgressIndicator(color: _modeColor, strokeWidth: 3),
       ),
       const SizedBox(height: 20),
-      Text('AI is analyzing your ${_modeEmoji}',
+      Text('AI is analyzing your $_modeEmoji',
           style: const TextStyle(color: Colors.white,
               fontWeight: FontWeight.w900, fontSize: 18)),
       const SizedBox(height: 8),
@@ -4630,10 +4642,10 @@ class _ScanPanelState extends State<ScanPanel>
                     blurRadius: 18, offset: const Offset(0, 6))],
               ),
               child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                Icon(Icons.refresh_rounded, color: Colors.white, size: 20),
-                SizedBox(width: 10),
+                const Icon(Icons.refresh_rounded, color: Colors.white, size: 20),
+                const SizedBox(width: 10),
                 Text(AppStrings.of(context).scanAnother,
-                    style: TextStyle(color: Colors.white,
+                    style: const TextStyle(color: Colors.white,
                         fontWeight: FontWeight.w900, fontSize: 16)),
               ]),
             ),
@@ -4730,8 +4742,8 @@ class _ScanPanelState extends State<ScanPanel>
                         height: 1,
                       )),
                   const SizedBox(height: 6),
-                  Text('Fruits Detected',
-                      style: const TextStyle(color: Colors.white70,
+                  const Text('Fruits Detected',
+                      style: TextStyle(color: Colors.white70,
                           fontWeight: FontWeight.w700, fontSize: 15)),
                 ]),
               ),
@@ -4795,16 +4807,16 @@ class _ScanPanelState extends State<ScanPanel>
                     ),
                   ]),
                 )),
-                SizedBox(height: 16),
+                const SizedBox(height: 16),
               ],
 
               // Raw confidence/scores if present
               if (r['confidence'] != null || r['score'] != null)
                 _cardBase(child: Row(children: [
                   const Icon(Icons.verified, color: Color(0xFF00C853), size: 18),
-                  SizedBox(width: 10),
+                  const SizedBox(width: 10),
                   Text(AppStrings.of(context).confidence,
-                      style: TextStyle(color: Colors.white70,
+                      style: const TextStyle(color: Colors.white70,
                           fontWeight: FontWeight.w700, fontSize: 13)),
                   const Spacer(),
                   Text('${((r['confidence'] ?? r['score'] as num) * 100).toStringAsFixed(1)}%',
@@ -4835,10 +4847,10 @@ class _ScanPanelState extends State<ScanPanel>
                     blurRadius: 18, offset: const Offset(0, 6))],
               ),
               child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                Icon(Icons.refresh_rounded, color: Colors.white, size: 20),
-                SizedBox(width: 10),
+                const Icon(Icons.refresh_rounded, color: Colors.white, size: 20),
+                const SizedBox(width: 10),
                 Text(AppStrings.of(context).scanAnother,
-                    style: TextStyle(color: Colors.white,
+                    style: const TextStyle(color: Colors.white,
                         fontWeight: FontWeight.w900, fontSize: 16)),
               ]),
             ),
@@ -4896,8 +4908,8 @@ class _ScanPanelState extends State<ScanPanel>
                 child: const Icon(Icons.arrow_back_ios_new, color: Colors.white54, size: 16),
               ),
             ),
-            SizedBox(width: 12),
-            Text(AppStrings.of(context).fruitAnalysis, style: TextStyle(color: Colors.white,
+            const SizedBox(width: 12),
+            Text(AppStrings.of(context).fruitAnalysis, style: const TextStyle(color: Colors.white,
                 fontWeight: FontWeight.w900, fontSize: 20)),
             const Spacer(),
             Container(
@@ -4907,7 +4919,7 @@ class _ScanPanelState extends State<ScanPanel>
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(color: accent.withOpacity(0.4)),
               ),
-              child: Text('Gemini AI', style: TextStyle(color: accent,
+              child: const Text('Gemini AI', style: TextStyle(color: accent,
                   fontWeight: FontWeight.w800, fontSize: 11)),
             ),
           ]),
@@ -4939,7 +4951,7 @@ class _ScanPanelState extends State<ScanPanel>
                           borderRadius: BorderRadius.circular(10),
                           border: Border.all(color: accent.withOpacity(0.5)),
                         ),
-                        child: Row(mainAxisSize: MainAxisSize.min, children: const [
+                        child: const Row(mainAxisSize: MainAxisSize.min, children: [
                           Icon(Icons.auto_awesome, color: Color(0xFFFF6F00), size: 12),
                           SizedBox(width: 5),
                           Text('ANNOTATED', style: TextStyle(
@@ -4968,13 +4980,13 @@ class _ScanPanelState extends State<ScanPanel>
               ),
               child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                 const Text('🍎', style: TextStyle(fontSize: 36)),
-                SizedBox(width: 16),
+                const SizedBox(width: 16),
                 Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Text('$total',
-                      style: TextStyle(color: accent, fontWeight: FontWeight.w900,
+                      style: const TextStyle(color: accent, fontWeight: FontWeight.w900,
                           fontSize: 52, height: 1)),
                   Text(AppStrings.of(context).totalFruitsDetected,
-                      style: TextStyle(color: Colors.white60,
+                      style: const TextStyle(color: Colors.white60,
                           fontWeight: FontWeight.w700, fontSize: 13)),
                 ]),
               ]),
@@ -5013,8 +5025,9 @@ class _ScanPanelState extends State<ScanPanel>
 
                 // Health score colour
                 Color scoreColor;
-                if (healthScore >= 90)      scoreColor = const Color(0xFF00C853);
-                else if (healthScore >= 70) scoreColor = const Color(0xFF8BC34A);
+                if (healthScore >= 90) {
+                  scoreColor = const Color(0xFF00C853);
+                } else if (healthScore >= 70) scoreColor = const Color(0xFF8BC34A);
                 else if (healthScore >= 50) scoreColor = const Color(0xFFFBC02D);
                 else                        scoreColor = const Color(0xFFE53935);
 
@@ -5068,7 +5081,7 @@ class _ScanPanelState extends State<ScanPanel>
                       padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         Row(children: [
-                          Text(AppStrings.of(context).healthScore, style: TextStyle(color: Colors.white54,
+                          Text(AppStrings.of(context).healthScore, style: const TextStyle(color: Colors.white54,
                               fontSize: 12, fontWeight: FontWeight.w600)),
                           const Spacer(),
                           Text('$healthScore / 100',
@@ -5709,8 +5722,9 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
     if (counts is Map && counts.isNotEmpty) {
       int sum = 0;
       for (final v in counts.values) {
-        if (v is int) sum += v;
-        else if (v is num) sum += v.toInt();
+        if (v is int) {
+          sum += v;
+        } else if (v is num) sum += v.toInt();
       }
       if (sum > 0) return sum;
     }
@@ -5726,8 +5740,9 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
     final counts = j['counts'];
     if (counts is Map) {
       counts.forEach((k, v) {
-        if (v is int) result[k.toString()] = v;
-        else if (v is num) result[k.toString()] = v.toInt();
+        if (v is int) {
+          result[k.toString()] = v;
+        } else if (v is num) result[k.toString()] = v.toInt();
       });
       if (result.isNotEmpty) return result;
     }
@@ -5756,8 +5771,9 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
     if (counts is Map && counts.isNotEmpty) {
       int sum = 0;
       for (final v in counts.values) {
-        if (v is int) sum += v;
-        else if (v is num) sum += v.toInt();
+        if (v is int) {
+          sum += v;
+        } else if (v is num) sum += v.toInt();
       }
       if (sum > 0) return sum;
     }
@@ -5784,8 +5800,9 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
     if (counts is Map) {
       final result = <String, int>{};
       counts.forEach((k, v) {
-        if (v is int) result[k.toString()] = v;
-        else if (v is num) result[k.toString()] = v.toInt();
+        if (v is int) {
+          result[k.toString()] = v;
+        } else if (v is num) result[k.toString()] = v.toInt();
       });
       return result;
     }
@@ -6551,7 +6568,7 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
       final videoBytes = await file.readAsBytes();
 
       // ── Request 1: /both/video — JSON count (run first, fast) ───
-      Future<Map<String, dynamic>> _fetchCount() async {
+      Future<Map<String, dynamic>> fetchCount() async {
         final r = http.MultipartRequest('POST', Uri.parse(_countVideoEndpoint))
           ..headers.addAll(_ngrokHeader)
           ..files.add(http.MultipartFile.fromBytes(
@@ -6565,7 +6582,7 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
       }
 
       // ── Request 2: /grape/video or /fruits/video — annotated MP4 ─
-      Future<Uint8List?> _fetchAnnotated() async {
+      Future<Uint8List?> fetchAnnotated() async {
         final r = http.MultipartRequest('POST', Uri.parse(_annotatedVideoEndpoint))
           ..headers.addAll(_ngrokHeader)
           ..fields['conf']   = '0.25'   // lower confidence threshold = more detections
@@ -6582,7 +6599,7 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
       }
 
       // Run both in parallel
-      final results = await Future.wait([_fetchCount(), _fetchAnnotated()]);
+      final results = await Future.wait([fetchCount(), fetchAnnotated()]);
       final countData     = results[0] as Map<String, dynamic>;
       final annotatedMp4  = results[1] as Uint8List?;
 
@@ -6691,7 +6708,7 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
           borderRadius: BorderRadius.circular(24),
           border: Border.all(color: const Color(0xFF9333EA).withOpacity(0.5)),
         ),
-        child: Row(mainAxisSize: MainAxisSize.min, children: const [
+        child: const Row(mainAxisSize: MainAxisSize.min, children: [
           Icon(Icons.camera_enhance_outlined, color: Color(0xFFA855F7), size: 15),
           SizedBox(width: 6),
           Text('AI CAM',
@@ -6712,7 +6729,7 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
                 borderRadius: BorderRadius.circular(16),
                 border: Border.all(color: Colors.red.withOpacity(0.5)),
               ),
-              child: Row(mainAxisSize: MainAxisSize.min, children: const [
+              child: const Row(mainAxisSize: MainAxisSize.min, children: [
                 Icon(Icons.fiber_manual_record, color: Colors.red, size: 8),
                 SizedBox(width: 5),
                 Text('LIVE', style: TextStyle(color: Colors.red,
@@ -6732,7 +6749,7 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
               borderRadius: BorderRadius.circular(16),
               border: Border.all(color: Colors.white12),
             ),
-            child: Text(AppStrings.of(context).reset, style: TextStyle(
+            child: Text(AppStrings.of(context).reset, style: const TextStyle(
                 color: Colors.white70, fontWeight: FontWeight.w700, fontSize: 12)),
           ),
         ),
@@ -6764,7 +6781,7 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
                       : Colors.white24),
             ),
             child: Row(children: [
-              Text(_detector != null ? '${_detector!.emoji}' : '🍎',
+              Text(_detector != null ? _detector!.emoji : '🍎',
                   style: const TextStyle(fontSize: 18)),
               const SizedBox(width: 8),
               Expanded(
@@ -6935,8 +6952,8 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
           border: Border.all(color: Colors.red.withOpacity(0.5))),
         child: const Icon(Icons.cloud_off, color: Colors.red, size: 34),
       ),
-      SizedBox(height: 20),
-      Text(AppStrings.of(context).apiUnreachable, style: TextStyle(
+      const SizedBox(height: 20),
+      Text(AppStrings.of(context).apiUnreachable, style: const TextStyle(
           color: Colors.white, fontWeight: FontWeight.w900, fontSize: 18)),
       const SizedBox(height: 12),
       Container(
@@ -6948,14 +6965,14 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
             style: const TextStyle(color: Colors.red, fontSize: 12,
                 fontWeight: FontWeight.w500, height: 1.4)),
       ),
-      SizedBox(height: 20),
+      const SizedBox(height: 20),
       GestureDetector(
         onTap: _checkApi,
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
           decoration: BoxDecoration(color: const Color(0xFF6B21A8),
               borderRadius: BorderRadius.circular(20)),
-          child: Text(AppStrings.of(context).retry, style: TextStyle(
+          child: Text(AppStrings.of(context).retry, style: const TextStyle(
               color: Colors.white, fontWeight: FontWeight.w900)),
         ),
       ),
@@ -6974,10 +6991,10 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
         child: const Icon(Icons.cloud_sync, color: Color(0xFFA855F7), size: 48),
       ),
     ),
-    SizedBox(height: 24),
+    const SizedBox(height: 24),
     const CircularProgressIndicator(color: Color(0xFF9333EA), strokeWidth: 3),
-    SizedBox(height: 16),
-    Text(AppStrings.of(context).connectingGrapeApi, style: TextStyle(
+    const SizedBox(height: 16),
+    Text(AppStrings.of(context).connectingGrapeApi, style: const TextStyle(
         color: Colors.white70, fontWeight: FontWeight.w700, fontSize: 14)),
     const SizedBox(height: 6),
     const Text('planeteyefarm12-fruit-grape-counter.hf.space',
@@ -7025,7 +7042,7 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
           color: Colors.green.withOpacity(0.15),
           borderRadius: BorderRadius.circular(16),
           border: Border.all(color: Colors.green.withOpacity(0.4))),
-        child: Row(mainAxisSize: MainAxisSize.min, children: const [
+        child: const Row(mainAxisSize: MainAxisSize.min, children: [
           Icon(Icons.cloud_done, color: Colors.green, size: 14),
           SizedBox(width: 6),
           Text('API connected · YOLOv8 ready',
@@ -7149,15 +7166,15 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
             ),
             child: Column(children: [
               const Icon(Icons.check_circle_rounded, color: Color(0xFF9333EA), size: 36),
-              SizedBox(height: 10),
+              const SizedBox(height: 10),
               Text(
                 '$_count ${_unitWord(_count)} detected',
                 style: const TextStyle(color: Colors.white,
                     fontSize: 22, fontWeight: FontWeight.w900),
               ),
-              SizedBox(height: 6),
+              const SizedBox(height: 6),
               Text(AppStrings.of(context).annotatedProcessed,
-                  style: TextStyle(color: Colors.white54, fontSize: 12)),
+                  style: const TextStyle(color: Colors.white54, fontSize: 12)),
             ]),
           ),
         ],
@@ -7199,7 +7216,7 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
             decoration: BoxDecoration(color: Colors.black54,
                 borderRadius: BorderRadius.circular(12)),
-            child: Row(mainAxisSize: MainAxisSize.min, children: const [
+            child: const Row(mainAxisSize: MainAxisSize.min, children: [
               SizedBox(width: 10, height: 10,
                 child: CircularProgressIndicator(
                     color: Color(0xFFA855F7), strokeWidth: 2)),
@@ -7227,8 +7244,11 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
       Positioned(bottom: 16, left: 0, right: 0,
         child: Center(child: GestureDetector(
           onTap: () {
-            if (_vidCtrl!.value.isPlaying) _vidCtrl!.pause();
-            else _vidCtrl!.play();
+            if (_vidCtrl!.value.isPlaying) {
+              _vidCtrl!.pause();
+            } else {
+              _vidCtrl!.play();
+            }
           },
           child: Container(
             width: 56, height: 56,
@@ -7244,14 +7264,14 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
   }
 
   Widget _processingBody() => Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-    SizedBox(width: 60, height: 60,
+    const SizedBox(width: 60, height: 60,
       child: CircularProgressIndicator(color: Color(0xFF9333EA), strokeWidth: 4)),
-    SizedBox(height: 24),
-    Text(AppStrings.of(context).sendingToGrapeApi, style: TextStyle(
+    const SizedBox(height: 24),
+    Text(AppStrings.of(context).sendingToGrapeApi, style: const TextStyle(
         color: Colors.white, fontWeight: FontWeight.w900, fontSize: 16)),
-    SizedBox(height: 8),
+    const SizedBox(height: 8),
     Text(AppStrings.of(context).yoloRunning,
-        style: TextStyle(color: Colors.white54, fontSize: 13)),
+        style: const TextStyle(color: Colors.white54, fontSize: 13)),
     const SizedBox(height: 20),
     AnimatedBuilder(
       animation: _pulseAnim,
@@ -7298,7 +7318,7 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
         Text(_unitLabelUpper,
             style: const TextStyle(color: Colors.white60, fontSize: 10,
                 fontWeight: FontWeight.w900, letterSpacing: 1.5)),
-        SizedBox(height: 2),
+        const SizedBox(height: 2),
         AnimatedBuilder(
           animation: _pulseAnim,
           builder: (_, __) => Text('$_count',
@@ -7312,7 +7332,7 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
       const Spacer(),
       if (_mode == _GrapeMode.camera && _camReady)
         Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-          Text(AppStrings.of(context).liveApi, style: TextStyle(
+          Text(AppStrings.of(context).liveApi, style: const TextStyle(
               color: Colors.white60, fontSize: 9,
               fontWeight: FontWeight.w900, letterSpacing: 1)),
           const SizedBox(height: 4),
@@ -7359,7 +7379,7 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
             color: Colors.white.withOpacity(0.07),
             borderRadius: BorderRadius.circular(20),
             border: Border.all(color: Colors.white12, width: 1.5)),
-          child: Column(mainAxisSize: MainAxisSize.min, children: const [
+          child: const Column(mainAxisSize: MainAxisSize.min, children: [
             Icon(Icons.image_outlined, color: Colors.white70, size: 26),
             SizedBox(height: 4),
             Text('Pick Image', style: TextStyle(color: Colors.white70,
@@ -7376,7 +7396,7 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
             color: Colors.white.withOpacity(0.07),
             borderRadius: BorderRadius.circular(20),
             border: Border.all(color: Colors.white12, width: 1.5)),
-          child: Column(mainAxisSize: MainAxisSize.min, children: const [
+          child: const Column(mainAxisSize: MainAxisSize.min, children: [
             Icon(Icons.video_file_outlined, color: Colors.white70, size: 26),
             SizedBox(height: 4),
             Text('Pick Video', style: TextStyle(color: Colors.white70,
@@ -7617,9 +7637,9 @@ class _PlotAddressLineState extends State<_PlotAddressLine> {
   @override
   Widget build(BuildContext context) {
     if (_loading) {
-      return Padding(
-        padding: const EdgeInsets.only(top: 4),
-        child: Row(children: const [
+      return const Padding(
+        padding: EdgeInsets.only(top: 4),
+        child: Row(children: [
           Icon(Icons.location_on_rounded, size: 10, color: AppColors.primary),
           SizedBox(width: 3),
           SizedBox(width: 8, height: 8, child: CircularProgressIndicator(strokeWidth: 1.5, color: AppColors.primary)),

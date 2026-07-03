@@ -46,12 +46,14 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   };
 
   // Face enroll state — shown after registration succeeds
-  bool _showFaceEnroll  = false;
+  final bool _showFaceEnroll  = false;
   Map<String, dynamic>? _pendingCompleteData; // held until face step done/skipped
 
   @override
   void dispose() {
-    for (final c in [_first,_last,_user,_email,_pass,_passConfirm,_phone,_village,_taluka,_district,_state]) c.dispose();
+    for (final c in [_first,_last,_user,_email,_pass,_passConfirm,_phone,_village,_taluka,_district,_state]) {
+      c.dispose();
+    }
     super.dispose();
   }
 
@@ -161,11 +163,11 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
               child: Row(children: [
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(AppStrings.of(context).registerYourFace, style: TextStyle(
+                    Text(AppStrings.of(context).registerYourFace, style: const TextStyle(
                         color: Colors.white, fontSize: 20, fontWeight: FontWeight.w900)),
-                    SizedBox(height: 3),
+                    const SizedBox(height: 3),
                     Text(AppStrings.of(context).oneTapLogin,
-                        style: TextStyle(color: Colors.white54, fontSize: 12)),
+                        style: const TextStyle(color: Colors.white54, fontSize: 12)),
                   ]),
                 ),
                 TextButton(
@@ -174,13 +176,13 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                     widget.onComplete(_pendingCompleteData);
                   },
                   child: Text(AppStrings.of(context).skip,
-                      style: TextStyle(color: Colors.white38, fontSize: 14,
+                      style: const TextStyle(color: Colors.white38, fontSize: 14,
                           fontWeight: FontWeight.w600)),
                 ),
               ]),
             ),
             // Optional badge
-            SizedBox(height: 8),
+            const SizedBox(height: 8),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
               decoration: BoxDecoration(
@@ -189,10 +191,10 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                 border: Border.all(color: Colors.amber.withOpacity(0.4)),
               ),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Icon(Icons.info_outline, color: Colors.amber, size: 14),
-                SizedBox(width: 6),
+                const Icon(Icons.info_outline, color: Colors.amber, size: 14),
+                const SizedBox(width: 6),
                 Text(AppStrings.of(context).optionalFaceLater,
-                    style: TextStyle(color: Colors.amber, fontSize: 11,
+                    style: const TextStyle(color: Colors.amber, fontSize: 11,
                         fontWeight: FontWeight.w700)),
               ]),
             ),
@@ -231,13 +233,13 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
         Padding(
           padding: const EdgeInsets.fromLTRB(28, 0, 28, 0),
           child: Form(key: _key, child: ListView(children: [
-            SizedBox(height: 72),
+            const SizedBox(height: 72),
 
             Text(AppStrings.of(context).registration,
-              style: TextStyle(fontSize: 32, fontWeight: FontWeight.w900, color: AppColors.textDark, letterSpacing: -0.5)),
-            SizedBox(height: 4),
+              style: const TextStyle(fontSize: 32, fontWeight: FontWeight.w900, color: AppColors.textDark, letterSpacing: -0.5)),
+            const SizedBox(height: 4),
             Text(AppStrings.of(context).createFarmerAccount,
-              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.textLight, letterSpacing: 2)),
+              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.textLight, letterSpacing: 2)),
             const SizedBox(height: 28),
 
             if (_error != null) ...[
@@ -273,26 +275,26 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
             // ─── Location ────────────────────────────────────────────────
             Row(children: [
               Expanded(child: LabeledField(label: 'Village', controller: _village, validator: req)),
-              SizedBox(width: 14),
+              const SizedBox(width: 14),
               Expanded(child: LabeledField(label: 'Taluka', controller: _taluka, validator: req)),
             ]),
-            SizedBox(height: 20),
+            const SizedBox(height: 20),
             Row(children: [
               Expanded(child: LabeledField(label: 'District', controller: _district, validator: req)),
-              SizedBox(width: 14),
+              const SizedBox(width: 14),
               Expanded(child: LabeledField(label: 'State', controller: _state, validator: req)),
             ]),
-            SizedBox(height: 28),
+            const SizedBox(height: 28),
 
             const SectionDivider(),
-            SizedBox(height: 16),
+            const SizedBox(height: 16),
 
             // ─── Crop Details ─────────────────────────────────────────────
             Text(AppStrings.of(context).cropDetails,
-              style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: AppColors.textDark)),
-            SizedBox(height: 4),
+              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: AppColors.textDark)),
+            const SizedBox(height: 4),
             Text(AppStrings.of(context).primaryFieldInfo,
-              style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: AppColors.textLight, letterSpacing: 2)),
+              style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: AppColors.textLight, letterSpacing: 2)),
             const SizedBox(height: 20),
 
             AutocompleteSearchField(
@@ -301,7 +303,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
               onSelected: (v) => setState(() { _cropType = v; _cropVariety = ''; }),
               initial: _cropType,
             ),
-            SizedBox(height: 20),
+            const SizedBox(height: 20),
 
             AutocompleteSearchField(
               label: 'Crop Variety', hint: 'Type to search variety...',
@@ -311,13 +313,13 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
               onSelected: (v) => setState(() => _cropVariety = v),
               initial: _cropVariety,
             ),
-            SizedBox(height: 20),
+            const SizedBox(height: 20),
 
             // Plantation Date picker
             Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Padding(padding: EdgeInsets.only(left: 8, bottom: 8),
+              Padding(padding: const EdgeInsets.only(left: 8, bottom: 8),
                 child: Text(AppStrings.of(context).plantationDate,
-                  style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: AppColors.textLight, letterSpacing: 1.5))),
+                  style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: AppColors.textLight, letterSpacing: 1.5))),
               GestureDetector(
                 onTap: _pickDate,
                 child: Container(

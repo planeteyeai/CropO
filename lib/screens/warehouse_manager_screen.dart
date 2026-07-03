@@ -73,13 +73,13 @@ class _RoleChoiceView extends StatelessWidget {
             boxShadow: [BoxShadow(color: const Color(0xFF9C27B0).withOpacity(0.3),
                 blurRadius: 20, offset: const Offset(0,8))]),
           child: const Icon(Icons.warehouse_rounded, size: 54, color: Colors.white)),
-        SizedBox(height: 24),
-        Text(AppStrings.of(context).warehouseManager, style: TextStyle(
+        const SizedBox(height: 24),
+        Text(AppStrings.of(context).warehouseManager, style: const TextStyle(
             fontSize: 26, fontWeight: FontWeight.w900, color: Color(0xFF1A1A2E))),
-        SizedBox(height: 8),
+        const SizedBox(height: 8),
         Text(AppStrings.of(context).storeManageCrops,
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 13, color: Color(0xFF7E8A9A), height: 1.5)),
+            style: const TextStyle(fontSize: 13, color: Color(0xFF7E8A9A), height: 1.5)),
         const Spacer(),
         SizedBox(width: double.infinity,
           child: ElevatedButton(onPressed: onRegister,
@@ -88,8 +88,8 @@ class _RoleChoiceView extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(vertical: 18),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
             child: Text(AppStrings.of(context).registerWarehouse,
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)))),
-        SizedBox(height: 12),
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)))),
+        const SizedBox(height: 12),
         SizedBox(width: double.infinity,
           child: OutlinedButton(onPressed: onLogin,
             style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFF7B1FA2),
@@ -97,7 +97,7 @@ class _RoleChoiceView extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(vertical: 18),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
             child: Text(AppStrings.of(context).loginToDashboard,
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)))),
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)))),
         const SizedBox(height: 24),
       ]),
     )),
@@ -137,7 +137,9 @@ class _WMRegisterViewState extends State<_WMRegisterView> {
   @override
   void dispose() {
     for (final c in [_userCtrl,_nameCtrl,_capCtrl,_locCtrl,_phoneCtrl,
-                     _emailCtrl,_passCtrl,_licCtrl,_gstCtrl]) c.dispose();
+                     _emailCtrl,_passCtrl,_licCtrl,_gstCtrl]) {
+      c.dispose();
+    }
     super.dispose();
   }
 
@@ -274,7 +276,7 @@ class _WMRegisterViewState extends State<_WMRegisterView> {
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: const Color(0xFFF3F0FF),
     appBar: AppBar(backgroundColor: const Color(0xFF7B1FA2), foregroundColor: Colors.white,
-        title: Text(AppStrings.of(context).registerWarehouse, style: TextStyle(fontWeight: FontWeight.w800)),
+        title: Text(AppStrings.of(context).registerWarehouse, style: const TextStyle(fontWeight: FontWeight.w800)),
         leading: IconButton(icon: const Icon(Icons.arrow_back_rounded), onPressed: widget.onBack),
         elevation: 0),
     body: Form(key: _formKey,
@@ -319,7 +321,7 @@ class _WMRegisterViewState extends State<_WMRegisterView> {
                 border: Border.all(color: Colors.red.shade200)),
             child: Text(_error!, style: TextStyle(color: Colors.red.shade700))),
         ],
-        SizedBox(height: 24),
+        const SizedBox(height: 24),
         SizedBox(width: double.infinity,
           child: ElevatedButton(
             onPressed: _loading ? null : _submit,
@@ -330,7 +332,7 @@ class _WMRegisterViewState extends State<_WMRegisterView> {
             child: _loading
                 ? const CircularProgressIndicator(color: Colors.white, strokeWidth: 2)
                 : Text(AppStrings.of(context).registerWarehouse,
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)))),
+                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)))),
         const SizedBox(height: 40),
       ])),
   );
@@ -484,7 +486,9 @@ class _VehicleEntrySheetState extends State<_VehicleEntrySheet> {
 
   @override
   void dispose() {
-    for (final r in _rows) r.dispose();
+    for (final r in _rows) {
+      r.dispose();
+    }
     super.dispose();
   }
 
@@ -625,7 +629,7 @@ class _VehicleEntrySheetState extends State<_VehicleEntrySheet> {
         ),
         const SizedBox(height: 10),
         DropdownButtonFormField<String>(
-          value: row.category,
+          initialValue: row.category,
           isExpanded: true,
           decoration: InputDecoration(
             labelText: 'Vehicle Category',
@@ -697,7 +701,7 @@ class _WMLoginViewState extends State<_WMLoginView> {
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: const Color(0xFFF3F0FF),
     appBar: AppBar(backgroundColor: const Color(0xFF7B1FA2), foregroundColor: Colors.white,
-        title: Text(AppStrings.of(context).warehouseLogin, style: TextStyle(fontWeight: FontWeight.w800)),
+        title: Text(AppStrings.of(context).warehouseLogin, style: const TextStyle(fontWeight: FontWeight.w800)),
         leading: IconButton(icon: const Icon(Icons.arrow_back_rounded), onPressed: widget.onBack),
         elevation: 0),
     body: Padding(padding: const EdgeInsets.all(24), child: Column(
@@ -714,10 +718,10 @@ class _WMLoginViewState extends State<_WMLoginView> {
                         size: 18, color: Colors.grey),
                     onPressed: () => setState(() => _obscure = !_obscure)))),
         if (_error != null) ...[
-          SizedBox(height: 12),
+          const SizedBox(height: 12),
           Text(_error!, style: TextStyle(color: Colors.red.shade600, fontSize: 13)),
         ],
-        SizedBox(height: 24),
+        const SizedBox(height: 24),
         SizedBox(width: double.infinity,
           child: ElevatedButton(
             onPressed: _loading ? null : _login,
@@ -727,7 +731,7 @@ class _WMLoginViewState extends State<_WMLoginView> {
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
             child: _loading
                 ? const CircularProgressIndicator(color: Colors.white, strokeWidth: 2)
-                : Text(AppStrings.of(context).loginBtn, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)))),
+                : Text(AppStrings.of(context).loginBtn, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)))),
       ])),
   );
 
@@ -765,6 +769,9 @@ class _WMDashboardState extends State<_WMDashboard> {
   int _tabIndex = 0;
   final _rackStatusKey = GlobalKey<_WMRackStatusPanelState>();
 
+  // ── Pending vehicle booking badge ──────────────────────────────────
+  int _pendingBookingCount = 0;
+
   // ── Transport (own vehicles) — tab shown only if vehicles were registered ──
   bool _hasTransport = false;
   List<Map<String,dynamic>> _vehicles = [];
@@ -776,6 +783,19 @@ class _WMDashboardState extends State<_WMDashboard> {
     super.initState();
     _load();
     _loadTransport();
+    _loadPendingBookings();
+  }
+
+  /// Fetch pending vehicle booking count for the bell badge.
+  Future<void> _loadPendingBookings() async {
+    try {
+      final list = await WarehouseManagerService.getVehicleBookings();
+      final pending = list.where((b) =>
+          (b['status']?.toString() ?? 'pending') == 'pending').length;
+      if (mounted) setState(() => _pendingBookingCount = pending);
+    } catch (_) {
+      // Silent — bell badge stays at 0 if fetch fails
+    }
   }
 
   Future<void> _loadTransport() async {
@@ -787,7 +807,8 @@ class _WMDashboardState extends State<_WMDashboard> {
       final vehicles = (rawVehicles is List)
           ? rawVehicles.map((e) => Map<String,dynamic>.from(e as Map)).toList()
           : <Map<String,dynamic>>[];
-      if (mounted) setState(() {
+      if (mounted) {
+        setState(() {
         _hasTransport = has && vehicles.isNotEmpty;
         _vehicles = vehicles;
         _transportInfo = (info is Map)
@@ -795,6 +816,7 @@ class _WMDashboardState extends State<_WMDashboard> {
         _transportWarehouseName =
             (info is Map) ? info['name']?.toString() : null;
       });
+      }
     } catch (_) {
       // If transport-info fails, simply don't show the tab.
       if (mounted) setState(() => _hasTransport = false);
@@ -879,10 +901,12 @@ class _WMDashboardState extends State<_WMDashboard> {
 
       if (mounted) setState(() { _farmers = list; _loading = false; });
     } catch (e) {
-      if (mounted) setState(() {
+      if (mounted) {
+        setState(() {
         _error = ApiService.friendlyError(e);
         _loading = false;
       });
+      }
     }
   }
 
@@ -927,16 +951,16 @@ class _WMDashboardState extends State<_WMDashboard> {
                     color: _purple,
                     border: Border.all(color: Colors.white30, width: 2),
                   ),
-                  child: Center(
+                  child: const Center(
                       child: Text('🏭', style: TextStyle(fontSize: 20))),
                 ),
-                SizedBox(width: 12),
+                const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(AppStrings.of(context).farmerDirectory,
-                          style: TextStyle(
+                          style: const TextStyle(
                               fontSize: 17,
                               fontWeight: FontWeight.w800,
                               color: Colors.white)),
@@ -964,6 +988,40 @@ class _WMDashboardState extends State<_WMDashboard> {
                     minimumSize: const Size(40, 40),
                   ),
                 ),
+                const SizedBox(width: 4),
+                // ── Bell icon — shows pending vehicle booking count ───────
+                Stack(clipBehavior: Clip.none, children: [
+                  IconButton(
+                    onPressed: () async {
+                      await showModalBottomSheet(
+                        context: context,
+                        isScrollControlled: true,
+                        backgroundColor: Colors.transparent,
+                        builder: (_) => const _VehicleBookingsSheet());
+                      // Refresh badge after sheet closes
+                      _loadPendingBookings();
+                    },
+                    icon: const Icon(Icons.notifications_rounded,
+                        color: Colors.white, size: 22),
+                    style: IconButton.styleFrom(
+                      backgroundColor: Colors.white.withOpacity(0.12),
+                      minimumSize: const Size(40, 40),
+                    ),
+                  ),
+                  if (_pendingBookingCount > 0)
+                    Positioned(
+                      right: 4, top: 4,
+                      child: Container(
+                        width: 18, height: 18,
+                        decoration: const BoxDecoration(
+                          color: Colors.red, shape: BoxShape.circle),
+                        child: Center(child: Text(
+                          _pendingBookingCount > 9 ? '9+' : '$_pendingBookingCount',
+                          style: const TextStyle(fontSize: 9,
+                              fontWeight: FontWeight.w900, color: Colors.white))),
+                      ),
+                    ),
+                ]),
                 const SizedBox(width: 4),
                 IconButton(
                   onPressed: widget.onLogout,
@@ -1173,7 +1231,7 @@ class _WMDashboardState extends State<_WMDashboard> {
         border: Border.all(color: _purple.withOpacity(0.25))),
     child: Row(mainAxisSize: MainAxisSize.min, children: [
       Text(emoji, style: const TextStyle(fontSize: 11)),
-      SizedBox(width: 4),
+      const SizedBox(width: 4),
       Text(text, style: const TextStyle(fontSize: 10,
           fontWeight: FontWeight.w700, color: _purple)),
     ]));
@@ -1182,13 +1240,13 @@ class _WMDashboardState extends State<_WMDashboard> {
     padding: const EdgeInsets.all(32),
     child: Column(mainAxisSize: MainAxisSize.min, children: [
       const Text('⚠️', style: TextStyle(fontSize: 48)),
-      SizedBox(height: 12),
-      Text(AppStrings.of(context).couldNotLoadFarmers, style: TextStyle(
+      const SizedBox(height: 12),
+      Text(AppStrings.of(context).couldNotLoadFarmers, style: const TextStyle(
           fontSize: 16, fontWeight: FontWeight.w700)),
-      SizedBox(height: 6),
+      const SizedBox(height: 6),
       Text(_error ?? '', textAlign: TextAlign.center,
           style: const TextStyle(fontSize: 12, color: Colors.black45)),
-      SizedBox(height: 16),
+      const SizedBox(height: 16),
       ElevatedButton.icon(onPressed: _load,
           icon: const Icon(Icons.refresh_rounded, size: 16),
           label: Text(AppStrings.of(context).retry),
@@ -1199,10 +1257,10 @@ class _WMDashboardState extends State<_WMDashboard> {
 
   Widget _emptyState() => Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
     const Text('🧑‍🌾', style: TextStyle(fontSize: 52)),
-    SizedBox(height: 12),
-    Text(AppStrings.of(context).noFarmersFound, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: Colors.black54)),
-    SizedBox(height: 6),
-    Text(AppStrings.of(context).pullToRefresh, style: TextStyle(fontSize: 12, color: Colors.black38)),
+    const SizedBox(height: 12),
+    Text(AppStrings.of(context).noFarmersFound, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: Colors.black54)),
+    const SizedBox(height: 6),
+    Text(AppStrings.of(context).pullToRefresh, style: const TextStyle(fontSize: 12, color: Colors.black38)),
   ]));
 }
 
@@ -1236,7 +1294,9 @@ class _WMRacksPanelState extends State<_WMRacksPanel> {
 
   @override
   void dispose() {
-    for (final e in _entries) e.dispose();
+    for (final e in _entries) {
+      e.dispose();
+    }
     super.dispose();
   }
 
@@ -1284,7 +1344,9 @@ class _WMRacksPanelState extends State<_WMRacksPanel> {
       setState(() {
         _submitting = false;
         _success = '$created rack${created == 1 ? '' : 's'} created successfully.';
-        for (final e in _entries) e.dispose();
+        for (final e in _entries) {
+          e.dispose();
+        }
         _entries
           ..clear()
           ..add(_RackEntry());
@@ -1320,12 +1382,12 @@ class _WMRacksPanelState extends State<_WMRacksPanel> {
               decoration: BoxDecoration(
                   color: Colors.white.withOpacity(0.2), shape: BoxShape.circle),
               child: const Icon(Icons.shelves, color: Colors.white, size: 22)),
-            SizedBox(width: 12),
+            const SizedBox(width: 12),
             Expanded(child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(AppStrings.of(context).warehouseRacks,
-                    style: TextStyle(
+                    style: const TextStyle(
                         fontSize: 16, fontWeight: FontWeight.w800, color: Colors.white)),
                 Text(widget.profile['warehouse_name']?.toString() ?? 'Add storage racks',
                     style: const TextStyle(fontSize: 11, color: Colors.white70)),
@@ -1333,9 +1395,9 @@ class _WMRacksPanelState extends State<_WMRacksPanel> {
             )),
           ]),
         ),
-        SizedBox(height: 20),
+        const SizedBox(height: 20),
         Text(AppStrings.of(context).addRacks,
-            style: TextStyle(fontSize: 13, color: Color(0xFF7E8A9A), height: 1.4)),
+            style: const TextStyle(fontSize: 13, color: Color(0xFF7E8A9A), height: 1.4)),
         const SizedBox(height: 16),
         ...List.generate(_entries.length, (i) => _rackRow(i)),
         const SizedBox(height: 8),
@@ -1702,7 +1764,9 @@ class _TransportEditSheetState extends State<_TransportEditSheet> {
   @override
   void dispose() {
     _nameCtrl.dispose(); _locCtrl.dispose(); _gstCtrl.dispose();
-    for (final r in _rows) r.dispose();
+    for (final r in _rows) {
+      r.dispose();
+    }
     super.dispose();
   }
 
@@ -1825,7 +1889,7 @@ class _TransportEditSheetState extends State<_TransportEditSheet> {
         ]),
         const SizedBox(height: 8),
         DropdownButtonFormField<String>(
-          value: row.category, isExpanded: true,
+          initialValue: row.category, isExpanded: true,
           decoration: const InputDecoration(isDense: true,
               labelText: 'Category', border: OutlineInputBorder()),
           items: _categories.map((c) =>
@@ -1896,8 +1960,13 @@ class _VehicleAvailabilitySheetState extends State<_VehicleAvailabilitySheet> {
       );
       if (!mounted) return;
       if (res['success'] == true) {
-        setState(() { _saving = false;
-          _success = 'Availability saved for ${widget.vehicleNumber}'; });
+        // Close sheet and show a SnackBar confirmation
+        Navigator.pop(context);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('Availability set for ${widget.vehicleNumber}'),
+          backgroundColor: const Color(0xFF7B1FA2),
+          behavior: SnackBarBehavior.floating,
+        ));
       } else {
         setState(() { _saving = false;
           _error = res['message']?.toString() ?? 'Could not save'; });
@@ -2002,11 +2071,58 @@ class _VehicleBookingsSheetState extends State<_VehicleBookingsSheet> {
   Future<void> _load() async {
     setState(() { _loading = true; _error = null; });
     try {
-      final list = await WarehouseManagerService.getVehicleBookings();
+      // Primary: /received/ → ?role=provider → plain endpoint (all tried inside)
+      List<Map<String,dynamic>> list = await WarehouseManagerService.getVehicleBookings();
+
+      // Fallback: if every bookings endpoint returned empty, reconstruct
+      // booking cards from "requested" notifications, matching each to a
+      // real booking record so the /decision/ PATCH gets the correct id.
+      if (list.isEmpty) {
+        try {
+          final notifs = await WarehouseManagerService.getNotifications();
+          final bookingNotifs = notifs
+              .where((n) => n['notification_type']?.toString() == 'requested')
+              .toList();
+
+          if (bookingNotifs.isNotEmpty) {
+            // Fetch raw bookings (plain endpoint, no role filter) to resolve IDs
+            final rawBookings = await WarehouseManagerService.getRawVehicleBookings();
+
+            list = bookingNotifs.map((n) {
+              final actorId   = n['actor'];
+              final actorName = n['actor_name']?.toString() ?? 'Farmer';
+              final message   = n['message']?.toString() ?? '';
+
+              // Match by farmer id — first pending booking wins
+              for (final rb in rawBookings) {
+                final farmerId = rb['farmer'];
+                if (farmerId != null &&
+                    farmerId.toString() == actorId?.toString() &&
+                    (rb['status']?.toString() ?? 'pending') == 'pending') {
+                  return Map<String,dynamic>.from(rb); // real record, Accept/Reject work
+                }
+              }
+
+              // No real booking found — display-only card
+              return <String,dynamic>{
+                'id': null,
+                'farmer_name': actorName,
+                'message': message,
+                'status': 'pending',
+                'created_at': n['created_at'],
+                '_from_notification': true,
+              };
+            }).toList();
+          }
+        } catch (_) {}
+      }
+
       if (mounted) setState(() { _bookings = list; _loading = false; });
     } catch (e) {
-      if (mounted) setState(() {
+      if (mounted) {
+        setState(() {
         _error = ApiService.friendlyError(e); _loading = false; });
+      }
     }
   }
 
@@ -2028,8 +2144,10 @@ class _VehicleBookingsSheetState extends State<_VehicleBookingsSheet> {
           backgroundColor: _accent));
       }
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(ApiService.friendlyError(e)), backgroundColor: Colors.red));
+      }
     } finally {
       if (mounted) setState(() => _deciding = null);
     }
@@ -2080,16 +2198,66 @@ class _VehicleBookingsSheetState extends State<_VehicleBookingsSheet> {
 
   Widget _bookingCard(Map<String,dynamic> b) {
     final status = (b['status'] ?? 'pending').toString();
-    final id = (b['id'] is num) ? (b['id'] as num).toInt() : null;
+    final id     = (b['id'] is num) ? (b['id'] as num).toInt() : null;
     final isPending = status == 'pending';
-    final busy = _deciding == id;
+    final busy   = _deciding == id;
+    final fromNotif = b['_from_notification'] == true;
+
     Color statusColor() {
       switch (status) {
         case 'accepted': return Colors.green;
         case 'rejected': return Colors.red;
-        default: return Colors.orange;
+        default:         return Colors.orange;
       }
     }
+
+    // Notification-only card (vehicle bookings endpoint returned empty)
+    if (fromNotif) {
+      return Container(
+        margin: const EdgeInsets.only(bottom: 10),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: Colors.orange.withOpacity(0.4)),
+          boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 8)]),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            const Icon(Icons.local_shipping_rounded, color: Color(0xFF7B1FA2), size: 20),
+            const SizedBox(width: 8),
+            const Expanded(child: Text('Booking Request',
+                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: Color(0xFF1F2937)))),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(color: Colors.orange.withOpacity(0.12),
+                  borderRadius: BorderRadius.circular(8)),
+              child: const Text('PENDING',
+                  style: TextStyle(color: Colors.orange, fontWeight: FontWeight.w800, fontSize: 10))),
+          ]),
+          const SizedBox(height: 8),
+          _row(Icons.person_rounded, b['farmer_name']?.toString() ?? 'Farmer'),
+          if ((b['message'] ?? '').toString().isNotEmpty)
+            _row(Icons.info_outline_rounded, b['message'].toString()),
+          const SizedBox(height: 6),
+          // id is null — couldn't resolve a booking ID to call /decision/
+          // Show a refresh hint rather than a broken Accept button
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: Colors.blue.shade50,
+              borderRadius: BorderRadius.circular(8)),
+            child: Row(children: [
+              Icon(Icons.sync_rounded, size: 14, color: Colors.blue.shade700),
+              const SizedBox(width: 6),
+              const Expanded(child: Text(
+                'Booking ID not yet resolved. Tap ↻ to refresh — the Accept/Reject buttons will appear once the booking loads.',
+                style: TextStyle(fontSize: 11, color: Colors.blueAccent, height: 1.4))),
+            ]),
+          ),
+        ]),
+      );
+    }
+
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(14),
@@ -2269,12 +2437,12 @@ class _WMRackStatusPanelState extends State<_WMRackStatusPanel> {
                   fontSize: 13, fontWeight: FontWeight.w700),
             ),
             if (booking['farmer_note']?.toString().isNotEmpty == true) ...[
-              SizedBox(height: 8),
+              const SizedBox(height: 8),
               Text('Farmer note: ${booking['farmer_note']}',
                   style: const TextStyle(
                       fontSize: 12, color: Colors.black54)),
             ],
-            SizedBox(height: 12),
+            const SizedBox(height: 12),
             TextField(
               controller: noteCtrl,
               maxLines: 2,
@@ -2378,27 +2546,27 @@ class _WMRackStatusPanelState extends State<_WMRackStatusPanel> {
               Text('Rack $code',
                   style: const TextStyle(
                       fontSize: 13, fontWeight: FontWeight.w700)),
-              SizedBox(height: 12),
+              const SizedBox(height: 12),
               Text(AppStrings.of(context).statusLabel,
-                  style: TextStyle(
+                  style: const TextStyle(
                       fontSize: 12, fontWeight: FontWeight.w700)),
-              SizedBox(height: 8),
+              const SizedBox(height: 8),
               Row(children: [
                 Expanded(
                   child: ChoiceChip(
                     label: Text(AppStrings.of(context).empty,
-                        style: TextStyle(fontWeight: FontWeight.w800)),
+                        style: const TextStyle(fontWeight: FontWeight.w800)),
                     selected: selectedStatus == 'empty',
                     selectedColor: const Color(0xFFE8F5E9),
                     onSelected: (_) =>
                         setDialog(() => selectedStatus = 'empty'),
                   ),
                 ),
-                SizedBox(width: 8),
+                const SizedBox(width: 8),
                 Expanded(
                   child: ChoiceChip(
                     label: Text(AppStrings.of(context).book,
-                        style: TextStyle(fontWeight: FontWeight.w800)),
+                        style: const TextStyle(fontWeight: FontWeight.w800)),
                     selected: selectedStatus == 'filled',
                     selectedColor: const Color(0xFFFFF3E0),
                     onSelected: (_) =>
@@ -2406,7 +2574,7 @@ class _WMRackStatusPanelState extends State<_WMRackStatusPanel> {
                   ),
                 ),
               ]),
-              SizedBox(height: 12),
+              const SizedBox(height: 12),
               TextField(
                 controller: notesCtrl,
                 maxLines: 2,
@@ -2502,12 +2670,12 @@ class _WMRackStatusPanelState extends State<_WMRackStatusPanel> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           const Text('⚠️', style: TextStyle(fontSize: 48)),
-                          SizedBox(height: 12),
+                          const SizedBox(height: 12),
                           Text(_error!,
                               textAlign: TextAlign.center,
                               style: const TextStyle(
                                   fontSize: 12, color: Colors.black45)),
-                          SizedBox(height: 16),
+                          const SizedBox(height: 16),
                           ElevatedButton.icon(
                             onPressed: load,
                             icon: const Icon(Icons.refresh_rounded, size: 16),
@@ -2534,13 +2702,13 @@ class _WMRackStatusPanelState extends State<_WMRackStatusPanel> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text('📦', style: TextStyle(fontSize: 52)),
-            SizedBox(height: 12),
+            const Text('📦', style: TextStyle(fontSize: 52)),
+            const SizedBox(height: 12),
             Text(AppStrings.of(context).noRacksYet,
-                style: TextStyle(
+                style: const TextStyle(
                     fontSize: 16, fontWeight: FontWeight.w700)),
-            SizedBox(height: 6),
-            Text('Add racks from the Add Racks tab',
+            const SizedBox(height: 6),
+            const Text('Add racks from the Add Racks tab',
                 style: TextStyle(fontSize: 12, color: Colors.black38)),
           ],
         ),
@@ -2559,7 +2727,7 @@ class _WMRackStatusPanelState extends State<_WMRackStatusPanel> {
               padding: const EdgeInsets.only(bottom: 4),
               child: Row(children: [
                 const Icon(Icons.shelves, size: 16, color: _purple),
-                SizedBox(width: 6),
+                const SizedBox(width: 6),
                 Text('${_racks.length} rack${_racks.length == 1 ? '' : 's'}',
                     style: const TextStyle(
                         fontSize: 13,
@@ -2580,13 +2748,13 @@ class _WMRackStatusPanelState extends State<_WMRackStatusPanel> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text('📋', style: TextStyle(fontSize: 52)),
-            SizedBox(height: 12),
+            const Text('📋', style: TextStyle(fontSize: 52)),
+            const SizedBox(height: 12),
             Text(AppStrings.of(context).noBookingRequests,
-                style: TextStyle(
+                style: const TextStyle(
                     fontSize: 16, fontWeight: FontWeight.w700)),
-            SizedBox(height: 6),
-            Text('Farmer requests will appear here',
+            const SizedBox(height: 6),
+            const Text('Farmer requests will appear here',
                 style: TextStyle(fontSize: 12, color: Colors.black38)),
           ],
         ),
@@ -2756,7 +2924,7 @@ class _WMRackStatusPanelState extends State<_WMRackStatusPanel> {
                     fontWeight: FontWeight.w600)),
           ],
           if (isPending) ...[
-            SizedBox(height: 12),
+            const SizedBox(height: 12),
             Row(children: [
               Expanded(
                 child: OutlinedButton(
@@ -2768,15 +2936,15 @@ class _WMRackStatusPanelState extends State<_WMRackStatusPanel> {
                     side: BorderSide(color: Colors.red.shade300),
                   ),
                   child: isDeciding
-                      ? SizedBox(
+                      ? const SizedBox(
                           width: 16,
                           height: 16,
                           child: CircularProgressIndicator(strokeWidth: 2))
                       : Text(AppStrings.of(context).reject,
-                          style: TextStyle(fontWeight: FontWeight.w800)),
+                          style: const TextStyle(fontWeight: FontWeight.w800)),
                 ),
               ),
-              SizedBox(width: 10),
+              const SizedBox(width: 10),
               Expanded(
                 child: ElevatedButton(
                   onPressed: isDeciding
@@ -2787,7 +2955,7 @@ class _WMRackStatusPanelState extends State<_WMRackStatusPanel> {
                     foregroundColor: Colors.white,
                   ),
                   child: Text(AppStrings.of(context).accept,
-                      style: TextStyle(fontWeight: FontWeight.w800)),
+                      style: const TextStyle(fontWeight: FontWeight.w800)),
                 ),
               ),
             ]),

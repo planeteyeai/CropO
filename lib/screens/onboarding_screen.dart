@@ -178,8 +178,8 @@ class _OnboardingScreenState extends State<OnboardingScreen>
           child: Padding(
             padding: const EdgeInsets.fromLTRB(24, 24, 24, 0),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Row(children: [
-                const _CropOLogo(size: 52),
+              const Row(children: [
+                _CropOLogo(size: 52),
               ]),
               const SizedBox(height: 6),
               Text(
@@ -546,7 +546,7 @@ class _CropOLogo extends StatelessWidget {
         SizedBox(
           width: circleD,
           height: circleD,
-          child: CustomPaint(painter: _OPainter()),
+          child: const CustomPaint(painter: _OPainter()),
         ),
       ],
     );
@@ -564,15 +564,15 @@ class _OPainter extends CustomPainter {
 
     // ── Outer ring gradient (blue top-right → green bottom-left) ────
     final ringPaint = Paint()
-      ..shader = SweepGradient(
-        colors: const [
+      ..shader = const SweepGradient(
+        colors: [
           Color(0xFF0288D1), // blue
           Color(0xFF00BCD4), // cyan
           Color(0xFF4CAF50), // green
           Color(0xFF8BC34A), // lime
           Color(0xFF0288D1), // back to blue
         ],
-        stops: const [0.0, 0.25, 0.55, 0.80, 1.0],
+        stops: [0.0, 0.25, 0.55, 0.80, 1.0],
         startAngle: -1.2,
         endAngle:   4.9,
       ).createShader(Rect.fromCircle(center: Offset(cx, cy), radius: r))
@@ -602,8 +602,8 @@ class _OPainter extends CustomPainter {
 
     // ── Left leaf ────────────────────────────────────────────────────
     final leafL = Paint()
-      ..shader = LinearGradient(
-        colors: const [Color(0xFF388E3C), Color(0xFF66BB6A)],
+      ..shader = const LinearGradient(
+        colors: [Color(0xFF388E3C), Color(0xFF66BB6A)],
         begin: Alignment.bottomRight,
         end: Alignment.topLeft,
       ).createShader(Rect.fromCircle(center: Offset(cx, cy), radius: r * 0.5));
@@ -616,8 +616,8 @@ class _OPainter extends CustomPainter {
 
     // ── Right leaf ───────────────────────────────────────────────────
     final leafR = Paint()
-      ..shader = LinearGradient(
-        colors: const [Color(0xFF2E7D32), Color(0xFF81C784)],
+      ..shader = const LinearGradient(
+        colors: [Color(0xFF2E7D32), Color(0xFF81C784)],
         begin: Alignment.bottomLeft,
         end: Alignment.topRight,
       ).createShader(Rect.fromCircle(center: Offset(cx, cy), radius: r * 0.5));

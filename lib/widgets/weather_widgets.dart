@@ -452,9 +452,9 @@ class _CloudyPainter extends CustomPainter {
       ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 16);
     for (final d in data) {
       final cx = (d[0] % 1.0) * sz.width;
-      final cy = (d[1] as double) * sz.height;
-      final r = d[2] as double;
-      paint.color = Colors.blueGrey.shade300.withOpacity(d[3] as double);
+      final cy = (d[1]) * sz.height;
+      final r = d[2];
+      paint.color = Colors.blueGrey.shade300.withOpacity(d[3]);
       for (final off in [
         Offset(cx, cy),
         Offset(cx - r * 0.55, cy + r * 0.3),

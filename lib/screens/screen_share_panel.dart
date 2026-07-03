@@ -455,14 +455,14 @@ class _ScreenSharePanelState extends State<ScreenSharePanel>
                 if (_camReady && _camCtrl != null)
                   Positioned.fill(child: CameraPreview(_camCtrl!))
                 else
-                  Center(
+                  const Center(
                     child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                       Icon(Icons.camera_alt_outlined,
                           color: Colors.white24, size: 40),
-                      const SizedBox(height: 10),
-                      const Text('Initialising camera...',
+                      SizedBox(height: 10),
+                      Text('Initialising camera...',
                           style: TextStyle(color: Colors.white38, fontSize: 12)),
                     ]),
                   ),
@@ -482,15 +482,15 @@ class _ScreenSharePanelState extends State<ScreenSharePanel>
                             border: Border.all(
                                 color: const Color(0xFF00BCD4).withOpacity(0.4)),
                           ),
-                          child: Row(mainAxisSize: MainAxisSize.min, children: [
-                            const SizedBox(
+                          child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                            SizedBox(
                               width: 16, height: 16,
                               child: CircularProgressIndicator(
                                   strokeWidth: 2,
                                   color: Color(0xFF00BCD4)),
                             ),
-                            const SizedBox(width: 10),
-                            const Text('Analysing...',
+                            SizedBox(width: 10),
+                            Text('Analysing...',
                                 style: TextStyle(color: Colors.white70,
                                     fontSize: 12)),
                           ]),
@@ -619,12 +619,12 @@ class _ScreenSharePanelState extends State<ScreenSharePanel>
               bottom: BorderSide(
                   color: const Color(0xFF00BCD4).withOpacity(0.2))),
         ),
-        child: Row(children: [
-          const Text('CropEye Expert',
+        child: const Row(children: [
+          Text('CropEye Expert',
               style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900,
                   color: Color(0xFF00BCD4), letterSpacing: 0.5)),
-          const Spacer(),
-          const Text('Precision Agriculture AI',
+          Spacer(),
+          Text('Precision Agriculture AI',
               style: TextStyle(fontSize: 9, color: Colors.white38)),
         ]),
       ),

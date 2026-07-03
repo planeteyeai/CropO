@@ -98,7 +98,7 @@ class CropEyeApp extends StatelessWidget {
         final mq = MediaQuery.of(context);
         final scale = mq.textScaleFactor.clamp(0.9, 1.15);
         return MediaQuery(
-          data: mq.copyWith(textScaleFactor: scale),
+          data: mq.copyWith(textScaler: TextScaler.linear(scale)),
           child: child ?? const SizedBox.shrink(),
         );
       },
@@ -129,7 +129,7 @@ class _AppNavigatorState extends State<AppNavigator> {
   List<ActionableAlert> _actionableAlerts = []; // new rich alert feed
   ActionableAlert? _pendingAlert; // alert to act on when dashboard opens
   String _userName = 'Farmer';
-  String _registeredUsername = '';
+  final String _registeredUsername = '';
   int _streak  = 0;
   int _longest = 0;
   bool _newDayOpen = false;
@@ -383,7 +383,7 @@ class _AppNavigatorState extends State<AppNavigator> {
     }
 
     final result = <List<double>>[];
-    for (final pt in pts!) {
+    for (final pt in pts) {
       if (pt is List && pt.length >= 2) {
         try {
           result.add([(pt[0] as num).toDouble(), (pt[1] as num).toDouble()]);
@@ -947,6 +947,7 @@ class _AppNavigatorState extends State<AppNavigator> {
   bool get _showGlobalAskO =>
       _view == AppView.noPlots;
 
+  @override
   Widget build(BuildContext context) {
     if (_loading) return _buildLoader('Loading your fields...');
 
@@ -999,10 +1000,12 @@ class _AppNavigatorState extends State<AppNavigator> {
           onFaceLogin: () async {
             setState(() => _loading = true);
             await _fetchAndLoadPlots();
-            if (mounted) setState(() {
+            if (mounted) {
+              setState(() {
               _loading = false;
               _view = _fields.isNotEmpty ? AppView.dashboard : AppView.noPlots;
             });
+            }
           },
         );
 

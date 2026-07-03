@@ -113,7 +113,7 @@ class _ApiDebugPanelState extends State<ApiDebugPanel> {
       } else {
         r = await http.head(Uri.parse(url), headers: hdrs);
       }
-      _log('$method $path', '${r.statusCode}\n\n${r.body.length > 800 ? r.body.substring(0, 800) + '...' : r.body}',
+      _log('$method $path', '${r.statusCode}\n\n${r.body.length > 800 ? '${r.body.substring(0, 800)}...' : r.body}',
           ok: r.statusCode < 400);
     } catch (e) {
       _log('$method $path', '❌ $e', ok: false);

@@ -71,8 +71,9 @@ class ApiService {
     if (accessToken == null) return;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('access_token',  accessToken!);
-    if (refreshToken != null)
+    if (refreshToken != null) {
       await prefs.setString('refresh_token', refreshToken!);
+    }
   }
 
   static Future<bool> restoreSession() async {
@@ -113,8 +114,9 @@ class ApiService {
       final raw   = prefs.getString(_kPlotsCache);
       if (raw == null || raw.isEmpty) return [];
       final decoded = jsonDecode(raw);
-      if (decoded is List)
+      if (decoded is List) {
         return decoded.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      }
     } catch (e) { dev.log('loadPlotsCache error: $e'); }
     return [];
   }
@@ -210,26 +212,33 @@ class ApiService {
   static String friendlyError(Object e) {
     final msg = e.toString();
     if (msg.contains('SocketException') || msg.contains('Failed host lookup') ||
-        msg.contains('Network is unreachable') || msg.contains('Connection refused'))
+        msg.contains('Network is unreachable') || msg.contains('Connection refused')) {
       return 'No internet connection. Please check your network and try again.';
-    if (msg.contains('TimeoutException') || msg.contains('timed out'))
+    }
+    if (msg.contains('TimeoutException') || msg.contains('timed out')) {
       return 'Request timed out. Please try again.';
-    if (msg.contains('401') || msg.contains('Unauthorized'))
+    }
+    if (msg.contains('401') || msg.contains('Unauthorized')) {
       return 'Session expired. Please login again.';
-    if (msg.contains('403') || msg.contains('Forbidden'))
+    }
+    if (msg.contains('403') || msg.contains('Forbidden')) {
       return 'Access denied. Please login again.';
+    }
     if (msg.contains('500') || msg.contains('Internal Server') ||
-        msg.contains('backend issue'))
+        msg.contains('backend issue')) {
       return msg.contains('Exception: ')
           ? msg.replaceFirst('Exception: ', '')
           : 'Server error. The booking API failed on the backend. Please try again later.';
-    if (msg.contains('404'))
+    }
+    if (msg.contains('404')) {
       return 'Service not found. Please update the app.';
+    }
     if (msg.contains('<!doctype') ||
         msg.contains('is not valid JSON') ||
-        msg.contains('FormatException'))
+        msg.contains('FormatException')) {
       return 'Server returned an error page instead of data. '
           'Check API_BASE_URL in assets/.env or contact backend support.';
+    }
     return msg.replaceFirst('Exception: ', '').replaceFirst('ClientException: ', '');
   }
 
@@ -879,8 +888,9 @@ class ApiService {
       if (data is List) return data.cast<Map<String, dynamic>>();
       if (data is Map) {
         for (final key in ['results', 'plots', 'data', 'fields', 'list']) {
-          if (data[key] is List)
+          if (data[key] is List) {
             return (data[key] as List).cast<Map<String, dynamic>>();
+          }
         }
       }
     } catch (_) {}
@@ -1339,8 +1349,9 @@ class TravelLocationService {
       if (r.statusCode == 200) {
         final j = jsonDecode(r.body);
         if (j is List) return j.map((e) => Map<String,dynamic>.from(e as Map)).toList();
-        if (j is Map && j['results'] is List)
+        if (j is Map && j['results'] is List) {
           return (j['results'] as List).map((e) => Map<String,dynamic>.from(e as Map)).toList();
+        }
       }
     } catch (_) {}
     return [];
@@ -1628,6 +1639,11 @@ class WarehouseManagerService {
     if (_token != null) 'Authorization': 'Bearer $_token',
   };
 
+  /// Public accessors used by widgets that need to make raw http calls
+  /// (e.g. _VehicleBookingsSheetState fallback fetch).
+  static String get baseUrl => _base;
+  static Map<String,String> get authHeaders => _authHdrs;
+
   /// POST /api/farmers/upload/  (multipart/form-data, field "file")
   /// Uploads a PDF/JPG document and returns the parsed JSON which contains
   /// the `s3_key` to send with registration.
@@ -1848,8 +1864,13 @@ class WarehouseManagerService {
     return _parseResponse(r);
   }
 
-  /// POST /api/farmers/vehicle-availability/
-  /// Marks one of the warehouse's vehicles available for a date/time window.
+  /// POST /api/farmers/vehicle-availability/  (or PATCH /<id>/ when one exists)
+  /// Avoids the "Availability already exists. Use PUT/PATCH." backend error by:
+  ///   Step 1 — GET /api/farmers/warehouse-vehicles/ (confirmed working, returns
+  ///             availability_id per the API spec) to find existing record id.
+  ///   Step 2 — PATCH /<id>/ if found, POST / if not.
+  ///   Step 3 — If POST still fails with 400/409, parse the error body for any
+  ///             availability_id / id hint and retry as PATCH.
   static Future<Map<String,dynamic>> setVehicleAvailability({
     required String vehicleNumber,
     required String availableDate,   // "2026-06-25"
@@ -1858,41 +1879,174 @@ class WarehouseManagerService {
     String status = 'active',
     String notes = '',
   }) async {
-    final r = await http.post(
+    final payload = {
+      'status':         status,
+      'available_date': availableDate,
+      'available_from': availableFrom,
+      'available_to':   availableTo,
+      'vehicle_number': vehicleNumber,
+      'notes':          notes,
+    };
+
+    // ── Step 1: look up existing availability_id via GET /warehouse-vehicles/ ─
+    // This endpoint is confirmed working and returns:
+    //   { "success": true, "data": [ { "vehicle_number": "...",
+    //     "availability_id": 5, "available_date": "...", ... } ] }
+    int? existingId;
+    try {
+      final checkRes = await http.get(
+        Uri.parse('$_base/api/farmers/warehouse-vehicles/'),
+        headers: _authHdrs,
+      ).timeout(const Duration(seconds: 15));
+      if (checkRes.statusCode < 400 && checkRes.body.trim().isNotEmpty) {
+        final j = jsonDecode(checkRes.body);
+        List? list;
+        if (j is List) {
+          list = j;
+        } else if (j is Map) {
+          for (final key in ['data', 'results']) {
+            if (j[key] is List) { list = j[key] as List; break; }
+          }
+        }
+        if (list != null) {
+          for (final item in list) {
+            if (item is Map &&
+                item['vehicle_number']?.toString() == vehicleNumber) {
+              // availability_id is the ID of the vehicle-availability record
+              final aid = item['availability_id'];
+              if (aid != null) {
+                existingId = (aid is num) ? aid.toInt() : int.tryParse(aid.toString());
+              }
+              break;
+            }
+          }
+        }
+      }
+    } catch (_) {
+      // Network / parse error — fall through to POST attempt
+    }
+
+    // ── Step 2: PATCH existing record or POST new ──────────────────────────
+    if (existingId != null) {
+      // Record exists — update it
+      final r = await http.patch(
+        Uri.parse('$_base/api/farmers/vehicle-availability/$existingId/'),
+        headers: _authHdrs,
+        body: jsonEncode(payload),
+      ).timeout(const Duration(seconds: 20));
+      return _parseResponse(r);
+    }
+
+    // No existing record found — POST new
+    final postRes = await http.post(
       Uri.parse('$_base/api/farmers/vehicle-availability/'),
       headers: _authHdrs,
-      body: jsonEncode({
-        'status':         status,
-        'available_date': availableDate,
-        'available_from': availableFrom,
-        'available_to':   availableTo,
-        'vehicle_number': vehicleNumber,
-        'notes':          notes,
-      }),
+      body: jsonEncode(payload),
     ).timeout(const Duration(seconds: 20));
-    return _parseResponse(r);
+
+    // ── Step 3: if POST rejected with "already exists", extract id and PATCH ─
+    if (postRes.statusCode == 400 || postRes.statusCode == 409) {
+      try {
+        final errBody = jsonDecode(postRes.body);
+        // Backend may return the existing id inside the error envelope
+        final rawId = errBody['availability_id']
+            ?? errBody['id']
+            ?? errBody['data']?['id']
+            ?? errBody['data']?['availability_id'];
+        if (rawId != null) {
+          final id = (rawId is num) ? rawId.toInt() : int.tryParse(rawId.toString());
+          if (id != null) {
+            final r2 = await http.patch(
+              Uri.parse('$_base/api/farmers/vehicle-availability/$id/'),
+              headers: _authHdrs,
+              body: jsonEncode(payload),
+            ).timeout(const Duration(seconds: 20));
+            return _parseResponse(r2);
+          }
+        }
+      } catch (_) {}
+    }
+
+    return _parseResponse(postRes);
   }
 
-  /// GET /api/farmers/vehicle-bookings/?role=provider
-  /// Returns booking requests for THIS warehouse's vehicles.
-  /// The `role=provider` param tells the backend to filter by provider
-  /// (warehouse) rather than by requester (farmer).
+  /// GET /api/farmers/vehicle-bookings/received/
+  /// Returns booking requests for THIS warehouse's vehicles (provider view).
+  /// Tries /received/ first (correct endpoint), then ?role=provider,
+  /// then the plain endpoint as final fallback.
   static Future<List<Map<String,dynamic>>> getVehicleBookings() async {
-    final r = await http.get(
-      Uri.parse('$_base/api/farmers/vehicle-bookings/?role=provider'),
-      headers: _authHdrs,
-    ).timeout(const Duration(seconds: 20));
-    final body = r.body.trim();
-    if (body.isEmpty || r.statusCode >= 400) return [];
-    try {
-      final j = jsonDecode(body);
+    List<Map<String,dynamic>> parseList(dynamic j) {
       if (j is List) {
         return j.map((e) => Map<String,dynamic>.from(e as Map)).toList();
-      }
-      if (j is Map<String,dynamic>) {
+      } else if (j is Map<String,dynamic>) {
         for (final key in ['data', 'results', 'bookings']) {
           if (j[key] is List) {
             return (j[key] as List).map((e) => Map<String,dynamic>.from(e as Map)).toList();
+          }
+        }
+      }
+      return [];
+    }
+
+    // Try 1: dedicated /received/ endpoint — filters by authenticated provider
+    try {
+      final r = await http.get(
+        Uri.parse('$_base/api/farmers/vehicle-bookings/received/'),
+        headers: _authHdrs,
+      ).timeout(const Duration(seconds: 15));
+      final body = r.body.trim();
+      if (body.isNotEmpty && r.statusCode < 400) {
+        final list = parseList(jsonDecode(body));
+        if (list.isNotEmpty) return list;
+      }
+    } catch (_) {}
+
+    // Try 2: ?role=provider query param
+    try {
+      final r = await http.get(
+        Uri.parse('$_base/api/farmers/vehicle-bookings/?role=provider'),
+        headers: _authHdrs,
+      ).timeout(const Duration(seconds: 15));
+      final body = r.body.trim();
+      if (body.isNotEmpty && r.statusCode < 400) {
+        final list = parseList(jsonDecode(body));
+        if (list.isNotEmpty) return list;
+      }
+    } catch (_) {}
+
+    // Try 3: plain endpoint (returns all visible to this token)
+    try {
+      final r = await http.get(
+        Uri.parse('$_base/api/farmers/vehicle-bookings/'),
+        headers: _authHdrs,
+      ).timeout(const Duration(seconds: 15));
+      final body = r.body.trim();
+      if (body.isNotEmpty && r.statusCode < 400) {
+        final list = parseList(jsonDecode(body));
+        if (list.isNotEmpty) return list;
+      }
+    } catch (_) {}
+
+    return [];
+  }
+
+  /// GET /api/farmers/vehicle-bookings/  (no filter — all bookings visible to this token)
+  /// Used as a fallback in the notification-based booking display to resolve
+  /// real booking IDs for the /decision/ endpoint.
+  static Future<List<Map<String,dynamic>>> getRawVehicleBookings() async {
+    try {
+      final r = await http.get(
+        Uri.parse('$_base/api/farmers/vehicle-bookings/'),
+        headers: _authHdrs,
+      ).timeout(const Duration(seconds: 15));
+      if (r.statusCode < 400 && r.body.trim().isNotEmpty) {
+        final j = jsonDecode(r.body);
+        if (j is List) return j.map((e) => Map<String,dynamic>.from(e as Map)).toList();
+        if (j is Map) {
+          for (final key in ['data', 'results', 'bookings']) {
+            if (j[key] is List) {
+              return (j[key] as List).map((e) => Map<String,dynamic>.from(e as Map)).toList();
+            }
           }
         }
       }

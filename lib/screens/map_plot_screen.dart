@@ -347,7 +347,9 @@ class _MapPlotScreenState extends State<MapPlotScreen>
         _detecting      = false;
         _autoDetectMode = false; // return to manual mode for adjustment
       });
-      for (var i = 0; i < _pts.length; i++) _addDotAnimation();
+      for (var i = 0; i < _pts.length; i++) {
+        _addDotAnimation();
+      }
 
       // Zoom to fit the detected polygon
       final lats = _pts.map((p) => p.latitude).toList();
@@ -391,7 +393,9 @@ class _MapPlotScreenState extends State<MapPlotScreen>
   }
 
   void _clearDotAnimations() {
-    for (final c in _dotCtrl) c.dispose();
+    for (final c in _dotCtrl) {
+      c.dispose();
+    }
     _dotCtrl.clear();
     _dotAnim.clear();
   }
@@ -430,7 +434,7 @@ class _MapPlotScreenState extends State<MapPlotScreen>
 
   void _finish() {
     if (_pts.length < _minPoints) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
           content:
               Text('Mark at least $_minPoints points to define your plot.'),
           backgroundColor: AppColors.primary));
@@ -756,11 +760,11 @@ class _MapPlotScreenState extends State<MapPlotScreen>
                                             size: 18),
                                       ),
                                       const SizedBox(width: 12),
-                                      Expanded(
+                                      const Expanded(
                                         child: Column(
                                             crossAxisAlignment:
                                                 CrossAxisAlignment.start,
-                                            children: const [
+                                            children: [
                                           Text('Use My Current Location',
                                               style: TextStyle(
                                                   fontSize: 13,
@@ -987,7 +991,7 @@ class _MapPlotScreenState extends State<MapPlotScreen>
                   color: Colors.black.withOpacity(0.7),
                   borderRadius: BorderRadius.circular(24),
                 ),
-                child: Row(mainAxisSize: MainAxisSize.min, children: const [
+                child: const Row(mainAxisSize: MainAxisSize.min, children: [
                   SizedBox(
                       width: 16,
                       height: 16,
@@ -1025,9 +1029,9 @@ class _MapPlotScreenState extends State<MapPlotScreen>
                         border: Border.all(
                             color: AppColors.accent.withOpacity(0.5)),
                       ),
-                      child: Row(
+                      child: const Row(
                           mainAxisSize: MainAxisSize.min,
-                          children: const [
+                          children: [
                         Icon(Icons.open_with, color: Colors.white, size: 14),
                         SizedBox(width: 8),
                         Text('Hold & drag any point to adjust',

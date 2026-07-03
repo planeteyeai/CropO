@@ -120,83 +120,100 @@ CropFamily _classify(String cropType, [String? fieldName]) {
   if (s.contains('wheat') || s.contains('gehu') || s.contains('barley') ||
       s.contains('oat')   || s.contains('rye')  || s.contains('millet') ||
       s.contains('bajra') || s.contains('jowar') || s.contains('sorghum') ||
-      s.contains('ragi')  || s.contains('nachni'))
+      s.contains('ragi')  || s.contains('nachni')) {
     return CropFamily.wheatBitmap;
+  }
 
-  if (s.contains('rice') || s.contains('paddy') || s.contains('dhan'))
+  if (s.contains('rice') || s.contains('paddy') || s.contains('dhan')) {
     return CropFamily.rice;
+  }
 
   if (s.contains('maize') || s.contains('corn') || s.contains('makka') ||
-      s.contains('bhutta') || s.contains('maka'))
+      s.contains('bhutta') || s.contains('maka')) {
     return CropFamily.corn;
+  }
 
   if (s.contains('sugarcane') || s.contains('ganna') ||
-      s.contains('ikshu')      || s.contains('uks'))
+      s.contains('ikshu')      || s.contains('uks')) {
     return CropFamily.sugarcaneBitmap;
+  }
 
-  if (s.contains('cotton') || s.contains('kapas'))
+  if (s.contains('cotton') || s.contains('kapas')) {
     return CropFamily.cotton;
+  }
 
-  if (s.contains('sunflower'))
+  if (s.contains('sunflower')) {
     return CropFamily.sunflower;
+  }
 
   if (s.contains('mustard') || s.contains('canola') || s.contains('sarson') ||
-      s.contains('rapeseed') || s.contains('safflower'))
+      s.contains('rapeseed') || s.contains('safflower')) {
     return CropFamily.mustard;
+  }
 
   // Mango — check early before generic "tree" fallback
   if (s.contains('mango') || s.contains('aam') || s.contains('kesar') ||
-      s.contains('alphonso') || s.contains('dasheri') || s.contains('langra'))
+      s.contains('alphonso') || s.contains('dasheri') || s.contains('langra')) {
     return CropFamily.mango;
+  }
 
   // Grape — check before generic vine/fruit words
   if (s.contains('grape') || s.contains('grapes') || s.contains('vineyard') ||
-      s.contains('angur') || s.contains('draksha'))
+      s.contains('angur') || s.contains('draksha')) {
     return CropFamily.grape;
+  }
 
   // Apple — FIX: check apple BEFORE pepper so "shimla apple" → apple not pepper
   // Also catches pineapple (contains "apple") correctly as tree below
   if ((s.contains('apple') && !s.contains('pineapple') && !s.contains('custard')) ||
       s.contains(' seb') || s.contains('fuji') ||
-      s.contains('shimla apple') || s.contains('kashmiri apple'))
+      s.contains('shimla apple') || s.contains('kashmiri apple')) {
     return CropFamily.apple;
+  }
 
   // Banana
   if (s.contains('banana') || s.contains('kela') || s.contains('plantain') ||
-      s.contains('keli') || s.contains('balehannu'))
+      s.contains('keli') || s.contains('balehannu')) {
     return CropFamily.banana;
+  }
 
   // Coconut
   if (s.contains('coconut') || s.contains('nariyal') || s.contains('naral') ||
-      s.contains('tengai') || s.contains('thengai') || s.contains('copra'))
+      s.contains('tengai') || s.contains('thengai') || s.contains('copra')) {
     return CropFamily.coconut;
+  }
 
   // Cabbage family — before veggie fallback
   // Cauliflower — dedicated (split from cabbage)
   if (s.contains('cauliflower') || s.contains('phool gobhi') ||
       s.contains('phulgobhi')   || s.contains('fulkopi')     ||
-      (s.contains('gobhi') && !s.contains('bandgobhi')))
+      (s.contains('gobhi') && !s.contains('bandgobhi'))) {
     return CropFamily.cauliflowerBitmap;
+  }
 
   if (s.contains('cabbage')  || s.contains('bandgobhi') ||
       s.contains('patta')    || s.contains('kale')       ||
-      s.contains('broccoli') || s.contains('brussels'))
+      s.contains('broccoli') || s.contains('brussels')) {
     return CropFamily.cabbageBitmap;
+  }
 
   // Tomato — dedicated renderer
-  if (s.contains('tomato'))
+  if (s.contains('tomato')) {
     return CropFamily.tomato;
+  }
 
   // Brinjal
   if (s.contains('brinjal') || s.contains('eggplant') || s.contains('baingan') ||
-      s.contains('aubergine') || s.contains('begun'))
+      s.contains('aubergine') || s.contains('begun')) {
     return CropFamily.brinjal;
+  }
 
   // Pepper — FIX: removed shimla (now handled by apple check above)
   if (s.contains('capsicum') || s.contains('pepper')      || s.contains('bell pepper') ||
       s.contains('shimla mirch') || s.contains('chilli') ||
-      s.contains('mirch') || (s.contains('shimla') && !s.contains('apple')))
+      s.contains('mirch') || (s.contains('shimla') && !s.contains('apple'))) {
     return CropFamily.pepper;
+  }
 
   // Veggie — generic leafy
   if (s.contains('spinach') || s.contains('palak') ||
@@ -207,8 +224,9 @@ CropFamily _classify(String cropType, [String? fieldName]) {
       s.contains('zucchini') || s.contains('celery') ||
       s.contains('lettuce') || s.contains('leek') ||
       s.contains('parsley') || s.contains('drumstick') ||
-      s.contains('moringa') || s.contains('ivy'))
+      s.contains('moringa') || s.contains('ivy')) {
     return CropFamily.veggie;
+  }
 
   // Tuber — root vegetables
   // FIX: removed 'tur' (was catching turmeric, Arhar/tur dal incorrectly)
@@ -218,8 +236,9 @@ CropFamily _classify(String cropType, [String? fieldName]) {
       s.contains('garlic')  || s.contains('ginger')      || s.contains('yam')    ||
       s.contains('tapioca') || s.contains('cassava')     || s.contains('taro')   ||
       s.contains('arvi')    || s.contains('sweet potato')|| s.contains('kanda')  ||
-      s.contains('pyaz')    || s.contains('lehsun')      || s.contains('adrak'))
+      s.contains('pyaz')    || s.contains('lehsun')      || s.contains('adrak')) {
     return CropFamily.teaBitmap;
+  }
 
   // Legume — FIX: removed 'tur' and 'pea' standalone to avoid Peach/Pear/Turmeric conflicts
   // Use more specific matches
@@ -229,72 +248,84 @@ CropFamily _classify(String cropType, [String? fieldName]) {
       s.contains('groundnut') || s.contains('peanut')   || s.contains(' dal') ||
       s.contains('chana')     || s.contains('moong')    || s.contains('pigeon pea') ||
       s.contains('arhar')     || s.contains('urad')     || s.contains('cowpea') ||
-      s.contains('horsegram') || s.contains('horse gram') || s.contains('moth bean')))
+      s.contains('horsegram') || s.contains('horse gram') || s.contains('moth bean'))) {
     return CropFamily.legume;
+  }
 
   // Groundnut/peanut — grows underground
   if (s.contains('groundnut') || s.contains('peanut') ||
-      s.contains('moongphali') || s.contains('shengdana'))
+      s.contains('moongphali') || s.contains('shengdana')) {
     return CropFamily.teaBitmap;
+  }
 
   // Tea — dedicated bitmap leaf renderer
   if (s.contains('tea')    || s.contains('chai')   ||
       s.contains('chaha')  || s.contains('camellia') ||
       s.contains('potato') || s.contains('aloo')    ||
-      s.contains('batata') || s.contains('alu'))
+      s.contains('batata') || s.contains('alu')) {
     return CropFamily.teaBitmap;
+  }
 
   // Bamboo — dedicated bitmap grove renderer
   if (s.contains('bamboo') || s.contains('baans') ||
-      s.contains('baas')   || s.contains('vansha'))
+      s.contains('baas')   || s.contains('vansha')) {
     return CropFamily.bambooBitmap;
+  }
 
   // Cotton — dedicated bitmap plant renderer
   if (s.contains('cotton') || s.contains('kapas') ||
-      s.contains('karpas') || s.contains('narma'))
+      s.contains('karpas') || s.contains('narma')) {
     return CropFamily.cottonBitmap;
+  }
 
   // Sweet Lime / Mosambi — dedicated tree renderer
   if (s.contains('sweet lime') || s.contains('sweetlime') ||
       s.contains('mosambi')    || s.contains('musambi')   ||
-      s.contains('mosumbi')    || s.contains('mausambi'))
+      s.contains('mosumbi')    || s.contains('mausambi')) {
     return CropFamily.sweetlime;
+  }
 
   // Okra / Bhindi — dedicated plant renderer
   if (s.contains('okra')   || s.contains('bhindi') ||
       s.contains('lady finger') || s.contains('ladyfinger') ||
-      s.contains('bendakaya')   || s.contains('vendakkai'))
+      s.contains('bendakaya')   || s.contains('vendakkai')) {
     return CropFamily.okra;
+  }
 
   // Kiwi — dedicated orchard renderer
   if (s.contains('kiwi') || s.contains('kiwifruit') ||
-      s.contains('chinese gooseberry'))
+      s.contains('chinese gooseberry')) {
     return CropFamily.kiwi;
+  }
 
   // Lychee — dedicated orchard renderer
   if (s.contains('lychee') || s.contains('litchi') ||
       s.contains('lichi')  || s.contains('lichu')  ||
       s.contains('leechi') || s.contains('lichee')  ||
-      s.contains('leechy'))
+      s.contains('leechy')) {
     return CropFamily.lychee;
+  }
 
   // Watermelon / Melon — dedicated vine renderer
   if (s.contains('watermelon') || s.contains('tarbuj')    ||
       s.contains('melon')      || s.contains('kharbooja') ||
       s.contains('tarbooj')    || s.contains('muskmelon') ||
-      s.contains('honeydew')   || s.contains('cantaloupe'))
+      s.contains('honeydew')   || s.contains('cantaloupe')) {
     return CropFamily.watermelon;
+  }
 
   // Strawberry — dedicated field renderer
   if (s.contains('strawberr')  || s.contains('strawbery')    ||
-      s.contains('fragaria')  || s.contains('jahori'))
+      s.contains('fragaria')  || s.contains('jahori')) {
     return CropFamily.strawberry;
+  }
 
   // Pomegranate — dedicated orchard renderer
   if (s.contains('pomegran') || s.contains('anar') || s.contains('dalimb') ||
       s.contains('dalim')   || s.contains('anaar') || s.contains('pomegrate') ||
-      s.contains('anardan'))
+      s.contains('anardan')) {
     return CropFamily.pomegranate;
+  }
 
   // Tree fruits — broad catch for remaining fruit trees
   // FIX: added missing fruits: strawberry, watermelon, melon, lychee, kiwi, etc
@@ -323,18 +354,21 @@ CropFamily _classify(String cropType, [String? fieldName]) {
       s.contains('passion fruit')|| s.contains('ber ')       ||
       s.contains('jujube')      ||
       s.contains('horticulture')|| s.contains('orchard')     || s.contains('fruit') ||
-      s.contains('amla')        || s.contains('gooseberry')  || s.contains('aavla'))
+      s.contains('amla')        || s.contains('gooseberry')  || s.contains('aavla')) {
     return CropFamily.tree;
+  }
 
   // Marigold
   if (s.contains('marigold') || s.contains('genda')   || s.contains('zendu') ||
-      s.contains('tagetes')  || s.contains('calendula'))
+      s.contains('tagetes')  || s.contains('calendula')) {
     return CropFamily.marigold;
+  }
 
   // Sesame
   if (s.contains('sesame')  || s.contains('til')     || s.contains('teel') ||
-      s.contains('gingelly') || s.contains('sesamum'))
+      s.contains('gingelly') || s.contains('sesamum')) {
     return CropFamily.sesame;
+  }
 
   // Herb / Spice
   if (s.contains('mint')      || s.contains('basil')     || s.contains('coriander') ||
@@ -343,20 +377,23 @@ CropFamily _classify(String cropType, [String? fieldName]) {
       s.contains('jeera')     || s.contains('cumin')     || s.contains('ajwain') ||
       s.contains('cardamom')  || s.contains('elaichi')   || s.contains('saffron') ||
       s.contains('kesar')     || s.contains('herb')      || s.contains('lavender') ||
-      s.contains('dill')      || s.contains('thyme')     || s.contains('parsley'))
+      s.contains('dill')      || s.contains('thyme')     || s.contains('parsley')) {
     return CropFamily.herb;
+  }
 
   // Tree-like plantation crops with no dedicated animation → tree canopy
   if (s.contains('neem')    || s.contains('arecanut')  || s.contains('areca') ||
       s.contains('rubber')    || s.contains('coffee') || s.contains('cacao') ||
       s.contains('tobacco')   ||
-      s.contains('nutmeg')  || s.contains('clove'))
+      s.contains('nutmeg')  || s.contains('clove')) {
     return CropFamily.tree;
+  }
 
   // Fibre / industrial crops → veggie (row crop appearance)
   if (s.contains('jute') || s.contains('hemp') || s.contains('flax') ||
-      s.contains('linseed') || s.contains('castor'))
+      s.contains('linseed') || s.contains('castor')) {
     return CropFamily.veggie;
+  }
 
   return CropFamily.grass;
 }
@@ -1195,7 +1232,9 @@ class _FieldPainter extends CustomPainter {
         family != CropFamily.wheatBitmap       &&
         family != CropFamily.sugarcaneBitmap   &&
         family != CropFamily.apple    && family != CropFamily.banana   &&
-        family != CropFamily.coconut) return;
+        family != CropFamily.coconut) {
+      return;
+    }
 
     final clip   = _clipPath();
     final bounds = _polyBounds();
@@ -1622,7 +1661,9 @@ class _FieldPainter extends CustomPainter {
 
       // Cull plants far outside viewport
       if (x < b.left  - treeW  || x > b.right  + treeW ||
-          y < b.top   - treeH  || y > b.bottom + treeH) continue;
+          y < b.top   - treeH  || y > b.bottom + treeH) {
+        continue;
+      }
 
       // Depth scale — front rows bigger
       final depthFrac  = ((y - b.top) / (b.height + 1)).clamp(0.0, 1.0);
@@ -1710,7 +1751,9 @@ class _FieldPainter extends CustomPainter {
       final y = p.px.dy;
 
       if (x < b.left - plantW || x > b.right + plantW ||
-          y < b.top  - plantH || y > b.bottom + plantH) continue;
+          y < b.top  - plantH || y > b.bottom + plantH) {
+        continue;
+      }
 
       final depthFrac  = ((y - b.top) / (b.height + 1)).clamp(0.0, 1.0);
       final depthScale = 0.75 + depthFrac * 0.25;
@@ -1777,7 +1820,9 @@ class _FieldPainter extends CustomPainter {
       final x = p.px.dx;
       final y = p.px.dy;
       if (x < b.left - plantW || x > b.right + plantW ||
-          y < b.top  - plantH || y > b.bottom + plantH) continue;
+          y < b.top  - plantH || y > b.bottom + plantH) {
+        continue;
+      }
 
       final depthFrac  = ((y - b.top) / (b.height + 1)).clamp(0.0, 1.0);
       final depthScale = 0.75 + depthFrac * 0.25;
@@ -1859,7 +1904,9 @@ class _FieldPainter extends CustomPainter {
       final y = p.px.dy;
 
       if (x < b.left  - plantW || x > b.right  + plantW ||
-          y < b.top   - plantH || y > b.bottom + plantH) continue;
+          y < b.top   - plantH || y > b.bottom + plantH) {
+        continue;
+      }
 
       final depthFrac  = ((y - b.top) / (b.height + 1)).clamp(0.0, 1.0);
       final depthScale = 0.75 + depthFrac * 0.25;
@@ -3061,7 +3108,9 @@ class _FieldPainter extends CustomPainter {
 
       // Skip if outside clipped bounds (saves paint calls)
       if (x < bounds.left - plantW || x > bounds.right + plantW ||
-          y < bounds.top  - plantH || y > bounds.bottom + plantH) continue;
+          y < bounds.top  - plantH || y > bounds.bottom + plantH) {
+        continue;
+      }
 
       final opacity = (0.80 + sin(wind * pi * 2 + p.p.phase * pi) * 0.12)
           .clamp(0.6, 1.0);
@@ -3117,7 +3166,9 @@ class _FieldPainter extends CustomPainter {
       final y = p.px.dy;
 
       if (x < bounds.left - treeW  || x > bounds.right  + treeW ||
-          y < bounds.top  - treeH  || y > bounds.bottom + treeH) continue;
+          y < bounds.top  - treeH  || y > bounds.bottom + treeH) {
+        continue;
+      }
 
       // Depth scaling — trees further back (smaller y) are slightly smaller
       final depthFrac = ((y - bounds.top) / (bounds.height + 1)).clamp(0.0, 1.0);
@@ -3659,7 +3710,7 @@ class _FieldPainter extends CustomPainter {
     // ── Fixed visible size: 30 px wide base, aspect-correct height ──────
     // This guarantees crops are always recognisable (25–40 px range).
     const double baseSize = 30.0;
-    final maxSway = 5.0 * pi / 180.0;
+    const maxSway = 5.0 * pi / 180.0;
 
     final paint = Paint()
       ..isAntiAlias   = true
@@ -4493,8 +4544,9 @@ double _mpp(double lat, double zoom) =>
 bool _polyEq(List<LatLng> a, List<LatLng> b) {
   if (a.length != b.length) return false;
   for (var i = 0; i < a.length; i++) {
-    if (a[i].latitude != b[i].latitude || a[i].longitude != b[i].longitude)
+    if (a[i].latitude != b[i].latitude || a[i].longitude != b[i].longitude) {
       return false;
+    }
   }
   return true;
 }
@@ -4567,7 +4619,9 @@ class _TextureFieldPainter extends CustomPainter {
 
     // Build polygon path — use ui.Path explicitly (latlong2 also exports Path)
     final path = ui.Path()..moveTo(polyPx.first.dx, polyPx.first.dy);
-    for (final p in polyPx.skip(1)) path.lineTo(p.dx, p.dy);
+    for (final p in polyPx.skip(1)) {
+      path.lineTo(p.dx, p.dy);
+    }
     path.close();
 
     // Base fill
@@ -4584,7 +4638,7 @@ class _TextureFieldPainter extends CustomPainter {
       ..strokeWidth = 6.0;
 
     final bounds = path.getBounds();
-    final double spacing = 18.0;
+    const double spacing = 18.0;
     double x = bounds.left - bounds.height;
     while (x < bounds.right + bounds.height) {
       canvas.drawLine(

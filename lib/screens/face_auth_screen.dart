@@ -237,7 +237,9 @@ class _FaceAuthScreenState extends State<FaceAuthScreen>
     }
     final norm = sqrt(padded.fold(0.0, (s, v) => s + v * v));
     if (norm > 0.001) {
-      for (var i = 0; i < 128; i++) padded[i] /= norm;
+      for (var i = 0; i < 128; i++) {
+        padded[i] /= norm;
+      }
     }
     return padded;
   }
@@ -246,13 +248,19 @@ class _FaceAuthScreenState extends State<FaceAuthScreen>
   List<double> _averageEmbeddings(List<List<double>> embeddings) {
     final avg = List<double>.filled(128, 0.0);
     for (final emb in embeddings) {
-      for (var i = 0; i < 128; i++) avg[i] += emb[i];
+      for (var i = 0; i < 128; i++) {
+        avg[i] += emb[i];
+      }
     }
-    for (var i = 0; i < 128; i++) avg[i] /= embeddings.length;
+    for (var i = 0; i < 128; i++) {
+      avg[i] /= embeddings.length;
+    }
     // Re-normalise
     final norm = sqrt(avg.fold(0.0, (s, v) => s + v * v));
     if (norm > 0.001) {
-      for (var i = 0; i < 128; i++) avg[i] /= norm;
+      for (var i = 0; i < 128; i++) {
+        avg[i] /= norm;
+      }
     }
     return avg;
   }
@@ -309,9 +317,10 @@ class _FaceAuthScreenState extends State<FaceAuthScreen>
           await ApiService.saveTokens();
           if (user != null) {
             final id = user['id'];
-            if (id != null)
+            if (id != null) {
               await ApiService.saveFarmerId(
                   id is int ? id : int.tryParse(id.toString()) ?? 0);
+            }
           }
           _setMsg(
             'Face matched! ✓  (confidence: ${((score ?? 0) * 100).toStringAsFixed(0)}%)',

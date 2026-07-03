@@ -138,7 +138,7 @@ class StreakService {
       messages = [
         '🌿 Your farm misses you! Come check on your crops before the day ends.',
         '🔥 Don\'t break your streak! Open CropEye today to keep it alive.',
-        '🌾 Your fields are waiting. One tap keeps your ${currentStreak}-day streak going!',
+        '🌾 Your fields are waiting. One tap keeps your $currentStreak-day streak going!',
         '👀 Quick check on your farm? Your streak resets at midnight!',
         '🚜 Your crops are growing — are you watching? Check in now!',
       ];

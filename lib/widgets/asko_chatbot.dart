@@ -109,7 +109,7 @@ class AskOSheet extends StatefulWidget {
   final WeatherData? weather;
   final List<ActionableAlert> alerts;
 
-  const AskOSheet({
+  const AskOSheet({super.key, 
     required this.field,
     this.weather,
     this.alerts = const [],
@@ -324,7 +324,7 @@ class _AskOSheetState extends State<AskOSheet>
         final voiceName = _geminiVoiceForLang(_selectedLang);
         final url = Uri.parse(
           'https://generativelanguage.googleapis.com/v1beta/models/'
-          'gemini-2.5-flash-preview-tts:generateContent?key=${geminiKey}',
+          'gemini-2.5-flash-preview-tts:generateContent?key=$geminiKey',
         );
         final resp = await http.post(url,
           headers: {'Content-Type': 'application/json'},
@@ -1909,8 +1909,8 @@ class _ArcGaugePainter extends CustomPainter {
     const startDeg = 160.0;   // degrees from 3-o'clock
     const sweepDeg = 220.0;
 
-    final startRad = startDeg * pi / 180;
-    final sweepRad = sweepDeg * pi / 180;
+    const startRad = startDeg * pi / 180;
+    const sweepRad = sweepDeg * pi / 180;
 
     final rect = Rect.fromCircle(
         center: Offset(cx, cy), radius: radius);

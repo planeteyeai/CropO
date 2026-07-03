@@ -599,7 +599,7 @@ class _MapLayersClusterState extends State<MapLayersCluster>
 
   @override
   Widget build(BuildContext context) {
-    const clusterColor = Color(0xFF546E7A);
+    const clusterColor = Color(0xFF2E7D32); // same green as AI HELP and FARM BOARD
     final n = _layers.length;
     final box = widget.sizeBox;
     final radius = box * 0.48;
@@ -611,8 +611,8 @@ class _MapLayersClusterState extends State<MapLayersCluster>
         alignment: Alignment.bottomRight,
         children: [
           ...List.generate(n, (i) {
-            final startAngle = 185.0 * (pi / 180.0);  // GROWTH fully visible, arc stays within SizedBox
-            final endAngle   = 272.0 * (pi / 180.0);
+            const startAngle = 185.0 * (pi / 180.0);  // GROWTH fully visible, arc stays within SizedBox
+            const endAngle   = 272.0 * (pi / 180.0);
             final angle = startAngle +
                 (endAngle - startAngle) * i / (n - 1);
             final dx = cos(angle) * radius;
@@ -778,7 +778,7 @@ class _MapLayersClusterState extends State<MapLayersCluster>
                   ),
                 ),
                 const SizedBox(height: 4),
-                _ClusterLabel(
+                const _ClusterLabel(
                   text: 'FARM STATUS',
                   color: clusterColor,
                 ),

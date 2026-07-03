@@ -82,7 +82,9 @@ class _RegisterViewState extends State<_RegisterView> {
   @override
   void dispose() {
     for (final c in [_userCtrl,_passCtrl,_nameCtrl,_locCtrl,_phoneCtrl,
-                     _emailCtrl,_licCtrl,_vehNumCtrl]) c.dispose();
+                     _emailCtrl,_licCtrl,_vehNumCtrl]) {
+      c.dispose();
+    }
     super.dispose();
   }
 

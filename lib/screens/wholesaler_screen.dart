@@ -149,7 +149,9 @@ class _WSRegisterViewState extends State<_WSRegisterView> {
   @override
   void dispose() {
     for (final c in [_userCtrl,_nameCtrl,_bizCtrl,_phoneCtrl,_emailCtrl,
-                     _passCtrl,_cityCtrl,_licCtrl,_gstCtrl]) c.dispose();
+                     _passCtrl,_cityCtrl,_licCtrl,_gstCtrl]) {
+      c.dispose();
+    }
     super.dispose();
   }
 
@@ -496,20 +498,28 @@ class _WSDashboardState extends State<_WSDashboard>
   }
 
   Widget _farmersTab() {
-    if (_loadF) return const Center(
+    if (_loadF) {
+      return const Center(
         child: CircularProgressIndicator(color: Color(0xFFE65100)));
-    if (_farmers.isEmpty) return _empty('No farmers listed yet', '🧑‍🌾',
+    }
+    if (_farmers.isEmpty) {
+      return _empty('No farmers listed yet', '🧑‍🌾',
         'Farmers harvesting crops matching your interests will appear here.');
+    }
     return ListView.builder(padding: const EdgeInsets.all(16),
         itemCount: _farmers.length,
         itemBuilder: (_, i) => _farmerCard(_farmers[i]));
   }
 
   Widget _cropsTab() {
-    if (_loadC) return const Center(
+    if (_loadC) {
+      return const Center(
         child: CircularProgressIndicator(color: Color(0xFFE65100)));
-    if (_crops.isEmpty) return _empty('No crops available', '🌾',
+    }
+    if (_crops.isEmpty) {
+      return _empty('No crops available', '🌾',
         'Aggregated crop listings from farmers will appear here.');
+    }
     return ListView.builder(padding: const EdgeInsets.all(16),
         itemCount: _crops.length,
         itemBuilder: (_, i) => _cropCard(_crops[i]));

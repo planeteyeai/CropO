@@ -154,8 +154,8 @@ class AlertFeedGenerator {
               fieldName:   field.name,
               type:        'harvest',
               title:       'Ready to Harvest',
-              message:     '${field.crop} in ${field.name} planted ${daysGrown} days ago '
-                  '— approaching the ${harvestDays}-day harvest window. '
+              message:     '${field.crop} in ${field.name} planted $daysGrown days ago '
+                  '— approaching the $harvestDays-day harvest window. '
                   'Check crop maturity and plan accordingly.',
               severity:    daysGrown >= harvestDays ? 'high' : 'medium',
               timeAgo:     'Today',
@@ -1174,16 +1174,16 @@ class _AlertCardState extends State<_AlertCard> {
                             border: Border.all(
                                 color: const Color(0xFF4CAF50).withOpacity(0.25)),
                           ),
-                          child: Row(mainAxisSize: MainAxisSize.min, children: [
-                            const Icon(Icons.location_on_rounded,
+                          child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                            Icon(Icons.location_on_rounded,
                                 size: 12, color: Color(0xFF388E3C)),
-                            const SizedBox(width: 3),
-                            const Text('View on Map',
+                            SizedBox(width: 3),
+                            Text('View on Map',
                                 style: TextStyle(fontSize: 11,
                                     fontWeight: FontWeight.w600,
                                     color: Color(0xFF388E3C))),
-                            const SizedBox(width: 2),
-                            const Icon(Icons.arrow_forward_rounded,
+                            SizedBox(width: 2),
+                            Icon(Icons.arrow_forward_rounded,
                                 size: 11, color: Color(0xFF388E3C)),
                           ]),
                         ),

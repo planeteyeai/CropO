@@ -64,24 +64,24 @@ class _LiveEnvironmentOverlayState extends State<LiveEnvironmentOverlay>
   }
 
   List<_CloudDef> _buildBgClouds() => [
-    _CloudDef(startFrac:  0.05, yFrac: 0.03, widthFrac: 0.65, heightFrac: 0.12, opacity: 0.68, speedFrac: 0.010, puffs: 8),
-    _CloudDef(startFrac:  0.45, yFrac: 0.08, widthFrac: 0.58, heightFrac: 0.10, opacity: 0.62, speedFrac: 0.008, puffs: 7),
-    _CloudDef(startFrac:  0.78, yFrac: 0.02, widthFrac: 0.50, heightFrac: 0.11, opacity: 0.65, speedFrac: 0.011, puffs: 7),
-    _CloudDef(startFrac: -0.25, yFrac: 0.13, widthFrac: 0.44, heightFrac: 0.09, opacity: 0.58, speedFrac: 0.007, puffs: 6),
-    _CloudDef(startFrac:  0.60, yFrac: 0.17, widthFrac: 0.42, heightFrac: 0.08, opacity: 0.55, speedFrac: 0.009, puffs: 6),
+    const _CloudDef(startFrac:  0.05, yFrac: 0.03, widthFrac: 0.65, heightFrac: 0.12, opacity: 0.68, speedFrac: 0.010, puffs: 8),
+    const _CloudDef(startFrac:  0.45, yFrac: 0.08, widthFrac: 0.58, heightFrac: 0.10, opacity: 0.62, speedFrac: 0.008, puffs: 7),
+    const _CloudDef(startFrac:  0.78, yFrac: 0.02, widthFrac: 0.50, heightFrac: 0.11, opacity: 0.65, speedFrac: 0.011, puffs: 7),
+    const _CloudDef(startFrac: -0.25, yFrac: 0.13, widthFrac: 0.44, heightFrac: 0.09, opacity: 0.58, speedFrac: 0.007, puffs: 6),
+    const _CloudDef(startFrac:  0.60, yFrac: 0.17, widthFrac: 0.42, heightFrac: 0.08, opacity: 0.55, speedFrac: 0.009, puffs: 6),
   ];
 
   List<_CloudDef> _buildMidClouds() => [
-    _CloudDef(startFrac:  0.20, yFrac: 0.19, widthFrac: 0.48, heightFrac: 0.11, opacity: 0.78, speedFrac: 0.016, puffs: 7),
-    _CloudDef(startFrac:  0.68, yFrac: 0.24, widthFrac: 0.40, heightFrac: 0.10, opacity: 0.72, speedFrac: 0.014, puffs: 6),
-    _CloudDef(startFrac: -0.08, yFrac: 0.28, widthFrac: 0.36, heightFrac: 0.09, opacity: 0.68, speedFrac: 0.017, puffs: 5),
+    const _CloudDef(startFrac:  0.20, yFrac: 0.19, widthFrac: 0.48, heightFrac: 0.11, opacity: 0.78, speedFrac: 0.016, puffs: 7),
+    const _CloudDef(startFrac:  0.68, yFrac: 0.24, widthFrac: 0.40, heightFrac: 0.10, opacity: 0.72, speedFrac: 0.014, puffs: 6),
+    const _CloudDef(startFrac: -0.08, yFrac: 0.28, widthFrac: 0.36, heightFrac: 0.09, opacity: 0.68, speedFrac: 0.017, puffs: 5),
   ];
 
   List<_CloudDef> _buildFgClouds() => [
-    _CloudDef(startFrac:  0.12, yFrac: 0.22, widthFrac: 0.42, heightFrac: 0.11, opacity: 0.88, speedFrac: 0.026, puffs: 6),
-    _CloudDef(startFrac:  0.65, yFrac: 0.29, widthFrac: 0.34, heightFrac: 0.09, opacity: 0.82, speedFrac: 0.022, puffs: 5),
-    _CloudDef(startFrac: -0.15, yFrac: 0.33, widthFrac: 0.30, heightFrac: 0.09, opacity: 0.78, speedFrac: 0.024, puffs: 5),
-    _CloudDef(startFrac:  0.85, yFrac: 0.25, widthFrac: 0.28, heightFrac: 0.08, opacity: 0.75, speedFrac: 0.028, puffs: 4),
+    const _CloudDef(startFrac:  0.12, yFrac: 0.22, widthFrac: 0.42, heightFrac: 0.11, opacity: 0.88, speedFrac: 0.026, puffs: 6),
+    const _CloudDef(startFrac:  0.65, yFrac: 0.29, widthFrac: 0.34, heightFrac: 0.09, opacity: 0.82, speedFrac: 0.022, puffs: 5),
+    const _CloudDef(startFrac: -0.15, yFrac: 0.33, widthFrac: 0.30, heightFrac: 0.09, opacity: 0.78, speedFrac: 0.024, puffs: 5),
+    const _CloudDef(startFrac:  0.85, yFrac: 0.25, widthFrac: 0.28, heightFrac: 0.08, opacity: 0.75, speedFrac: 0.028, puffs: 4),
   ];
 
   @override
@@ -179,7 +179,7 @@ class _LiveEnvironmentOverlayState extends State<LiveEnvironmentOverlay>
         builder: (ctx, _) {
           final scene = _sceneClock.value;
           final wind  = _windClock.value;
-          final drift = 0.0; // fixed position — no drift
+          const drift = 0.0; // fixed position — no drift
           final pulse = _sunPulse.value;
           final fade  = _fadeAnim.value;
           final windDeg = _currentWeather?.windDeg ?? 270.0;
@@ -970,7 +970,9 @@ class PolygonPulsePainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     if (points.length < 3) return;
     final path = ui.Path()..moveTo(points.first.dx, points.first.dy);
-    for (int i = 1; i < points.length; i++) path.lineTo(points[i].dx, points[i].dy);
+    for (int i = 1; i < points.length; i++) {
+      path.lineTo(points[i].dx, points[i].dy);
+    }
     path.close();
     final glow = 8 + sin(phase * pi * 2) * 4;
     canvas.drawPath(path, Paint()

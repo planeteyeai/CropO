@@ -183,7 +183,7 @@ class _FarmBubblePopupState extends State<FarmBubblePopup>
     // ALL popups appear at the same compact position:
     // bottom-center, just above the bottom status bar (height ~65)
     // Never overlaps any button or the field polygon
-    return _BubbleLayout(
+    return const _BubbleLayout(
       bottom: 72,
       left: 12,
       right: 12,
@@ -385,7 +385,7 @@ class _BubbleTail extends StatelessWidget {
   final double   offset;
 
   const _BubbleTail({
-    required this.color, required this.side, this.offset = 0.25,
+    required this.color, required this.side,
   });
 
   @override
@@ -521,7 +521,7 @@ class _BubbleLayout {
   final double   tailOffset; // 0..1 along the edge
 
   const _BubbleLayout({
-    this.top, this.bottom, this.left, this.right, this.width,
+    this.bottom, this.left, this.right,
     required this.tailSide,
     this.tailOffset = 0.25,
   });

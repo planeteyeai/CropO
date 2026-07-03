@@ -78,15 +78,15 @@ class _PlacesService {
     });
 
     final r = await http.get(uri).timeout(const Duration(seconds: 20));
-    if (r.statusCode != 200) throw Exception('Places API: HTTP ' + r.statusCode.toString());
+    if (r.statusCode != 200) throw Exception('Places API: HTTP ${r.statusCode}');
 
     final j = jsonDecode(r.body) as Map<String, dynamic>;
     final status = j['status'] as String? ?? '';
     if (status == 'REQUEST_DENIED') {
-      throw Exception('API key rejected: ' + (j['error_message'] as String? ?? status));
+      throw Exception('API key rejected: ${j['error_message'] as String? ?? status}');
     }
     if (status == 'ZERO_RESULTS') return [];
-    if (status != 'OK') throw Exception('Places API: ' + status);
+    if (status != 'OK') throw Exception('Places API: $status');
 
     final raw = j['results'] as List? ?? [];
     return raw.map((e) {
@@ -257,7 +257,7 @@ class _MarketStorageScreenState extends State<MarketStorageScreen>
   final _scrollCtrl = ScrollController();
   late  AnimationController _entryCtrl;
 
-  int               _catIdx   = 0;
+  final int               _catIdx   = 0;
   List<PlaceResult> _results  = [];
   bool              _loading  = false;
   String?           _error;
@@ -266,6 +266,7 @@ class _MarketStorageScreenState extends State<MarketStorageScreen>
   // Registered warehouses from cropO backend
   List<Map<String,dynamic>> _regWarehouses = [];
   bool _regLoading = true;
+  int _notifCount = 0;
 
   MarketHistoryResult? _history;
   bool                 _histLoading = true;
@@ -280,6 +281,25 @@ class _MarketStorageScreenState extends State<MarketStorageScreen>
     _fetchPlaces();
     _fetchHistory();
     _fetchRegisteredWarehouses();
+    _loadNotifCount();
+  }
+
+  Future<void> _loadNotifCount() async {
+    try {
+      final list = await ApiService.getFarmerNotifications();
+      final unread = list.where((n) => n['is_read'] == false).length;
+      if (mounted) setState(() => _notifCount = unread);
+    } catch (_) {}
+  }
+
+  void _showFarmerNotificationsSheet() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _FarmerNotificationsSheet(
+        onRead: () => _loadNotifCount()),
+    );
   }
 
   Future<void> _fetchRegisteredWarehouses({String? search}) async {
@@ -337,12 +357,14 @@ class _MarketStorageScreenState extends State<MarketStorageScreen>
     } catch (e) {
       // 404 = endpoint not yet available on backend — show quietly
       final msg = e.toString();
-      if (mounted) setState(() {
+      if (mounted) {
+        setState(() {
         _histError = msg.contains('404') ? null : // silent on 404
             msg.replaceAll(RegExp(r'^[A-Za-z]+Exception:\s*'), '').trim();
         _history   = msg.contains('404') ? null : _history;
         _histLoading = false;
       });
+      }
     }
   }
 
@@ -456,10 +478,10 @@ class _MarketStorageScreenState extends State<MarketStorageScreen>
             decoration: BoxDecoration(shape: BoxShape.circle,
                 color: Colors.white.withOpacity(0.18)),
             child: const Icon(Icons.close, color: Colors.white, size: 18))),
-        SizedBox(width: 12),
+        const SizedBox(width: 12),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-          Text(AppStrings.of(context).marketStorage, style: TextStyle(fontSize: 20,
+          Text(AppStrings.of(context).marketStorage, style: const TextStyle(fontSize: 20,
               fontWeight: FontWeight.w900, color: Colors.white)),
           Text('Near ${widget.fieldName}', style: const TextStyle(
               fontSize: 11, color: Colors.white60, fontWeight: FontWeight.w600)),
@@ -469,7 +491,7 @@ class _MarketStorageScreenState extends State<MarketStorageScreen>
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
             decoration: BoxDecoration(color: Colors.white.withOpacity(0.15),
                 borderRadius: BorderRadius.circular(6)),
-            child: Text(AppStrings.of(context).places, style: TextStyle(fontSize: 9,
+            child: Text(AppStrings.of(context).places, style: const TextStyle(fontSize: 9,
                 color: Colors.white70, fontWeight: FontWeight.w700))),
           const SizedBox(width: 8),
           GestureDetector(
@@ -490,6 +512,28 @@ class _MarketStorageScreenState extends State<MarketStorageScreen>
                     color: Colors.white, fontWeight: FontWeight.w700)),
                 const Icon(Icons.arrow_drop_down, color: Colors.white, size: 14),
               ]))),
+          const SizedBox(width: 8),
+          // Bell — farmer booking notifications (accept/reject)
+          GestureDetector(
+            onTap: () => _showFarmerNotificationsSheet(),
+            child: Stack(clipBehavior: Clip.none, children: [
+              Container(
+                width: 34, height: 34,
+                decoration: BoxDecoration(
+                  color: Colors.white.withOpacity(0.18),
+                  shape: BoxShape.circle),
+                child: const Icon(Icons.notifications_rounded,
+                    color: Colors.white, size: 18)),
+              if (_notifCount > 0)
+                Positioned(right: 0, top: 0,
+                  child: Container(
+                    width: 14, height: 14,
+                    decoration: const BoxDecoration(
+                        color: Colors.red, shape: BoxShape.circle),
+                    child: Center(child: Text('$_notifCount',
+                        style: const TextStyle(color: Colors.white,
+                            fontSize: 8, fontWeight: FontWeight.w900))))),
+            ])),
         ]),
       ]),
       const SizedBox(height: 14),
@@ -529,128 +573,75 @@ class _MarketStorageScreenState extends State<MarketStorageScreen>
 
   Widget _buildCategoryBar() => Container(
     color: Colors.white,
-    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      SizedBox(height: 50,
-        child: ListView.separated(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          itemCount: _kCats.length,
-          separatorBuilder: (_, __) => const SizedBox(width: 6),
-          itemBuilder: (_, i) {
-            final c = _kCats[i]; final sel = _catIdx == i;
-            return GestureDetector(
-              onTap: () { setState(() => _catIdx = i); _fetchPlaces(); },
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                decoration: BoxDecoration(
-                  color: sel ? const Color(0xFF2E7D32) : const Color(0xFFF0F4F0),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: sel
-                      ? const Color(0xFF2E7D32) : Colors.grey.shade300)),
-                child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  Text(c.emoji, style: const TextStyle(fontSize: 13)),
-                  const SizedBox(width: 4),
-                  Text(c.label, style: TextStyle(fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: sel ? Colors.white : const Color(0xFF4A5568))),
-                ])));
-          })),
-      // ── Trusted Warehouses + Requested racks ─────────────────────────
-      Padding(
-        padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-        child: Row(children: [
-          Expanded(
-            child: GestureDetector(
-              onTap: () => _showTrustedWarehousesSheet(),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                      colors: [Color(0xFF1B5E20), Color(0xFF2E7D32)]),
-                  borderRadius: BorderRadius.circular(20),
-                  boxShadow: [BoxShadow(
-                      color: const Color(0xFF2E7D32).withOpacity(0.3),
-                      blurRadius: 8, offset: const Offset(0, 2))]),
-                child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                  Text('🏭', style: TextStyle(fontSize: 12)),
-                  SizedBox(width: 5),
-                  Flexible(child: Text(AppStrings.of(context).trustedWarehouses,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800,
-                          color: Colors.white, letterSpacing: 0.2))),
-                  SizedBox(width: 2),
-                  Icon(Icons.chevron_right_rounded, color: Colors.white, size: 14),
-                ]),
-              ),
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+      child: Row(children: [
+        // ── Warehouses button ───────────────────────────────────────
+        Expanded(
+          child: GestureDetector(
+            onTap: () => _showWarehouseOwnersSheet(),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                    colors: [Color(0xFF1B5E20), Color(0xFF2E7D32)]),
+                borderRadius: BorderRadius.circular(20),
+                boxShadow: [BoxShadow(
+                    color: const Color(0xFF2E7D32).withOpacity(0.3),
+                    blurRadius: 8, offset: const Offset(0, 2))]),
+              child: const Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                Text('🏭', style: TextStyle(fontSize: 14)),
+                SizedBox(width: 6),
+                Text('Warehouses',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800,
+                        color: Colors.white)),
+                SizedBox(width: 4),
+                Icon(Icons.chevron_right_rounded, color: Colors.white, size: 16),
+              ]),
             ),
           ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: GestureDetector(
-              onTap: () => _showAvailableRacksSheet(),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                      colors: [Color(0xFF6A1B9A), Color(0xFF9C27B0)]),
-                  borderRadius: BorderRadius.circular(20),
-                  boxShadow: [BoxShadow(
-                      color: const Color(0xFF7B1FA2).withOpacity(0.3),
-                      blurRadius: 8, offset: const Offset(0, 2))]),
-                child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                  Text('📦', style: TextStyle(fontSize: 12)),
-                  SizedBox(width: 5),
-                  Flexible(child: Text(AppStrings.of(context).requested,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800,
-                          color: Colors.white, letterSpacing: 0.2))),
-                  SizedBox(width: 2),
-                  Icon(Icons.chevron_right_rounded, color: Colors.white, size: 14),
-                ]),
-              ),
+        ),
+        const SizedBox(width: 10),
+        // ── Vehicles button ─────────────────────────────────────────
+        Expanded(
+          child: GestureDetector(
+            onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                builder: (_) => const FarmerRackBookingScreen())),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                    colors: [Color(0xFF1565C0), Color(0xFF1976D2)]),
+                borderRadius: BorderRadius.circular(20),
+                boxShadow: [BoxShadow(
+                    color: const Color(0xFF1565C0).withOpacity(0.3),
+                    blurRadius: 8, offset: const Offset(0, 2))]),
+              child: const Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                Text('🚛', style: TextStyle(fontSize: 14)),
+                SizedBox(width: 6),
+                Text('Vehicles',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800,
+                        color: Colors.white)),
+                SizedBox(width: 4),
+                Icon(Icons.chevron_right_rounded, color: Colors.white, size: 16),
+              ]),
             ),
           ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: GestureDetector(
-              onTap: () => Navigator.of(context).push(MaterialPageRoute(
-                  builder: (_) => const FarmerRackBookingScreen())),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                      colors: [Color(0xFF1B5E20), Color(0xFF2E7D32)]),
-                  borderRadius: BorderRadius.circular(20),
-                  boxShadow: [BoxShadow(
-                      color: const Color(0xFF2E7D32).withOpacity(0.3),
-                      blurRadius: 8, offset: const Offset(0, 2))]),
-                child: const Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                  Text('🚚', style: TextStyle(fontSize: 12)),
-                  SizedBox(width: 5),
-                  Flexible(child: Text('Vehicles',
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800,
-                          color: Colors.white, letterSpacing: 0.2))),
-                  SizedBox(width: 2),
-                  Icon(Icons.chevron_right_rounded, color: Colors.white, size: 14),
-                ]),
-              ),
-            ),
-          ),
-        ]),
-      ),
-    ]));
+        ),
+      ]),
+    ));
+  
 
-  void _showTrustedWarehousesSheet() {
+  void _showWarehouseOwnersSheet() {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => _TrustedWarehousesSheet(),
+      builder: (_) => _WarehouseOwnersSheet(),
     );
   }
 
+  // Keep for internal use (available racks booking)
   void _showAvailableRacksSheet() {
     showModalBottomSheet(
       context: context,
@@ -661,52 +652,60 @@ class _MarketStorageScreenState extends State<MarketStorageScreen>
   }
 
   Widget _buildBody() {
-    if (_loading) return const Center(child: Column(
+    if (_loading) {
+      return const Center(child: Column(
       mainAxisSize: MainAxisSize.min, children: [
         CircularProgressIndicator(color: AppColors.primary),
         SizedBox(height: 12),
         Text('Searching OpenStreetMap...', style: TextStyle(
             color: AppColors.textMedium, fontWeight: FontWeight.w600)),
       ]));
+    }
 
-    if (_error != null) return Center(child: Padding(
+    if (_error != null) {
+      return Center(child: Padding(
       padding: const EdgeInsets.all(32),
       child: Column(mainAxisSize: MainAxisSize.min, children: [
         const Text('⚠️', style: TextStyle(fontSize: 40)),
-        SizedBox(height: 12),
+        const SizedBox(height: 12),
         Text(_error!, textAlign: TextAlign.center, style: const TextStyle(
             fontSize: 13, color: AppColors.textMedium, height: 1.5)),
-        SizedBox(height: 16),
+        const SizedBox(height: 16),
         ElevatedButton(onPressed: _fetchPlaces,
             style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary,
                 foregroundColor: Colors.white),
             child: Text(AppStrings.of(context).retry)),
       ])));
+    }
 
     return ListView.builder(
       controller: _scrollCtrl,
       padding: const EdgeInsets.fromLTRB(12, 12, 12, 32),
       itemCount: _results.length + 3,
       itemBuilder: (_, i) {
-        if (i == 0) return _PriceHistoryChart(
+        if (i == 0) {
+          return _PriceHistoryChart(
           history: _history, loading: _histLoading, error: _histError,
           days: _histDays, onRefresh: () => _fetchHistory(),
           onChangeDays: (d) { setState(() => _histDays = d); _fetchHistory(); });
+        }
         // ── Registered warehouses section ──────────────────────────────
-        if (i == 1) return _RegisteredWarehousesSection(
+        if (i == 1) {
+          return _RegisteredWarehousesSection(
             warehouses: _regWarehouses, loading: _regLoading);
+        }
         if (i == 2) {
           if (_results.isEmpty) {
             return Padding(padding: const EdgeInsets.all(24),
               child: Column(children: [
                 const Text('🔍', style: TextStyle(fontSize: 36)),
-                SizedBox(height: 8),
+                const SizedBox(height: 8),
                 Text(AppStrings.of(context).noWarehousesFound,
-                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800,
+                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800,
                         color: AppColors.textDark)),
-                SizedBox(height: 4),
+                const SizedBox(height: 4),
                 Text(AppStrings.of(context).noWarehousesRegistered,
-                    style: TextStyle(fontSize: 12, color: Colors.grey),
+                    style: const TextStyle(fontSize: 12, color: Colors.grey),
                     textAlign: TextAlign.center),
               ]));
           }
@@ -733,7 +732,8 @@ class _RegisteredWarehousesSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (loading) return Padding(
+    if (loading) {
+      return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Container(
         margin: const EdgeInsets.symmetric(horizontal: 0),
@@ -741,13 +741,14 @@ class _RegisteredWarehousesSection extends StatelessWidget {
         decoration: BoxDecoration(color: Colors.white,
             borderRadius: BorderRadius.circular(16)),
         child: Row(children: [
-          SizedBox(width: 16, height: 16,
+          const SizedBox(width: 16, height: 16,
               child: CircularProgressIndicator(strokeWidth: 2,
                   color: AppColors.primary)),
-          SizedBox(width: 12),
+          const SizedBox(width: 12),
           Text(AppStrings.of(context).loadingWarehouses,
-              style: TextStyle(fontSize: 12, color: AppColors.textMedium)),
+              style: const TextStyle(fontSize: 12, color: AppColors.textMedium)),
         ])));
+    }
 
     if (warehouses.isEmpty) return const SizedBox.shrink();
 
@@ -760,9 +761,9 @@ class _RegisteredWarehousesSection extends StatelessWidget {
                 borderRadius: BorderRadius.circular(8)),
             child: const Icon(Icons.verified_rounded,
                 color: AppColors.primary, size: 16)),
-          SizedBox(width: 8),
+          const SizedBox(width: 8),
           Text(AppStrings.of(context).trustedWarehouses,
-              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900,
+              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900,
                   color: AppColors.textDark)),
           const SizedBox(width: 6),
           Container(padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
@@ -894,7 +895,7 @@ class _RadiusPicker extends StatelessWidget {
           borderRadius: BorderRadius.all(Radius.circular(20))),
       child: Column(mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(AppStrings.of(context).searchRadius, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
+        Text(AppStrings.of(context).searchRadius, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
         const SizedBox(height: 14),
         ...radii.map((r) => GestureDetector(
           onTap: () { Navigator.of(context).pop(); onPick(r); },
@@ -1051,26 +1052,26 @@ class _PlaceDetailSheet extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(20,16,20,32), children: [
             Text(place.name, style: const TextStyle(fontSize: 20,
                 fontWeight: FontWeight.w900, color: AppColors.textDark)),
-            SizedBox(height: 6),
+            const SizedBox(height: 6),
             Row(children: [
               const Icon(Icons.location_on_rounded, size: 14, color: AppColors.textMedium),
-              SizedBox(width: 4),
+              const SizedBox(width: 4),
               Expanded(child: Text(place.address, style: const TextStyle(
                   fontSize: 12, color: AppColors.textMedium, fontWeight: FontWeight.w500))),
             ]),
-            SizedBox(height: 12),
+            const SizedBox(height: 12),
             _chip('📍 ${dist.toStringAsFixed(1)} km away', const Color(0xFF4CAF50)),
-            SizedBox(height: 20), const Divider(), SizedBox(height: 16),
+            const SizedBox(height: 20), const Divider(), const SizedBox(height: 16),
             Row(children: [
               Expanded(child: ElevatedButton.icon(onPressed: onNav,
                 icon: const Icon(Icons.directions_rounded, size: 18),
-                label: Text(AppStrings.of(context).navigate, style: TextStyle(fontWeight: FontWeight.w800)),
+                label: Text(AppStrings.of(context).navigate, style: const TextStyle(fontWeight: FontWeight.w800)),
                 style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF1565C0),
                     foregroundColor: Colors.white,
                     padding: const EdgeInsets.symmetric(vertical: 14),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))))),
             ]),
-            SizedBox(height: 10),
+            const SizedBox(height: 10),
             OutlinedButton.icon(
               onPressed: () {
                 Clipboard.setData(ClipboardData(text: '${place.name}\n${place.address}'));
@@ -1079,7 +1080,7 @@ class _PlaceDetailSheet extends StatelessWidget {
                     duration: const Duration(seconds: 2)));
               },
               icon: const Icon(Icons.copy_rounded, size: 16),
-              label: Text(AppStrings.of(context).copyAddress, style: TextStyle(fontWeight: FontWeight.w700)),
+              label: Text(AppStrings.of(context).copyAddress, style: const TextStyle(fontWeight: FontWeight.w700)),
               style: OutlinedButton.styleFrom(foregroundColor: AppColors.primary,
                   side: const BorderSide(color: AppColors.primary),
                   padding: const EdgeInsets.symmetric(vertical: 12),
@@ -1088,10 +1089,10 @@ class _PlaceDetailSheet extends StatelessWidget {
             Container(padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(color: Colors.grey.shade50,
                   borderRadius: BorderRadius.circular(10)),
-              child: Row(children: [
-                const Icon(Icons.info_outline, size: 14, color: AppColors.textMedium),
-                const SizedBox(width: 8),
-                const Expanded(child: Text('Data from OpenStreetMap contributors.',
+              child: const Row(children: [
+                Icon(Icons.info_outline, size: 14, color: AppColors.textMedium),
+                SizedBox(width: 8),
+                Expanded(child: Text('Data from OpenStreetMap contributors.',
                     style: TextStyle(fontSize: 10, color: AppColors.textMedium))),
               ])),
           ])),
@@ -1150,16 +1151,16 @@ class _PriceHistoryChart extends StatelessWidget {
                       color: days==d ? Colors.white : Colors.grey.shade600)))
               )).toList()),
         ])),
-        SizedBox(height: 14),
+        const SizedBox(height: 14),
         SizedBox(height: 160, child: Padding(
           padding: const EdgeInsets.fromLTRB(8,0,16,8),
           child: loading
-              ? Center(child: CircularProgressIndicator(
+              ? const Center(child: CircularProgressIndicator(
                   color: AppColors.primary, strokeWidth: 2))
               : error != null
                   ? Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
                       const Text('⚠️', style: TextStyle(fontSize: 24)),
-                      SizedBox(height: 6),
+                      const SizedBox(height: 6),
                       Text(error!, textAlign: TextAlign.center, style: const TextStyle(
                           fontSize: 11, color: AppColors.textMedium)),
                       TextButton(onPressed: onRefresh, child: Text(AppStrings.of(context).retry)),
@@ -1189,8 +1190,8 @@ class _PriceHistoryChart extends StatelessWidget {
           bottom: BorderSide(color: Colors.grey.withOpacity(0.20)),
           left:   BorderSide(color: Colors.grey.withOpacity(0.20)))),
       titlesData: FlTitlesData(
-        topTitles:   AxisTitles(sideTitles: SideTitles(showTitles: false)),
-        rightTitles: AxisTitles(sideTitles: SideTitles(showTitles: false)),
+        topTitles:   const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+        rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
         leftTitles:  AxisTitles(sideTitles: SideTitles(showTitles: true,
           reservedSize: 46,
           getTitlesWidget: (v,_) => Text('₹${v.toInt()}', style: const TextStyle(
@@ -1228,7 +1229,7 @@ class _PriceHistoryChart extends StatelessWidget {
             barWidth: 0,
             belowBarData: BarAreaData(show: true,
                 color: const Color(0xFF4CAF50).withOpacity(0.08)),
-            dotData: FlDotData(show: false)),
+            dotData: const FlDotData(show: false)),
         LineChartBarData(
           spots: List.generate(pts.length, (i) => FlSpot(i.toDouble(), pts[i].price)),
           isCurved: true, curveSmoothness: 0.35,
@@ -1312,21 +1313,25 @@ class _TrustedWarehousesSheetState extends State<_TrustedWarehousesSheet> {
                 : j is Map && j['data'] is List    ? j['data']    as List
                 : j is Map && j['results'] is List ? j['results'] as List
                 : [];
-            if (mounted) setState(() {
+            if (mounted) {
+              setState(() {
               _warehouses = raw.map((e) =>
                   Map<String,dynamic>.from(e as Map)).toList();
               _loading = false;
             });
+            }
             return;
           }
         } catch (_) { continue; }
       }
       if (mounted) setState(() => _loading = false);
     } catch (e) {
-      if (mounted) setState(() {
+      if (mounted) {
+        setState(() {
         _error = e.toString().replaceAll(RegExp(r'^[A-Za-z]+Exception:\s*'), '');
         _loading = false;
       });
+      }
     }
   }
 
@@ -1372,11 +1377,11 @@ class _TrustedWarehousesSheetState extends State<_TrustedWarehousesSheet> {
                         fontWeight: FontWeight.w800, color: Color(0xFF2E7D32))),
               ])),
           ])),
-        SizedBox(height: 12),
+        const SizedBox(height: 12),
         const Divider(height: 1),
         // List
         Expanded(child: _loading
-            ? Center(child: CircularProgressIndicator(
+            ? const Center(child: CircularProgressIndicator(
                 color: Color(0xFF2E7D32)))
             : _error != null
               ? Center(child: Text(_error!,
@@ -1384,9 +1389,9 @@ class _TrustedWarehousesSheetState extends State<_TrustedWarehousesSheet> {
               : _warehouses.isEmpty
                 ? Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
                     const Text('🏭', style: TextStyle(fontSize: 40)),
-                    SizedBox(height: 8),
+                    const SizedBox(height: 8),
                     Text(AppStrings.of(context).noWarehousesFound,
-                        style: TextStyle(fontSize: 14,
+                        style: const TextStyle(fontSize: 14,
                             fontWeight: FontWeight.w700, color: Colors.black45)),
                   ]))
                 : RefreshIndicator(
@@ -1422,8 +1427,8 @@ class _TrustedWarehousesSheetState extends State<_TrustedWarehousesSheet> {
             decoration: BoxDecoration(
                 color: const Color(0xFF2E7D32).withOpacity(0.08),
                 borderRadius: BorderRadius.circular(10)),
-            child: Icon(Icons.warehouse_rounded,
-                color: const Color(0xFF2E7D32), size: 20)),
+            child: const Icon(Icons.warehouse_rounded,
+                color: Color(0xFF2E7D32), size: 20)),
           const SizedBox(width: 10),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -1579,7 +1584,7 @@ class _AvailableRacksSheetState extends State<_AvailableRacksSheet> {
   Future<void> _requestBooking(Map<String, dynamic> rack) async {
     if (ApiService.accessToken == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
+        const SnackBar(
           content: Text('Please login as a farmer to request rack storage'),
           backgroundColor: Color(0xFFE65100),
         ),
@@ -1590,7 +1595,7 @@ class _AvailableRacksSheetState extends State<_AvailableRacksSheet> {
     final id = ApiService.resolveRackId(rack);
     if (id == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Invalid rack — missing id')),
+        const SnackBar(content: Text('Invalid rack — missing id')),
       );
       return;
     }
@@ -1609,7 +1614,7 @@ class _AvailableRacksSheetState extends State<_AvailableRacksSheet> {
               style: const TextStyle(
                   fontSize: 13, fontWeight: FontWeight.w700),
             ),
-            SizedBox(height: 12),
+            const SizedBox(height: 12),
             TextField(
               controller: noteCtrl,
               maxLines: 3,
@@ -1802,7 +1807,7 @@ class _AvailableRacksSheetState extends State<_AvailableRacksSheet> {
                                     style: TextStyle(
                                         color: Colors.red.shade700,
                                         fontSize: 13)),
-                                SizedBox(height: 16),
+                                const SizedBox(height: 16),
                                 ElevatedButton.icon(
                                   onPressed: _fetchAvailableRacks,
                                   icon: const Icon(Icons.refresh_rounded,
@@ -1868,13 +1873,13 @@ class _AvailableRacksSheetState extends State<_AvailableRacksSheet> {
               Text(_bookingsError!,
                   textAlign: TextAlign.center,
                   style: TextStyle(color: Colors.red.shade700, fontSize: 13)),
-              SizedBox(height: 8),
+              const SizedBox(height: 8),
               const Text(
                 'Make sure you are logged in as a farmer.',
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 11, color: Colors.black45),
               ),
-              SizedBox(height: 16),
+              const SizedBox(height: 16),
               ElevatedButton.icon(
                 onPressed: _fetchMyBookings,
                 icon: const Icon(Icons.refresh_rounded, size: 16),
@@ -2130,12 +2135,12 @@ class _AvailableRacksSheetState extends State<_AvailableRacksSheet> {
             ),
             statusBadge,
           ]),
-          SizedBox(height: 10),
+          const SizedBox(height: 10),
           const Divider(height: 1, color: Color(0xFFF0F0F0)),
-          SizedBox(height: 8),
+          const SizedBox(height: 8),
           Row(children: [
             _rackChip(Icons.qr_code_rounded, 'Rack $code'),
-            SizedBox(width: 12),
+            const SizedBox(width: 12),
             _rackChip(Icons.scale_rounded, '$capacity tons'),
             const Spacer(),
             if (isEmpty && !isBooking)
@@ -2167,4 +2172,808 @@ class _AvailableRacksSheetState extends State<_AvailableRacksSheet> {
                   color: Colors.black54)),
         ],
       );
+}
+
+
+// ─── Warehouse Owners Sheet ─────────────────────────────────────────────────
+// Shows list of warehouse owners. Tapping one opens their detail sheet with
+// tabs: Racks, Vehicles, My Bookings, Alerts.
+class _WarehouseOwnersSheet extends StatefulWidget {
+  @override
+  State<_WarehouseOwnersSheet> createState() => _WarehouseOwnersSheetState();
+}
+
+class _WarehouseOwnersSheetState extends State<_WarehouseOwnersSheet> {
+  static const _green = Color(0xFF2E7D32);
+  List<Map<String,dynamic>> _warehouses = [];
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() { super.initState(); _fetch(); }
+
+  Future<void> _fetch() async {
+    setState(() { _loading = true; _error = null; });
+    try {
+      final base = AppEnv.apiBaseUrl;
+      for (final ep in [
+        '/api/farmers/warehouse/list/',
+        '/api/farmers/warehouses/',
+        '/api/farmers/warehouse/',
+      ]) {
+        try {
+          final r = await http.get(Uri.parse('$base$ep'),
+              headers: {
+                'Accept': 'application/json',
+                if (ApiService.accessToken != null)
+                  'Authorization': 'Bearer ${ApiService.accessToken}',
+              }).timeout(const Duration(seconds: 15));
+          if (r.statusCode == 200) {
+            final j = jsonDecode(r.body);
+            List raw = j is List ? j
+                : j is Map && j['data'] is List    ? j['data']    as List
+                : j is Map && j['results'] is List ? j['results'] as List
+                : [];
+            if (mounted) {
+              setState(() {
+              _warehouses = raw.map((e) => Map<String,dynamic>.from(e as Map)).toList();
+              _loading = false;
+            });
+            }
+            return;
+          }
+        } catch (_) { continue; }
+      }
+      if (mounted) setState(() => _loading = false);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+        _error = e.toString().replaceAll(RegExp(r'^[A-Za-z]+Exception:\s*'), '');
+        _loading = false;
+      });
+      }
+    }
+  }
+
+  void _openOwnerDetail(Map<String,dynamic> w) {
+    Navigator.pop(context); // close owners list
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _WarehouseOwnerDetailSheet(warehouse: w),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: MediaQuery.of(context).size.height * 0.80,
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      child: Column(children: [
+        const SizedBox(height: 12),
+        Container(width: 40, height: 4,
+            decoration: BoxDecoration(color: Colors.grey.shade300,
+                borderRadius: BorderRadius.circular(2))),
+        const SizedBox(height: 16),
+        Padding(padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: Row(children: [
+            Container(padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(color: _green.withOpacity(0.1),
+                  borderRadius: BorderRadius.circular(10)),
+              child: const Text('🏭', style: TextStyle(fontSize: 20))),
+            const SizedBox(width: 12),
+            const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+              Text('Warehouses',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900,
+                      color: Color(0xFF1A1A2E))),
+              Text('Tap a warehouse to view racks, vehicles & book',
+                  style: TextStyle(fontSize: 11, color: Colors.black38)),
+            ])),
+          ])),
+        const SizedBox(height: 12),
+        const Divider(height: 1),
+        Expanded(child: _loading
+            ? const Center(child: CircularProgressIndicator(color: _green))
+            : _error != null
+              ? Center(child: Text(_error!,
+                  style: const TextStyle(color: Colors.red)))
+              : _warehouses.isEmpty
+                ? const Center(child: Column(mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text('🏭', style: TextStyle(fontSize: 40)),
+                      SizedBox(height: 8),
+                      Text('No warehouses registered yet',
+                          style: TextStyle(fontSize: 14, color: Colors.black45,
+                              fontWeight: FontWeight.w700)),
+                    ]))
+                : RefreshIndicator(
+                    onRefresh: _fetch,
+                    color: _green,
+                    child: ListView.separated(
+                      padding: const EdgeInsets.all(16),
+                      itemCount: _warehouses.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 10),
+                      itemBuilder: (_, i) => _ownerTile(_warehouses[i])))),
+      ]));
+  }
+
+  Widget _ownerTile(Map<String,dynamic> w) {
+    final name     = w['warehouse_name']?.toString() ?? w['name']?.toString() ?? 'Warehouse';
+    final location = w['location']?.toString() ?? w['address']?.toString() ?? '';
+    final type     = w['storage_type']?.toString() ?? '';
+    final capacity = w['capacity']?.toString() ?? w['capacity_tons']?.toString() ?? '';
+    final isCold   = type == 'cold';
+    return GestureDetector(
+      onTap: () => _openOwnerDetail(w),
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: _green.withOpacity(0.18)),
+          boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.04),
+              blurRadius: 8)]),
+        child: Row(children: [
+          Container(padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(color: _green.withOpacity(0.10),
+                borderRadius: BorderRadius.circular(12)),
+            child: const Icon(Icons.warehouse_rounded, color: _green, size: 22)),
+          const SizedBox(width: 12),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+            Text(name, style: const TextStyle(fontSize: 14,
+                fontWeight: FontWeight.w800, color: Color(0xFF1A1A2E))),
+            if (location.isNotEmpty)
+              Text(location, style: const TextStyle(
+                  fontSize: 11, color: Colors.black45)),
+            const SizedBox(height: 4),
+            Row(children: [
+              Container(padding: const EdgeInsets.symmetric(
+                  horizontal: 7, vertical: 2),
+                decoration: BoxDecoration(
+                  color: isCold ? Colors.blue.withOpacity(0.10)
+                               : Colors.orange.withOpacity(0.10),
+                  borderRadius: BorderRadius.circular(6)),
+                child: Text(isCold ? '❄️ Cold' : '📦 Normal',
+                    style: TextStyle(fontSize: 9, fontWeight: FontWeight.w800,
+                        color: isCold ? Colors.blue : Colors.orange))),
+              if (capacity.isNotEmpty) ...[
+                const SizedBox(width: 8),
+                Text('$capacity tons',
+                    style: const TextStyle(fontSize: 10, color: Colors.black38,
+                        fontWeight: FontWeight.w600)),
+              ],
+            ]),
+          ])),
+          const Icon(Icons.chevron_right_rounded, color: Colors.black26),
+        ]),
+      ),
+    );
+  }
+}
+
+// ─── Warehouse Owner Detail Sheet ────────────────────────────────────────────
+// Tabs: Racks (available) | Vehicles | My Bookings | Alerts
+class _WarehouseOwnerDetailSheet extends StatefulWidget {
+  final Map<String,dynamic> warehouse;
+  const _WarehouseOwnerDetailSheet({required this.warehouse});
+  @override
+  State<_WarehouseOwnerDetailSheet> createState() =>
+      _WarehouseOwnerDetailSheetState();
+}
+
+class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
+    with SingleTickerProviderStateMixin {
+  static const _green  = Color(0xFF2E7D32);
+  static const _purple = Color(0xFF7B1FA2);
+  late TabController _tabs;
+
+  // Racks
+  List<Map<String,dynamic>> _racks     = [];
+  bool _racksLoading = true;
+  String? _racksError;
+
+  // Vehicles
+  List<Map<String,dynamic>> _vehicles  = [];
+  bool _vehiclesLoading = true;
+  String? _vehiclesError;
+
+  // My Bookings
+  List<Map<String,dynamic>> _bookings  = [];
+  bool _bookingsLoading = false;
+  String? _bookingsError;
+
+  // Alerts
+  List<Map<String,dynamic>> _notifs    = [];
+  bool _notifsLoading  = false;
+  String? _notifsError;
+  int  _notifUnread    = 0;
+
+  final Set<int> _pendingBookings = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _tabs = TabController(length: 4, vsync: this);
+    _tabs.addListener(() {
+      if (!_tabs.indexIsChanging) {
+        if (_tabs.index == 2 && _bookings.isEmpty) _loadBookings();
+        if (_tabs.index == 3 && _notifs.isEmpty)   _loadNotifs();
+      }
+    });
+    _loadRacks();
+    _loadVehicles();
+  }
+
+  @override
+  void dispose() { _tabs.dispose(); super.dispose(); }
+
+  Future<void> _loadRacks() async {
+    setState(() { _racksLoading = true; _racksError = null; });
+    try {
+      final all = await ApiService.getAvailableRacks();
+      // Filter by this warehouse if possible
+      final whName = (widget.warehouse['warehouse_name'] ??
+          widget.warehouse['name'] ?? '').toString().toLowerCase();
+      final filtered = whName.isNotEmpty
+          ? all.where((r) => (r['warehouse_name']?.toString() ?? '')
+              .toLowerCase().contains(whName)).toList()
+          : all;
+      if (mounted) setState(() { _racks = filtered; _racksLoading = false; });
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+        _racksError = ApiService.friendlyError(e); _racksLoading = false; });
+      }
+    }
+  }
+
+  Future<void> _loadVehicles() async {
+    setState(() { _vehiclesLoading = true; _vehiclesError = null; });
+    try {
+      final all = await ApiService.getAvailableVehicles();
+      final whName = (widget.warehouse['warehouse_name'] ??
+          widget.warehouse['name'] ?? '').toString().toLowerCase();
+      final filtered = whName.isNotEmpty
+          ? all.where((v) => (v['owner_name']?.toString() ?? '')
+              .toLowerCase().contains(whName) ||
+              (v['provider_name']?.toString() ?? '')
+              .toLowerCase().contains(whName)).toList()
+          : all;
+      if (mounted) setState(() { _vehicles = filtered; _vehiclesLoading = false; });
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+        _vehiclesError = ApiService.friendlyError(e); _vehiclesLoading = false; });
+      }
+    }
+  }
+
+  Future<void> _loadBookings() async {
+    setState(() { _bookingsLoading = true; _bookingsError = null; });
+    try {
+      final racks    = await ApiService.getFarmerRackBookings();
+      List<Map<String,dynamic>> vehicles = [];
+      try { vehicles = await ApiService.getFarmerVehicleBookings(); } catch (_) {}
+      _bookings = [
+        ...racks.map((r) => {...r, '_kind': 'rack'}),
+        ...vehicles.map((v) => {...v, '_kind': 'vehicle'}),
+      ];
+      if (mounted) setState(() => _bookingsLoading = false);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+        _bookingsError = ApiService.friendlyError(e); _bookingsLoading = false; });
+      }
+    }
+  }
+
+  Future<void> _loadNotifs() async {
+    setState(() { _notifsLoading = true; _notifsError = null; });
+    try {
+      _notifs = await ApiService.getFarmerNotifications();
+      _notifUnread = _notifs.where((n) => n['is_read'] == false).length;
+      if (mounted) setState(() => _notifsLoading = false);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+        _notifsError = ApiService.friendlyError(e); _notifsLoading = false; });
+      }
+    }
+  }
+
+  Future<void> _requestRack(Map<String,dynamic> rack) async {
+    final id = rack['id'] is int ? rack['id'] as int
+        : int.tryParse(rack['id']?.toString() ?? '');
+    if (id == null) return;
+    setState(() => _pendingBookings.add(id));
+    try {
+      final res = await ApiService.createRackBooking(rackId: id, farmerNote: '');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(res['message']?.toString() ?? 'Booking request sent'),
+        backgroundColor: _green));
+      await _loadRacks();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(ApiService.friendlyError(e)),
+        backgroundColor: Colors.red.shade700));
+      }
+    } finally {
+      if (mounted) setState(() => _pendingBookings.remove(id));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final whName = widget.warehouse['warehouse_name']?.toString() ??
+        widget.warehouse['name']?.toString() ?? 'Warehouse';
+    return Container(
+      height: MediaQuery.of(context).size.height * 0.85,
+      decoration: const BoxDecoration(
+        color: Color(0xFFF6F6F6),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      child: Column(children: [
+        // Handle
+        const SizedBox(height: 10),
+        Container(width: 40, height: 4,
+            decoration: BoxDecoration(color: Colors.grey.shade300,
+                borderRadius: BorderRadius.circular(2))),
+        // Header
+        Container(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+                colors: [Color(0xFF1B5E20), Color(0xFF2E7D32)]),
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              GestureDetector(
+                onTap: () => Navigator.pop(context),
+                child: const Icon(Icons.close_rounded, color: Colors.white, size: 22)),
+              const SizedBox(width: 10),
+              Expanded(child: Text(whName,
+                  style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900,
+                      color: Colors.white),
+                  overflow: TextOverflow.ellipsis)),
+            ]),
+            const SizedBox(height: 10),
+            TabBar(
+              controller: _tabs,
+              isScrollable: true,
+              tabAlignment: TabAlignment.start,
+              indicatorColor: Colors.white,
+              labelColor: Colors.white,
+              unselectedLabelColor: Colors.white60,
+              labelStyle: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800),
+              tabs: [
+                const Tab(text: 'RACKS'),
+                const Tab(text: 'VEHICLES'),
+                const Tab(text: 'MY BOOKINGS'),
+                Tab(child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  const Text('ALERTS'),
+                  if (_notifUnread > 0) ...[
+                    const SizedBox(width: 4),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                      decoration: BoxDecoration(color: Colors.red,
+                          borderRadius: BorderRadius.circular(8)),
+                      child: Text('$_notifUnread',
+                          style: const TextStyle(fontSize: 8,
+                              fontWeight: FontWeight.w900, color: Colors.white))),
+                  ],
+                ])),
+              ],
+            ),
+          ]),
+        ),
+        Expanded(child: TabBarView(controller: _tabs, children: [
+          // ── RACKS ──
+          _racksLoading
+              ? const Center(child: CircularProgressIndicator(color: _green))
+              : _racksError != null
+                ? Center(child: Text(_racksError!, style: const TextStyle(color: Colors.red)))
+                : _racks.isEmpty
+                  ? const Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      Text('🏭', style: TextStyle(fontSize: 40)),
+                      SizedBox(height: 8),
+                      Text('No racks available',
+                          style: TextStyle(fontSize: 14, color: Colors.black45,
+                              fontWeight: FontWeight.w700)),
+                    ]))
+                  : RefreshIndicator(
+                      onRefresh: _loadRacks, color: _green,
+                      child: ListView.builder(
+                        padding: const EdgeInsets.all(14),
+                        itemCount: _racks.length,
+                        itemBuilder: (_, i) {
+                          final rack = _racks[i];
+                          final id = rack['id'] is int ? rack['id'] as int
+                              : int.tryParse(rack['id']?.toString() ?? '');
+                          final pending = id != null && _pendingBookings.contains(id);
+                          return _DetailRackCard(
+                            rack: rack, pending: pending,
+                            onRequest: () => _requestRack(rack));
+                        })),
+
+          // ── VEHICLES ──
+          _vehiclesLoading
+              ? const Center(child: CircularProgressIndicator(color: _green))
+              : _vehiclesError != null
+                ? Center(child: Text(_vehiclesError!,
+                    style: const TextStyle(color: Colors.red)))
+                : _vehicles.isEmpty
+                  ? const Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      Text('🚛', style: TextStyle(fontSize: 40)),
+                      SizedBox(height: 8),
+                      Text('No vehicles available',
+                          style: TextStyle(fontSize: 14, color: Colors.black45,
+                              fontWeight: FontWeight.w700)),
+                    ]))
+                  : RefreshIndicator(
+                      onRefresh: _loadVehicles, color: _green,
+                      child: ListView.builder(
+                        padding: const EdgeInsets.all(14),
+                        itemCount: _vehicles.length,
+                        itemBuilder: (_, i) => _DetailVehicleCard(
+                            vehicle: _vehicles[i]))),
+
+          // ── MY BOOKINGS ──
+          _bookingsLoading
+              ? const Center(child: CircularProgressIndicator(color: _green))
+              : _bookingsError != null
+                ? Center(child: Text(_bookingsError!,
+                    style: const TextStyle(color: Colors.red)))
+                : _bookings.isEmpty
+                  ? const Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      Text('📋', style: TextStyle(fontSize: 40)),
+                      SizedBox(height: 8),
+                      Text('No bookings yet',
+                          style: TextStyle(fontSize: 14, color: Colors.black45,
+                              fontWeight: FontWeight.w700)),
+                    ]))
+                  : RefreshIndicator(
+                      onRefresh: _loadBookings, color: _green,
+                      child: ListView.builder(
+                        padding: const EdgeInsets.all(14),
+                        itemCount: _bookings.length,
+                        itemBuilder: (_, i) => _DetailBookingCard(
+                            booking: _bookings[i]))),
+
+          // ── ALERTS ──
+          _notifsLoading
+              ? const Center(child: CircularProgressIndicator(color: _green))
+              : _notifsError != null
+                ? Center(child: Text(_notifsError!,
+                    style: const TextStyle(color: Colors.red)))
+                : _notifs.isEmpty
+                  ? const Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      Text('🔔', style: TextStyle(fontSize: 40)),
+                      SizedBox(height: 8),
+                      Text('No alerts yet',
+                          style: TextStyle(fontSize: 14, color: Colors.black45,
+                              fontWeight: FontWeight.w700)),
+                    ]))
+                  : RefreshIndicator(
+                      onRefresh: _loadNotifs, color: _green,
+                      child: ListView.builder(
+                        padding: const EdgeInsets.all(14),
+                        itemCount: _notifs.length,
+                        itemBuilder: (_, i) => _DetailNotifCard(notif: _notifs[i]))),
+        ])),
+      ]));
+  }
+}
+
+// ── Sub-cards for owner detail sheet ─────────────────────────────────────
+class _DetailRackCard extends StatelessWidget {
+  final Map<String,dynamic> rack;
+  final bool pending;
+  final VoidCallback onRequest;
+  const _DetailRackCard({required this.rack, required this.pending,
+      required this.onRequest});
+  @override
+  Widget build(BuildContext context) {
+    final code     = rack['rack_code']?.toString() ?? '--';
+    final capacity = rack['capacity_tons']?.toString() ?? '--';
+    final status   = rack['status']?.toString().toLowerCase() ?? 'empty';
+    final isEmpty  = status == 'empty';
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      elevation: 2,
+      child: Padding(padding: const EdgeInsets.all(14),
+        child: Row(children: [
+          Container(padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(color: const Color(0xFF2E7D32).withOpacity(0.10),
+                borderRadius: BorderRadius.circular(10)),
+            child: const Icon(Icons.inventory_2_rounded,
+                color: Color(0xFF2E7D32), size: 20)),
+          const SizedBox(width: 12),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+            Text('Rack $code', style: const TextStyle(fontSize: 13,
+                fontWeight: FontWeight.w800)),
+            Text('$capacity tons',
+                style: const TextStyle(fontSize: 11, color: Colors.black45)),
+          ])),
+          if (isEmpty)
+            ElevatedButton(
+              onPressed: pending ? null : onRequest,
+              style: ElevatedButton.styleFrom(
+                backgroundColor: const Color(0xFF2E7D32),
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10))),
+              child: pending
+                  ? const SizedBox(width: 14, height: 14,
+                      child: CircularProgressIndicator(strokeWidth: 2,
+                          color: Colors.white))
+                  : const Text('Request', style: TextStyle(
+                      fontSize: 11, fontWeight: FontWeight.w800)))
+          else
+            Container(padding: const EdgeInsets.symmetric(
+                horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(color: Colors.grey.shade100,
+                  borderRadius: BorderRadius.circular(8)),
+              child: Text(status.toUpperCase(),
+                  style: TextStyle(fontSize: 9, fontWeight: FontWeight.w800,
+                      color: Colors.grey.shade600))),
+        ])));
+  }
+}
+
+class _DetailVehicleCard extends StatelessWidget {
+  final Map<String,dynamic> vehicle;
+  const _DetailVehicleCard({required this.vehicle});
+  @override
+  Widget build(BuildContext context) {
+    final number = vehicle['vehicle_number']?.toString() ?? '—';
+    final cat    = vehicle['vehicle_category']?.toString() ?? '';
+    final date   = vehicle['available_date']?.toString() ?? '';
+    final from   = vehicle['available_from']?.toString() ?? '';
+    final to     = vehicle['available_to']?.toString() ?? '';
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      elevation: 2,
+      child: Padding(padding: const EdgeInsets.all(14),
+        child: Row(children: [
+          Container(padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+                color: const Color(0xFF1565C0).withOpacity(0.10),
+                borderRadius: BorderRadius.circular(10)),
+            child: const Icon(Icons.local_shipping_rounded,
+                color: Color(0xFF1565C0), size: 20)),
+          const SizedBox(width: 12),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+            Text(number, style: const TextStyle(fontSize: 13,
+                fontWeight: FontWeight.w800)),
+            if (cat.isNotEmpty)
+              Text(cat, style: const TextStyle(fontSize: 11, color: Colors.black45)),
+            if (date.isNotEmpty)
+              Text('$date  $from – $to',
+                  style: const TextStyle(fontSize: 10, color: Colors.black38)),
+          ])),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(
+                color: const Color(0xFF2E7D32).withOpacity(0.10),
+                borderRadius: BorderRadius.circular(8)),
+            child: const Text('AVAILABLE', style: TextStyle(
+                fontSize: 9, fontWeight: FontWeight.w800,
+                color: Color(0xFF2E7D32)))),
+        ])));
+  }
+}
+
+class _DetailBookingCard extends StatelessWidget {
+  final Map<String,dynamic> booking;
+  const _DetailBookingCard({required this.booking});
+  @override
+  Widget build(BuildContext context) {
+    final isVehicle = booking['_kind'] == 'vehicle';
+    final title     = isVehicle
+        ? (booking['vehicle_number']?.toString() ?? '—')
+        : 'Rack ${booking['rack_code'] ?? '—'}';
+    final sub       = isVehicle
+        ? (booking['provider_name'] ?? booking['owner_name'] ?? '')
+        : (booking['warehouse_name'] ?? '');
+    final status    = booking['status']?.toString().toLowerCase() ?? 'pending';
+    final color     = status == 'accepted' ? const Color(0xFF2E7D32)
+        : status == 'rejected' ? Colors.red : const Color(0xFFFF8F00);
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      elevation: 2,
+      child: Padding(padding: const EdgeInsets.all(14),
+        child: Row(children: [
+          Icon(isVehicle ? Icons.local_shipping_rounded
+              : Icons.inventory_2_rounded, color: color, size: 26),
+          const SizedBox(width: 12),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+            Text(title, style: const TextStyle(fontSize: 13,
+                fontWeight: FontWeight.w800)),
+            if (sub.toString().isNotEmpty)
+              Text(sub.toString(), style: const TextStyle(
+                  fontSize: 11, color: Colors.black45)),
+          ])),
+          Container(padding: const EdgeInsets.symmetric(
+              horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(color: color.withOpacity(0.12),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: color.withOpacity(0.3))),
+            child: Text(status.toUpperCase(),
+                style: TextStyle(fontSize: 9, fontWeight: FontWeight.w800,
+                    color: color))),
+        ])));
+  }
+}
+
+class _DetailNotifCard extends StatelessWidget {
+  final Map<String,dynamic> notif;
+  const _DetailNotifCard({required this.notif});
+  @override
+  Widget build(BuildContext context) {
+    final type  = notif['notification_type']?.toString() ?? '';
+    final read  = notif['is_read'] == true;
+    final color = type.contains('accept') ? const Color(0xFF2E7D32)
+        : type.contains('reject') ? const Color(0xFFD32F2F)
+        : const Color(0xFF0288D1);
+    final icon  = type.contains('accept') ? Icons.check_circle_rounded
+        : type.contains('reject') ? Icons.cancel_rounded
+        : Icons.notifications_rounded;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: read ? Colors.white : color.withOpacity(0.05),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: read
+            ? Colors.grey.shade200 : color.withOpacity(0.25))),
+      child: Row(children: [
+        Container(width: 38, height: 38,
+          decoration: BoxDecoration(color: color.withOpacity(0.12),
+              shape: BoxShape.circle),
+          child: Icon(icon, color: color, size: 18)),
+        const SizedBox(width: 12),
+        Expanded(child: Text(notif['message']?.toString() ?? '',
+            style: TextStyle(fontSize: 12,
+                fontWeight: read ? FontWeight.w500 : FontWeight.w800))),
+        if (!read)
+          Container(width: 8, height: 8,
+              decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+      ]));
+  }
+}
+
+// ─── Farmer Notifications Sheet (bell icon) ───────────────────────────────────
+class _FarmerNotificationsSheet extends StatefulWidget {
+  final VoidCallback onRead;
+  const _FarmerNotificationsSheet({required this.onRead});
+  @override
+  State<_FarmerNotificationsSheet> createState() =>
+      _FarmerNotificationsSheetState();
+}
+
+class _FarmerNotificationsSheetState
+    extends State<_FarmerNotificationsSheet> {
+  List<Map<String,dynamic>> _notifs = [];
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() { super.initState(); _load(); }
+
+  Future<void> _load() async {
+    setState(() { _loading = true; _error = null; });
+    try {
+      _notifs = await ApiService.getFarmerNotifications();
+      if (mounted) { setState(() => _loading = false); widget.onRead(); }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+        _error = ApiService.friendlyError(e); _loading = false; });
+      }
+    }
+  }
+
+  Color _color(String type) => type.contains('accept')
+      ? const Color(0xFF2E7D32) : type.contains('reject')
+      ? const Color(0xFFD32F2F) : const Color(0xFF0288D1);
+
+  IconData _icon(String type) => type.contains('accept')
+      ? Icons.check_circle_rounded : type.contains('reject')
+      ? Icons.cancel_rounded : Icons.notifications_rounded;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: MediaQuery.of(context).size.height * 0.70,
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      child: Column(children: [
+        const SizedBox(height: 12),
+        Container(width: 40, height: 4,
+            decoration: BoxDecoration(color: Colors.grey.shade300,
+                borderRadius: BorderRadius.circular(2))),
+        const SizedBox(height: 16),
+        const Padding(padding: EdgeInsets.symmetric(horizontal: 20),
+          child: Row(children: [
+            Icon(Icons.notifications_rounded,
+                color: Color(0xFF2E7D32), size: 24),
+            SizedBox(width: 10),
+            Expanded(child: Text('Booking Notifications',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900,
+                    color: Color(0xFF1A1A2E)))),
+          ])),
+        const SizedBox(height: 12),
+        const Divider(height: 1),
+        Expanded(child: _loading
+            ? const Center(child: CircularProgressIndicator(
+                color: Color(0xFF2E7D32)))
+            : _error != null
+              ? Center(child: Text(_error!,
+                  style: const TextStyle(color: Colors.red)))
+              : _notifs.isEmpty
+                ? const Center(child: Column(mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text('🔔', style: TextStyle(fontSize: 40)),
+                      SizedBox(height: 8),
+                      Text('No notifications yet',
+                          style: TextStyle(fontSize: 14, color: Colors.black45,
+                              fontWeight: FontWeight.w700)),
+                    ]))
+                : RefreshIndicator(
+                    onRefresh: _load,
+                    color: const Color(0xFF2E7D32),
+                    child: ListView.builder(
+                      padding: const EdgeInsets.all(16),
+                      itemCount: _notifs.length,
+                      itemBuilder: (_, i) {
+                        final n    = _notifs[i];
+                        final type = n['notification_type']?.toString() ?? '';
+                        final read = n['is_read'] == true;
+                        final c    = _color(type);
+                        return Container(
+                          margin: const EdgeInsets.only(bottom: 10),
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: read ? Colors.white : c.withOpacity(0.05),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: read
+                                ? Colors.grey.shade200 : c.withOpacity(0.25))),
+                          child: Row(children: [
+                            Container(width: 38, height: 38,
+                              decoration: BoxDecoration(
+                                  color: c.withOpacity(0.12),
+                                  shape: BoxShape.circle),
+                              child: Icon(_icon(type), color: c, size: 18)),
+                            const SizedBox(width: 12),
+                            Expanded(child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(n['message']?.toString() ?? '',
+                                    style: TextStyle(fontSize: 13,
+                                        fontWeight: read
+                                            ? FontWeight.w500
+                                            : FontWeight.w800)),
+                              ])),
+                            if (!read)
+                              Container(width: 8, height: 8,
+                                decoration: BoxDecoration(
+                                    color: c, shape: BoxShape.circle)),
+                          ]));
+                      }))),
+      ]));
+  }
 }

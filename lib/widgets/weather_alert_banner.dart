@@ -181,12 +181,12 @@ class _WeatherAlertBannerState extends State<WeatherAlertBanner>
 
     // 6 — Light rain
     if (w.condition == WeatherCondition.rain && mm <= 10) {
-      found.add(_WeatherAlert(
+      found.add(const _WeatherAlert(
         icon: '🌦️',
         title: 'Rain in Your Area',
         message: 'Rainfall detected. Consider delaying irrigation, '
             'spraying, and harvesting operations.',
-        bg: const Color(0xFF1565C0), accent: const Color(0xFF90CAF9),
+        bg: Color(0xFF1565C0), accent: Color(0xFF90CAF9),
         priority: 6,
       ));
     }

@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import '../constants/app_constants.dart';
 import '../config/app_env.dart';
-import '../services/api_service.dart';
 
 // ═══════════════════════════════════════════════════════════════════════════
 //  CROPEYE CHATBOT SCREEN

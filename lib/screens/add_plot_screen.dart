@@ -112,7 +112,7 @@ class _AddPlotScreenState extends State<AddPlotScreen> {
         // Also PATCH soil separately in case addPlot doesn't persist it
         if (serverPlotId != null) {
           await ApiService.updatePlotSoil(
-            plotId: serverPlotId!,
+            plotId: serverPlotId,
             soilType: _soilType,
             sand: soilMap['sand']!,
             silt: soilMap['silt']!,
@@ -166,7 +166,7 @@ class _AddPlotScreenState extends State<AddPlotScreen> {
             child: Form(
               key: _key,
               child: ListView(children: [
-                SizedBox(height: 72),
+                const SizedBox(height: 72),
 
                 // ─── Header ─────────────────────────────────────────
                 Row(children: [
@@ -179,19 +179,19 @@ class _AddPlotScreenState extends State<AddPlotScreen> {
                     child: const Icon(Icons.add_location_alt_outlined,
                         color: AppColors.primary, size: 22),
                   ),
-                  SizedBox(width: 14),
+                  const SizedBox(width: 14),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(AppStrings.of(context).newPlot,
-                            style: TextStyle(
+                            style: const TextStyle(
                                 fontSize: 32,
                                 fontWeight: FontWeight.w900,
                                 color: AppColors.textDark,
                                 letterSpacing: -0.5)),
                         Text(AppStrings.of(context).addCropDetails,
-                            style: TextStyle(
+                            style: const TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w700,
                                 color: AppColors.textLight,
@@ -258,15 +258,15 @@ class _AddPlotScreenState extends State<AddPlotScreen> {
                   onSelected: (v) => setState(() => _cropVariety = v),
                   initial: _cropVariety,
                 ),
-                SizedBox(height: 20),
+                const SizedBox(height: 20),
 
                 // ─── Plantation Date ─────────────────────────────────
                 Column(crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                   Padding(
-                    padding: EdgeInsets.only(left: 8, bottom: 8),
+                    padding: const EdgeInsets.only(left: 8, bottom: 8),
                     child: Text(AppStrings.of(context).plantationDate,
-                        style: TextStyle(
+                        style: const TextStyle(
                             fontSize: 10,
                             fontWeight: FontWeight.w900,
                             color: AppColors.textLight,
@@ -549,12 +549,12 @@ class _SpacingSectionState extends State<_SpacingSection> {
                 size: 17,
                 color: hasCustom ? AppColors.primary : Colors.grey.shade500),
           ),
-          SizedBox(width: 10),
+          const SizedBox(width: 10),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
               Text(AppStrings.of(context).cropSpacing,
-                  style: TextStyle(
+                  style: const TextStyle(
                       fontSize: 10,
                       fontWeight: FontWeight.w900,
                       color: AppColors.textLight,
@@ -624,7 +624,7 @@ class _SpacingSectionState extends State<_SpacingSection> {
             // Suggested preset chip
             Row(children: [
               Text(AppStrings.of(context).suggestedForCrop,
-                  style: TextStyle(
+                  style: const TextStyle(
                       fontSize: 11,
                       color: AppColors.textLight,
                       fontWeight: FontWeight.w600)),
@@ -776,7 +776,7 @@ class _SpacingInput extends StatelessWidget {
               borderRadius: BorderRadius.circular(10),
             ),
             child: Text(AppStrings.of(context).cm,
-                style: TextStyle(
+                style: const TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w800,
                     color: AppColors.textLight)),
@@ -804,8 +804,8 @@ class _SpacingPreviewBar extends StatelessWidget {
     const previewH = 48.0;
     const cols = 8;
     const rows = 3;
-    final colStep = previewW / (cols + 1);
-    final rowStep = previewH / (rows + 1);
+    const colStep = previewW / (cols + 1);
+    const rowStep = previewH / (rows + 1);
 
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text('Preview  (${rowCm.round()} cm × ${plantCm.round()} cm)',

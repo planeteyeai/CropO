@@ -213,10 +213,12 @@ class _AlertsTabState extends State<_AlertsTab> {
       final reply = await _callChatbot(question);
       if (mounted) setState(() { _recs[alert.id] = reply; _loading[alert.id] = false; });
     } catch (_) {
-      if (mounted) setState(() {
+      if (mounted) {
+        setState(() {
         _recs[alert.id] = 'Could not fetch recommendation. Check CHATBOT_URL in .env';
         _loading[alert.id] = false;
       });
+      }
     }
   }
 
@@ -895,11 +897,11 @@ class _VisionTabState extends State<_VisionTab> {
                           blurRadius: 10),
                     ],
                   ),
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    const Icon(Icons.auto_awesome_rounded,
+                  child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(Icons.auto_awesome_rounded,
                         color: Colors.white, size: 14),
-                    const SizedBox(width: 6),
-                    const Text('Analyse',
+                    SizedBox(width: 6),
+                    Text('Analyse',
                         style: TextStyle(fontSize: 12,
                             fontWeight: FontWeight.w800, color: Colors.white)),
                   ]),

@@ -244,8 +244,8 @@ class _MeasureScreenState extends State<MeasureScreen>
           Text(_fmtDist(d),
               style: TextStyle(color: _toolColor, fontSize: 22,
                   fontWeight: FontWeight.w900)),
-          Text('between 2 points',
-              style: const TextStyle(color: Colors.white54, fontSize: 11)),
+          const Text('between 2 points',
+              style: TextStyle(color: Colors.white54, fontSize: 11)),
         ]);
 
       case _MeasureTool.area:
@@ -469,7 +469,7 @@ class _MeasureScreenState extends State<MeasureScreen>
                         border: Border.all(color: _toolColor.withOpacity(0.50))),
                       child: Row(mainAxisSize: MainAxisSize.min, children: [
                         Icon(Icons.bookmark_add_outlined, color: _toolColor, size: 15),
-                        SizedBox(width: 4),
+                        const SizedBox(width: 4),
                         Text(AppStrings.of(context).save, style: TextStyle(color: _toolColor,
                             fontWeight: FontWeight.w700, fontSize: 12)),
                       ]),
@@ -600,9 +600,9 @@ class _MeasureScreenState extends State<MeasureScreen>
                   child: Row(children: [
                     const Icon(Icons.bookmarks_outlined,
                         color: Colors.white70, size: 16),
-                    SizedBox(width: 8),
+                    const SizedBox(width: 8),
                     Text(AppStrings.of(context).savedMeasurements,
-                        style: TextStyle(color: Colors.white,
+                        style: const TextStyle(color: Colors.white,
                             fontWeight: FontWeight.w800, fontSize: 13)),
                     const Spacer(),
                     GestureDetector(

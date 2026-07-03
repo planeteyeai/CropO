@@ -85,7 +85,7 @@ class InsightsFullScreen extends StatefulWidget {
       'color': const Color(0xFF2E7D32),
       'gradColors': <Color>[const Color(0xFF2E7D32), const Color(0xFF66BB6A)],
       'progress': progress,
-      'title': 'Nutrients Uptake Status',
+      'title': 'Nutrients Uptake',
       'detail': detail,
       'action': action,
       'rawValue': progress,
@@ -147,7 +147,7 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
   String? _soilError;
 
   // ── Soil chart controls ──────────────────────────────────────────────────
-  int _rangeDays = 7;                          // fixed 7 days
+  final int _rangeDays = 7;                          // fixed 7 days
   late AnimationController _chartDrawCtrl;     // line draw-in animation
   late Animation<double>   _chartDrawAnim;
   late AnimationController _rippleCtrl;        // water ripple animation
@@ -278,18 +278,22 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
       // Water balance (POST /water-remain-per-day) — needs the full field model
       if (widget.field != null) {
         WaterBalanceApi.fetch(widget.field!).then((r) {
-          if (mounted) setState(() {
+          if (mounted) {
+            setState(() {
             _waterRemain = r;
             _waterRemainLoading = false;
             // Default to the last day so the hourly chart shows today
             _selectedDayIdx = r.timeSeries.isNotEmpty
                 ? r.timeSeries.length - 1 : -1;
           });
+          }
         }).catchError((e) {
-          if (mounted) setState(() {
+          if (mounted) {
+            setState(() {
             _waterRemainError = e.toString();
             _waterRemainLoading = false;
           });
+          }
         });
       } else {
         setState(() => _waterRemainLoading = false);
@@ -495,22 +499,22 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
     if (wCond == WeatherCondition.rain || wCond == WeatherCondition.thunderstorm) {
       climateStatus = 'WET';
       climateStatusColor = const Color(0xFF0288D1);
-      climateDetail = 'Active rain. Humidity ${humidity}%, wind ${windMs.toStringAsFixed(1)} m/s. Operations disrupted.';
+      climateDetail = 'Active rain. Humidity $humidity%, wind ${windMs.toStringAsFixed(1)} m/s. Operations disrupted.';
       climateAction = 'Postpone spraying & harvest. Check drainage. Resume after 24h dry.';
     } else if (windMs > 8) {
       climateStatus = 'WINDY';
       climateStatusColor = const Color(0xFFF57C00);
-      climateDetail = 'Wind ${windMs.toStringAsFixed(1)} m/s — above spray threshold. ${tempC.round()}°C, humidity ${humidity}%.';
+      climateDetail = 'Wind ${windMs.toStringAsFixed(1)} m/s — above spray threshold. ${tempC.round()}°C, humidity $humidity%.';
       climateAction = 'Delay fertiliser/pesticide spray. Secure drip lines. Monitor lodging.';
     } else if (tempC > 38) {
       climateStatus = 'HOT';
       climateStatusColor = const Color(0xFFD32F2F);
-      climateDetail = 'Extreme ${tempC.round()}°C. High evapotranspiration. Humidity ${humidity}%.';
+      climateDetail = 'Extreme ${tempC.round()}°C. High evapotranspiration. Humidity $humidity%.';
       climateAction = 'Irrigate 5–7 AM only. No field work 11 AM–3 PM.';
     } else {
       climateStatus = 'FAIR';
       climateStatusColor = const Color(0xFFF57C00);
-      climateDetail = 'Favourable: ${tempC.round()}°C, humidity ${humidity}%, wind ${windMs.toStringAsFixed(1)} m/s.';
+      climateDetail = 'Favourable: ${tempC.round()}°C, humidity $humidity%, wind ${windMs.toStringAsFixed(1)} m/s.';
       climateAction = 'Best spray window: tomorrow 6–10 AM. Low drift risk.';
     }
 
@@ -587,7 +591,7 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
           'color': const Color(0xFF2E7D32),
           'gradColors': [const Color(0xFF2E7D32), const Color(0xFF66BB6A)],
           'progress': progress,
-          'title': 'Nutrients Uptake Status',
+          'title': 'Nutrients Uptake',
           'detail': detail,
           'action': action,
           'rawValue': progress,
@@ -765,15 +769,15 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
                           child: const Icon(Icons.close, color: Colors.white, size: 18),
                         ),
                       ),
-                      SizedBox(width: 14),
+                      const SizedBox(width: 14),
                       Expanded(child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(AppStrings.of(context).farmInsights, style: TextStyle(
+                          Text(AppStrings.of(context).farmInsights, style: const TextStyle(
                               fontSize: 22, fontWeight: FontWeight.w900,
                               color: Colors.white, height: 1.1)),
                           Text(AppStrings.of(context).aiPoweredIntel,
-                              style: TextStyle(fontSize: 11,
+                              style: const TextStyle(fontSize: 11,
                                   color: Colors.white60, fontWeight: FontWeight.w600)),
                         ],
                       )),
@@ -886,13 +890,13 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
             children: [
           Row(children: [
             const Text('🏭', style: TextStyle(fontSize: 28)),
-            SizedBox(width: 12),
+            const SizedBox(width: 12),
             Expanded(child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(AppStrings.of(context).findNearbyStorage,
-                  style: TextStyle(fontSize: 16,
+                  style: const TextStyle(fontSize: 16,
                       fontWeight: FontWeight.w900, color: Colors.white)),
-              Text('Warehouses, cold storage & mandis near your field',
+              const Text('Warehouses, cold storage & mandis near your field',
                   style: TextStyle(fontSize: 11,
                       color: Colors.white60, fontWeight: FontWeight.w500)),
             ])),
@@ -904,11 +908,11 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
                 borderRadius: BorderRadius.circular(10),
               ),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Text(AppStrings.of(context).search, style: TextStyle(fontSize: 11,
+                Text(AppStrings.of(context).search, style: const TextStyle(fontSize: 11,
                     fontWeight: FontWeight.w800,
                     color: Colors.white)),
-                SizedBox(width: 4),
-                Icon(Icons.arrow_forward_rounded,
+                const SizedBox(width: 4),
+                const Icon(Icons.arrow_forward_rounded,
                     color: Colors.white, size: 14),
               ]),
             ),
@@ -1152,15 +1156,15 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
                 ),
               ),
             ),
-            SizedBox(width: 12),
+            const SizedBox(width: 12),
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(AppStrings.of(context).soilMoistureLevels,
-                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: Color(0xFF1A237E))),
+                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: Color(0xFF1A237E))),
               SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 child: Row(children: [
                 Text(AppStrings.of(context).optimal,
-                    style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: Color(0xFF888888))),
+                    style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: Color(0xFF888888))),
                 if (isLive) ...[
                   const SizedBox(width: 8),
                   // Pulsing LIVE badge
@@ -1177,8 +1181,8 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
                             color: const Color(0xFF2E7D32).withOpacity(0.4 + _pulseAnim.value * 0.5))),
-                        SizedBox(width: 4),
-                        Text(AppStrings.of(context).live, style: TextStyle(fontSize: 8,
+                        const SizedBox(width: 4),
+                        Text(AppStrings.of(context).live, style: const TextStyle(fontSize: 8,
                             fontWeight: FontWeight.w900, color: Color(0xFF2E7D32), letterSpacing: 0.8)),
                       ]),
                     ),
@@ -1223,11 +1227,11 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
         ),
 
         // ── Range pills: 7D / 14D / 30D ──────────────────────────────────
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 10, 16, 0),
+        const Padding(
+          padding: EdgeInsets.fromLTRB(20, 10, 16, 0),
           child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-            const SizedBox.shrink(), // legend moved below graph
-            const SizedBox.shrink(),
+            SizedBox.shrink(), // legend moved below graph
+            SizedBox.shrink(),
           ]),
         ),
 
@@ -1258,7 +1262,7 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
                 animation: _rippleCtrl,
                 builder: (_, __) {
                   // groundY = where plant stems meet soil (fixedDotY within chart coords)
-                  final groundY = fixedDotY - topPad; // relative to chart top
+                  const groundY = fixedDotY - topPad; // relative to chart top
                   return Positioned(
                     top: fixedDotY,          // start AT the ground line
                     left: axisW, right: 12,
@@ -1441,11 +1445,11 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
 
                 // Uniform geometry for all plants
                 const aboveH = 46.0;                  // canopy height (fixed)
-                final rootBand = (chartH - fixedDotY + topPad) * 0.9; // root depth
+                const rootBand = (chartH - fixedDotY + topPad) * 0.9; // root depth
                 final pTotalH = aboveH + rootBand;
                 final colW = n > 1 ? plotW / (n - 1) : plotW;
                 final pW   = (colW * 0.7).clamp(26.0, 54.0);
-                final boxTop = fixedDotY - aboveH;     // canopy top so ground == fixedDotY
+                const boxTop = fixedDotY - aboveH;     // canopy top so ground == fixedDotY
 
                 // Leaf/root tint by moisture (colour only, not size)
                 final Color leafColor = val < 40
@@ -1695,7 +1699,7 @@ class _RecommendationDetailSheet extends StatelessWidget {
                           fontWeight: FontWeight.w600,
                           color: AppColors.textDark, height: 1.55)),
                 ),
-                SizedBox(height: 18),
+                const SizedBox(height: 18),
               ],
 
               // Dismiss button
@@ -1712,7 +1716,7 @@ class _RecommendationDetailSheet extends StatelessWidget {
                         borderRadius: BorderRadius.circular(14)),
                   ),
                   child: Text(AppStrings.of(context).gotIt,
-                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
                 ),
               ),
             ],
@@ -2302,8 +2306,8 @@ class _IrrigationPainter extends CustomPainter {
     final w = size.width; final h = size.height;
 
     // Sky gradient background
-    final skyGrad = Paint()..shader = LinearGradient(
-      colors: [const Color(0xFFE3F2FD), const Color(0xFFB3E5FC)],
+    final skyGrad = Paint()..shader = const LinearGradient(
+      colors: [Color(0xFFE3F2FD), Color(0xFFB3E5FC)],
       begin: Alignment.topCenter, end: Alignment.bottomCenter,
     ).createShader(Rect.fromLTWH(0, 0, w, h));
     canvas.drawRect(Rect.fromLTWH(0, 0, w, h), skyGrad);
@@ -2405,7 +2409,7 @@ class _PestPainter extends CustomPainter {
 
     // Sky/field background
     canvas.drawRect(Rect.fromLTWH(0, 0, w, h), Paint()
-      ..shader = LinearGradient(colors: [const Color(0xFFFCE4EC), const Color(0xFFFFEBEE)],
+      ..shader = const LinearGradient(colors: [Color(0xFFFCE4EC), Color(0xFFFFEBEE)],
           begin: Alignment.topLeft, end: Alignment.bottomRight)
           .createShader(Rect.fromLTWH(0, 0, w, h)));
 
@@ -2528,7 +2532,7 @@ class _NutrientPainter extends CustomPainter {
 
     // Background
     canvas.drawRect(Rect.fromLTWH(0, 0, w, h), Paint()
-      ..shader = LinearGradient(colors: [const Color(0xFFE8F5E9), const Color(0xFFF1F8E9)],
+      ..shader = const LinearGradient(colors: [Color(0xFFE8F5E9), Color(0xFFF1F8E9)],
           begin: Alignment.topLeft, end: Alignment.bottomRight)
           .createShader(Rect.fromLTWH(0, 0, w, h)));
 
@@ -2644,7 +2648,7 @@ class _WeatherPainter extends CustomPainter {
     // Sun
     if (sunny > 0.3) {
       final sunX = w * 0.7; final sunY = h * 0.22;
-      final sunR = 22.0;
+      const sunR = 22.0;
       final sunOpacity = ((sunny - 0.3) / 0.7).clamp(0.0, 1.0);
       // Sun glow
       canvas.drawCircle(Offset(sunX, sunY), sunR + 10 + pulse * 6,
@@ -3794,11 +3798,11 @@ class _WaterBalanceDetailWidgetState extends State<_WaterBalanceDetailWidget> {
               padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
               child: IntrinsicHeight(
                 child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  Expanded(child: _dayStatChip('Total Evaporation',
+                  Expanded(child: _dayStatChip('Water Loss',
                       '${(selDay.totalWaterEvaporation / 1000).toStringAsFixed(1)} kL',
                       const Color(0xFFF57C00))),
                   const SizedBox(width: 8),
-                  Expanded(child: _dayStatChip('Water Remain',
+                  Expanded(child: _dayStatChip('Water Present',
                       '${(selDay.totalWaterRemainDay / 1000).toStringAsFixed(1)} kL',
                       selDay.totalWaterRemainDay < 0 ? const Color(0xFFD32F2F) : const Color(0xFF0288D1))),
                   const SizedBox(width: 8),
@@ -4009,7 +4013,7 @@ class _NdmiZonePainter extends CustomPainter {
     if (pts.isEmpty) return;
 
     const lo = -0.4, hi = 0.45;
-    final range = hi - lo;
+    const range = hi - lo;
     const pad = EdgeInsets.fromLTRB(8, 12, 8, 8);
     final w = size.width - pad.left - pad.right;
     final h = size.height - pad.top - pad.bottom;
@@ -4114,7 +4118,7 @@ class _NdmiTrendPainter extends CustomPainter {
     final lo   = (minV - 0.1).clamp(-0.5, 0.0);
     final hi   = (maxV + 0.1).clamp(0.0, 0.6);
     final range = (hi - lo).abs().clamp(0.01, double.infinity);
-    final pad  = const EdgeInsets.fromLTRB(6, 8, 6, 8);
+    const pad  = EdgeInsets.fromLTRB(6, 8, 6, 8);
     final w    = size.width - pad.left - pad.right;
     final h    = size.height - pad.top - pad.bottom;
 
@@ -4338,10 +4342,10 @@ class _AiActionPlanCardState extends State<_AiActionPlanCard>
               animation: _checkScale,
               builder: (_, __) => Row(mainAxisSize: MainAxisSize.min, children: [
                 if (applied)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 6),
+                  const Padding(
+                    padding: EdgeInsets.only(right: 6),
                     child: Text('Applied',
-                        style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700,
+                        style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700,
                             color: Color(0xFF2E7D32))),
                   ),
                 Stack(alignment: Alignment.center, children: [
@@ -4383,14 +4387,14 @@ class _AiActionPlanCardState extends State<_AiActionPlanCard>
               color: const Color(0xFF2E7D32).withOpacity(0.07),
               borderRadius: BorderRadius.circular(12),
               border: Border.all(color: const Color(0xFF2E7D32).withOpacity(0.2))),
-            child: Row(children: [
-              const Text('🌱', style: TextStyle(fontSize: 22)),
-              const SizedBox(width: 10),
+            child: const Row(children: [
+              Text('🌱', style: TextStyle(fontSize: 22)),
+              SizedBox(width: 10),
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                const Text('Great work! Recommendation applied.',
+                Text('Great work! Recommendation applied.',
                     style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Color(0xFF1B5E20))),
-                const SizedBox(height: 2),
-                const Text('Your farm will see the benefit soon. Keep monitoring and stay ahead of any changes.',
+                SizedBox(height: 2),
+                Text('Your farm will see the benefit soon. Keep monitoring and stay ahead of any changes.',
                     style: TextStyle(fontSize: 11, color: Color(0xFF2E7D32), height: 1.4)),
               ])),
             ]),
@@ -4427,7 +4431,7 @@ class FieldDetailScreen extends StatefulWidget {
   final bool                 waterRemainLoading;
   final String?              waterRemainError;
 
-  const FieldDetailScreen({
+  const FieldDetailScreen({super.key, 
     required this.insight,
     required this.weather,
     this.tempForecast,
@@ -4449,14 +4453,14 @@ class FieldDetailScreen extends StatefulWidget {
 
 class FieldDetailScreenState extends State<FieldDetailScreen>
     with SingleTickerProviderStateMixin {
-  int _selectedWaterDay = 0; // for WaterBalanceCard day selection in detail
+  final int _selectedWaterDay = 0; // for WaterBalanceCard day selection in detail
 
   Widget _pestDetailRichText(Map<String, dynamic> ins, Color accent) {
     final detail = (ins['detail'] as String?) ?? '';
     final riskPct = ins['riskPct'] as int?;
     final heatC = ins['heatC'] as int?;
 
-    final base = const TextStyle(
+    const base = TextStyle(
       fontSize: 13,
       fontWeight: FontWeight.w500,
       color: AppColors.textDark,
@@ -4477,7 +4481,7 @@ class FieldDetailScreenState extends State<FieldDetailScreen>
 
     String remaining = detail;
 
-    TextSpan _takeUntil(String needle, TextStyle styleForNeedle) {
+    TextSpan takeUntil(String needle, TextStyle styleForNeedle) {
       final idx = remaining.indexOf(needle);
       if (idx < 0) return TextSpan(text: '', style: base);
       final before = remaining.substring(0, idx);
@@ -4491,22 +4495,22 @@ class FieldDetailScreenState extends State<FieldDetailScreen>
     // Highlight risk % if present
     if (riskPct != null) {
       final needle = '$riskPct%';
-      final t = _takeUntil(needle, hi);
+      final t = takeUntil(needle, hi);
       final kids = t.children?.whereType<TextSpan>().toList() ?? const <TextSpan>[];
       if (kids.isNotEmpty) spans.addAll(kids);
     }
 
     // Highlight heat index temperature if present
     if (heatC != null) {
-      final needle = '${heatC}°C';
-      final t = _takeUntil(needle, hi);
+      final needle = '$heatC°C';
+      final t = takeUntil(needle, hi);
       final kids = t.children?.whereType<TextSpan>().toList() ?? const <TextSpan>[];
       if (kids.isNotEmpty) spans.addAll(kids);
     }
 
     // Highlight pests keywords if present
     for (final pest in ['Aphids', 'Whitefly']) {
-      final t = _takeUntil(pest, pestHi);
+      final t = takeUntil(pest, pestHi);
       final kids = t.children?.whereType<TextSpan>().toList() ?? const <TextSpan>[];
       if (kids.isNotEmpty) spans.addAll(kids);
     }
@@ -4571,7 +4575,7 @@ class FieldDetailScreenState extends State<FieldDetailScreen>
         final spots = <FlSpot>[];
         for (var i = 0; i < ts.length && i < 7; i++) {
           final v = ts[i] is Map ? (ts[i]['value'] ?? ts[i]['mean'] ?? ts[i]['score']) : ts[i];
-          if (v is num) spots.add(FlSpot(i.toDouble(), (v as num).toDouble()));
+          if (v is num) spots.add(FlSpot(i.toDouble(), (v).toDouble()));
         }
         if (spots.length >= 2) return spots;
       }
@@ -5136,15 +5140,15 @@ class FieldDetailScreenState extends State<FieldDetailScreen>
                 const SizedBox(height: 14),
                 // Legend
                 Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                  Container(width: 10, height: 10, decoration: BoxDecoration(color: const Color(0xFF2E7D32), shape: BoxShape.circle)),
+                  Container(width: 10, height: 10, decoration: const BoxDecoration(color: Color(0xFF2E7D32), shape: BoxShape.circle)),
                   const SizedBox(width: 4),
                   const Text('N', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700)),
                   const SizedBox(width: 12),
-                  Container(width: 10, height: 10, decoration: BoxDecoration(color: const Color(0xFF1565C0), shape: BoxShape.circle)),
+                  Container(width: 10, height: 10, decoration: const BoxDecoration(color: Color(0xFF1565C0), shape: BoxShape.circle)),
                   const SizedBox(width: 4),
                   const Text('P', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700)),
                   const SizedBox(width: 12),
-                  Container(width: 10, height: 10, decoration: BoxDecoration(color: const Color(0xFFF57C00), shape: BoxShape.circle)),
+                  Container(width: 10, height: 10, decoration: const BoxDecoration(color: Color(0xFFF57C00), shape: BoxShape.circle)),
                   const SizedBox(width: 4),
                   const Text('K', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700)),
                 ]),
@@ -5291,7 +5295,7 @@ class _SummaryChip extends StatelessWidget {
     decoration: BoxDecoration(color: Colors.white.withOpacity(0.12), borderRadius: BorderRadius.circular(10)),
     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [Icon(icon, color: color, size: 12), const SizedBox(width: 4),
-        Text(label, style: TextStyle(color: Colors.white60, fontSize: 9, fontWeight: FontWeight.w600))]),
+        Text(label, style: const TextStyle(color: Colors.white60, fontSize: 9, fontWeight: FontWeight.w600))]),
       const SizedBox(height: 3),
       Text(value, style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w900)),
     ]));

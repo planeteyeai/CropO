@@ -153,7 +153,8 @@ class _AvailableRacksTabState extends State<_AvailableRacksTab> {
   Widget build(BuildContext context) {
     if (_loading) return const Center(child: CircularProgressIndicator(color: Color(0xFF2E7D32)));
     if (_error != null) return _errWidget(_error!, _load);
-    if (_racks.isEmpty) return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+    if (_racks.isEmpty) {
+      return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
       const Text('🏭', style: TextStyle(fontSize: 48)),
       const SizedBox(height: 12),
       const Text('No racks available right now',
@@ -167,6 +168,7 @@ class _AvailableRacksTabState extends State<_AvailableRacksTab> {
           style: ElevatedButton.styleFrom(
               backgroundColor: const Color(0xFF2E7D32), foregroundColor: Colors.white)),
     ]));
+    }
 
     return RefreshIndicator(
       onRefresh: _load,
@@ -271,8 +273,10 @@ class _AvailableRacksTabState extends State<_AvailableRacksTab> {
       ));
       if (success) widget.onBookingMade();
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red));
+      }
     }
   }
 }
@@ -372,8 +376,10 @@ class _AvailableVehiclesTabState extends State<_AvailableVehiclesTab> {
       _vehicles = await ApiService.getAvailableVehicles();
       if (mounted) setState(() => _loading = false);
     } catch (e) {
-      if (mounted) setState(() {
+      if (mounted) {
+        setState(() {
         _error = ApiService.friendlyError(e); _loading = false; });
+      }
     }
   }
 
@@ -421,17 +427,21 @@ class _AvailableVehiclesTabState extends State<_AvailableVehiclesTab> {
 
   @override
   Widget build(BuildContext context) {
-    if (_loading) return const Center(
+    if (_loading) {
+      return const Center(
         child: CircularProgressIndicator(color: _green));
+    }
     if (_error != null) return _errWidget(_error!, _load);
-    if (_vehicles.isEmpty) return Center(child: Column(
+    if (_vehicles.isEmpty) {
+      return const Center(child: Column(
       mainAxisSize: MainAxisSize.min, children: [
-      const Text('🚚', style: TextStyle(fontSize: 48)),
-      const SizedBox(height: 12),
-      const Text('No vehicles available right now',
+      Text('🚚', style: TextStyle(fontSize: 48)),
+      SizedBox(height: 12),
+      Text('No vehicles available right now',
           style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700,
               color: Colors.black54)),
     ]));
+    }
 
     return RefreshIndicator(
       onRefresh: _load,
@@ -668,15 +678,17 @@ class _MyBookingsTabState extends State<_MyBookingsTab> {
   Widget build(BuildContext context) {
     if (_loading) return const Center(child: CircularProgressIndicator(color: Color(0xFF2E7D32)));
     if (_error != null) return _errWidget(_error!, _load);
-    if (_bookings.isEmpty) return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-      const Text('📋', style: TextStyle(fontSize: 48)),
-      const SizedBox(height: 12),
-      const Text('No bookings yet',
+    if (_bookings.isEmpty) {
+      return const Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+      Text('📋', style: TextStyle(fontSize: 48)),
+      SizedBox(height: 12),
+      Text('No bookings yet',
           style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: Colors.black54)),
-      const SizedBox(height: 6),
-      const Text('Go to Available tab to request a rack',
+      SizedBox(height: 6),
+      Text('Go to Available tab to request a rack',
           style: TextStyle(color: Colors.black38)),
     ]));
+    }
 
     return RefreshIndicator(
       onRefresh: _load,
@@ -762,6 +774,52 @@ class _MyBookingsTabState extends State<_MyBookingsTab> {
                     ]),
                   ),
                 ],
+                // ── Decision notification banner ───────────────────────
+                if (status == 'accepted' || status == 'rejected') ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: status == 'accepted'
+                          ? const Color(0xFFE8F5E9) : const Color(0xFFFFEBEE),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: status == 'accepted'
+                            ? const Color(0xFF2E7D32) : const Color(0xFFD32F2F),
+                        width: 1.2)),
+                    child: Row(children: [
+                      Text(status == 'accepted' ? '🎉' : '❌',
+                          style: const TextStyle(fontSize: 20)),
+                      const SizedBox(width: 8),
+                      Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(
+                          status == 'accepted'
+                              ? 'Booking Accepted!'
+                              : 'Booking Rejected',
+                          style: TextStyle(
+                            fontSize: 13, fontWeight: FontWeight.w900,
+                            color: status == 'accepted'
+                                ? const Color(0xFF1B5E20)
+                                : const Color(0xFFB71C1C))),
+                        const SizedBox(height: 2),
+                        Text(
+                          status == 'accepted'
+                              ? (providerNote.isNotEmpty
+                                  ? providerNote
+                                  : 'The warehouse has confirmed your vehicle booking.')
+                              : (providerNote.isNotEmpty
+                                  ? providerNote
+                                  : 'The warehouse was unable to fulfil your request.'),
+                          style: TextStyle(
+                            fontSize: 11, height: 1.4,
+                            color: status == 'accepted'
+                                ? const Color(0xFF2E7D32)
+                                : const Color(0xFFD32F2F))),
+                      ])),
+                    ]),
+                  ),
+                ],
                 const SizedBox(height: 8),
                 Text(whenLine,
                     style: const TextStyle(fontSize: 10, color: Colors.black38)),
@@ -817,12 +875,14 @@ class _NotificationsTabState extends State<_NotificationsTab> {
   Widget build(BuildContext context) {
     if (_loading) return const Center(child: CircularProgressIndicator(color: Color(0xFF2E7D32)));
     if (_error != null) return _errWidget(_error!, _load);
-    if (_notifs.isEmpty) return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-      const Text('🔔', style: TextStyle(fontSize: 48)),
-      const SizedBox(height: 12),
-      const Text('No notifications yet',
+    if (_notifs.isEmpty) {
+      return const Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+      Text('🔔', style: TextStyle(fontSize: 48)),
+      SizedBox(height: 12),
+      Text('No notifications yet',
           style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: Colors.black54)),
     ]));
+    }
 
     return RefreshIndicator(
       onRefresh: _load,
