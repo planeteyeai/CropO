@@ -1134,7 +1134,7 @@ class PixelStatusResult {
     // API may nest under 'data', 'result', or top level — handle all
     final d = (j['data'] ?? j['result'] ?? j) as Map<String, dynamic>;
 
-    double? num(String key) {
+    double? getDouble(String key) {
       final v = d[key];
       if (v == null) return null;
       if (v is num) return v.toDouble();
