@@ -80,7 +80,7 @@ jobs:
           KEYSTORE_PATH:  ${{ github.workspace }}/android/keystore.jks
         run: flutter build appbundle --release --build-number=${{ github.run_number }}
 
-      # ── 8. Deploy to Google Play (alpha track) ────────────────────────────────
+      # ── 8. Deploy to Google Play (production track) ──────────────────────────
       - name: Deploy to Google Play
         uses: r0adkll/upload-google-play@v1
         with:
@@ -90,3 +90,4 @@ jobs:
           track: production
           status: completed
           inAppUpdatePriority: 2
+          changesNotSentForReview: true
