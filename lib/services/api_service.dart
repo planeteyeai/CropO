@@ -212,8 +212,10 @@ class ApiService {
   static String friendlyError(Object e) {
     final msg = e.toString();
     if (msg.contains('SocketException') || msg.contains('Failed host lookup') ||
-        msg.contains('Network is unreachable') || msg.contains('Connection refused')) {
-      return 'No internet connection. Please check your network and try again.';
+        msg.contains('No address associated') || msg.contains('errno = 7') ||
+        msg.contains('Network is unreachable') || msg.contains('Connection refused') ||
+        msg.contains('ClientException')) {
+      return 'Unable to connect. Please check your internet connection.';
     }
     if (msg.contains('TimeoutException') || msg.contains('timed out')) {
       return 'Request timed out. Please try again.';
@@ -224,22 +226,29 @@ class ApiService {
     if (msg.contains('403') || msg.contains('Forbidden')) {
       return 'Access denied. Please login again.';
     }
-    if (msg.contains('500') || msg.contains('Internal Server') ||
-        msg.contains('backend issue')) {
-      return msg.contains('Exception: ')
-          ? msg.replaceFirst('Exception: ', '')
-          : 'Server error. The booking API failed on the backend. Please try again later.';
+    if (msg.contains('500') || msg.contains('Internal Server')) {
+      return 'Something went wrong on our server. Please try again later.';
+    }
+    if (msg.contains('502') || msg.contains('503') || msg.contains('504')) {
+      return 'Service temporarily unavailable. Please try again in a moment.';
     }
     if (msg.contains('404')) {
-      return 'Service not found. Please update the app.';
+      return 'Could not reach the server. Please check your connection and try again.';
     }
-    if (msg.contains('<!doctype') ||
-        msg.contains('is not valid JSON') ||
-        msg.contains('FormatException')) {
-      return 'Server returned an error page instead of data. '
-          'Check API_BASE_URL in assets/.env or contact backend support.';
+    if (msg.contains('<!doctype') || msg.contains('FormatException') ||
+        msg.contains('is not valid JSON') || msg.contains('Unexpected character')) {
+      return 'Received an unexpected response. Please try again.';
     }
-    return msg.replaceFirst('Exception: ', '').replaceFirst('ClientException: ', '');
+    // Show the exception message but strip class prefixes — never show raw URLs
+    final clean = msg
+        .replaceFirst('Exception: ', '')
+        .replaceFirst('ClientException: ', '');
+    // If what's left still looks like a URL or hostname, hide it completely
+    if (clean.contains('://') || clean.contains('uri=') ||
+        clean.contains('.app') || clean.contains('.railway')) {
+      return 'Something went wrong. Please try again.';
+    }
+    return clean.isNotEmpty ? clean : 'Something went wrong. Please try again.';
   }
 
   static Map<String, String> get _authHeaders => {
@@ -1228,6 +1237,144 @@ class ApiService {
         : <Map<String, dynamic>>[];
   }
 
+  // ═══════════════════════════════════════════════════════════════════════
+  //  NEW ENDPOINTS — Warehouse workflow (deployed 06/07/26)
+  // ═══════════════════════════════════════════════════════════════════════
+
+  /// GET /api/farmers/warehouse/list/  — public, no auth required
+  /// Returns all registered warehouses with pricing fields.
+  /// API doc §1.1
+  static Future<List<Map<String,dynamic>>> getWarehouseList({String? search}) async {
+    final q   = (search ?? '').trim();
+    final url = '$baseUrl/api/farmers/warehouse/list/'
+        '${q.isNotEmpty ? '?search=${Uri.encodeQueryComponent(q)}' : ''}';
+    final hdrs = <String,String>{
+      'Content-Type': 'application/json',
+      'Accept':       'application/json',
+      if (accessToken != null) 'Authorization': 'Bearer $accessToken',
+    };
+    final r = await http.get(Uri.parse(url), headers: hdrs)
+        .timeout(const Duration(seconds: 15));
+    return _parseNewList(r);
+  }
+
+  /// GET /api/farmers/warehouse/<id>/profile/  — API doc §1.2
+  static Future<Map<String,dynamic>> getWarehouseProfile(int id) async {
+    final r = await _get('$baseUrl/api/farmers/warehouse/$id/profile/');
+    return _parseNewMap(r);
+  }
+
+  /// GET /api/farmers/warehouse/<id>/racks/  — API doc §1.3
+  static Future<List<Map<String,dynamic>>> getWarehouseRacks(int id) async {
+    final r = await _get('$baseUrl/api/farmers/warehouse/$id/racks/');
+    return _parseNewList(r);
+  }
+
+  /// GET /api/farmers/warehouse/<id>/vehicles/  — API doc §1.4
+  static Future<List<Map<String,dynamic>>> getWarehouseVehicles(int id) async {
+    final r = await _get('$baseUrl/api/farmers/warehouse/$id/vehicles/');
+    return _parseNewList(r);
+  }
+
+  /// GET /api/farmers/my-bookings/  — unified rack+vehicle for farmer, API doc §3.1
+  static Future<List<Map<String,dynamic>>> getMyBookings() async {
+    final r = await _get('$baseUrl/api/farmers/my-bookings/');
+    return _parseNewList(r);
+  }
+
+  /// POST /api/farmers/farmer/rack-bookings/  — enhanced with pricing fields, API doc §4.1
+  static Future<Map<String,dynamic>> createRackBookingV2({
+    required int    rackId,
+    String          farmerNote    = '',
+    double?         quantityTons,
+    int?            durationDays,
+    double?         estimatedPrice,
+  }) async {
+    final body = <String,dynamic>{
+      'rack_id':     rackId,
+      'farmer_note': farmerNote,
+      if (quantityTons   != null) 'quantity_tons':    quantityTons,
+      if (durationDays   != null) 'duration_days':    durationDays,
+      if (estimatedPrice != null) 'estimated_price':  estimatedPrice,
+    };
+    final r = await http.post(
+      Uri.parse('$baseUrl/api/farmers/farmer/rack-bookings/'),
+      headers: _authHeaders, body: jsonEncode(body),
+    ).timeout(const Duration(seconds: 20));
+    return _parseNewMap(r);
+  }
+
+  /// DELETE /api/farmers/farmer/rack-bookings/<id>/  — soft cancel, API doc §5.1
+  static Future<void> cancelRackBooking(int id) async {
+    final r = await http.delete(
+      Uri.parse('$baseUrl/api/farmers/farmer/rack-bookings/$id/'),
+      headers: _authHeaders,
+    ).timeout(const Duration(seconds: 15));
+    if (r.statusCode != 200 && r.statusCode != 204) {
+      try {
+        final j = jsonDecode(r.body);
+        throw Exception(j['message']?.toString() ?? 'Cancel failed');
+      } catch (_) { throw Exception('HTTP ${r.statusCode}'); }
+    }
+  }
+
+  /// DELETE /api/farmers/vehicle-bookings/<id>/  — cancel pending vehicle booking
+  static Future<void> cancelVehicleBooking(int id) async {
+    final r = await http.delete(
+      Uri.parse('$baseUrl/api/farmers/vehicle-bookings/$id/'),
+      headers: _authHeaders,
+    ).timeout(const Duration(seconds: 15));
+    if (r.statusCode != 200 && r.statusCode != 204) {
+      try {
+        final j = jsonDecode(r.body);
+        throw Exception(j['message']?.toString() ?? 'Cancel failed');
+      } catch (_) { throw Exception('HTTP ${r.statusCode}'); }
+    }
+  }
+
+  // ── Internal helpers for new endpoints (named to avoid clash with existing _parseList) ──
+
+  static List<Map<String,dynamic>> _parseNewList(http.Response r) {
+    if (r.statusCode >= 400) throw Exception('HTTP ${r.statusCode}');
+    final body = r.body.trim();
+    if (body.isEmpty) return [];
+    try {
+      final j = jsonDecode(body);
+      if (j is List) return j.map((e) => Map<String,dynamic>.from(e as Map)).toList();
+      if (j is Map) {
+        for (final k in ['data', 'results', 'bookings']) {
+          if (j[k] is List) {
+            return (j[k] as List)
+              .map((e) => Map<String,dynamic>.from(e as Map)).toList();
+          }
+        }
+      }
+    } catch (_) {}
+    return [];
+  }
+
+  static Map<String,dynamic> _parseNewMap(http.Response r) {
+    if (r.statusCode >= 400) {
+      try {
+        final j = jsonDecode(r.body);
+        throw Exception(j['message']?.toString() ?? 'HTTP ${r.statusCode}');
+      } catch (ex) {
+        if (ex is Exception) rethrow;
+        throw Exception('HTTP ${r.statusCode}');
+      }
+    }
+    final body = r.body.trim();
+    if (body.isEmpty) return {'success': true};
+    try {
+      final j = jsonDecode(body);
+      if (j is Map<String,dynamic>) {
+        if (j['data'] is Map<String,dynamic>) return j['data'] as Map<String,dynamic>;
+        return j;
+      }
+    } catch (_) {}
+    return {'success': true};
+  }
+
   /// GET /api/farmers/notifications/ — farmer notifications (farmer token)
   static Future<List<Map<String, dynamic>>> getFarmerNotifications() async {
     if (accessToken == null) return [];
@@ -1864,18 +2011,14 @@ class WarehouseManagerService {
     return _parseResponse(r);
   }
 
-  /// POST /api/farmers/vehicle-availability/  (or PATCH /<id>/ when one exists)
-  /// Avoids the "Availability already exists. Use PUT/PATCH." backend error by:
-  ///   Step 1 — GET /api/farmers/warehouse-vehicles/ (confirmed working, returns
-  ///             availability_id per the API spec) to find existing record id.
-  ///   Step 2 — PATCH /<id>/ if found, POST / if not.
-  ///   Step 3 — If POST still fails with 400/409, parse the error body for any
-  ///             availability_id / id hint and retry as PATCH.
+  /// POST /api/farmers/vehicle-availability/
+  /// Per the API doc §3.2, POST creates or updates (no /<id>/ path needed).
+  /// Fallback: if POST fails, try PUT then PATCH to the same base URL.
   static Future<Map<String,dynamic>> setVehicleAvailability({
     required String vehicleNumber,
-    required String availableDate,   // "2026-06-25"
-    required String availableFrom,   // "08:00:00"
-    required String availableTo,     // "18:00:00"
+    required String availableDate,
+    required String availableFrom,
+    required String availableTo,
     String status = 'active',
     String notes = '',
   }) async {
@@ -1887,87 +2030,65 @@ class WarehouseManagerService {
       'vehicle_number': vehicleNumber,
       'notes':          notes,
     };
+    final baseUrl = Uri.parse('$_base/api/farmers/vehicle-availability/');
 
-    // ── Step 1: look up existing availability_id via GET /warehouse-vehicles/ ─
-    // This endpoint is confirmed working and returns:
-    //   { "success": true, "data": [ { "vehicle_number": "...",
-    //     "availability_id": 5, "available_date": "...", ... } ] }
-    int? existingId;
+    // ── Step 1: Try POST (creates or updates per API doc) ─────────────────
     try {
-      final checkRes = await http.get(
-        Uri.parse('$_base/api/farmers/warehouse-vehicles/'),
-        headers: _authHdrs,
-      ).timeout(const Duration(seconds: 15));
-      if (checkRes.statusCode < 400 && checkRes.body.trim().isNotEmpty) {
-        final j = jsonDecode(checkRes.body);
-        List? list;
-        if (j is List) {
-          list = j;
-        } else if (j is Map) {
-          for (final key in ['data', 'results']) {
-            if (j[key] is List) { list = j[key] as List; break; }
+      final r = await http.post(baseUrl, headers: _authHdrs,
+          body: jsonEncode(payload)).timeout(const Duration(seconds: 20));
+      if (r.statusCode < 400) return _parseResponse(r);
+
+      // ── Step 2: POST failed — try PUT to same URL ──────────────────────
+      final rPut = await http.put(baseUrl, headers: _authHdrs,
+          body: jsonEncode(payload)).timeout(const Duration(seconds: 20));
+      if (rPut.statusCode < 400) return _parseResponse(rPut);
+
+      // ── Step 3: Try PATCH to same URL ─────────────────────────────────
+      final rPatch = await http.patch(baseUrl, headers: _authHdrs,
+          body: jsonEncode(payload)).timeout(const Duration(seconds: 20));
+      if (rPatch.statusCode < 400) return _parseResponse(rPatch);
+
+      // ── Step 4: Try finding existing availability_id and PATCH /<id>/ ──
+      try {
+        final checkRes = await http.get(
+          Uri.parse('$_base/api/farmers/warehouse-vehicles/'),
+          headers: _authHdrs,
+        ).timeout(const Duration(seconds: 15));
+        if (checkRes.statusCode < 400 && checkRes.body.trim().isNotEmpty) {
+          final j = jsonDecode(checkRes.body);
+          List? list;
+          if (j is List) { list = j; }
+          else if (j is Map) {
+            for (final k in ['data', 'results']) {
+              if (j[k] is List) { list = j[k] as List; break; }
+            }
           }
-        }
-        if (list != null) {
-          for (final item in list) {
-            if (item is Map &&
-                item['vehicle_number']?.toString() == vehicleNumber) {
-              // availability_id is the ID of the vehicle-availability record
-              final aid = item['availability_id'];
-              if (aid != null) {
-                existingId = (aid is num) ? aid.toInt() : int.tryParse(aid.toString());
+          if (list != null) {
+            for (final item in list) {
+              if (item is Map && item['vehicle_number']?.toString() == vehicleNumber) {
+                final aid = item['availability_id'];
+                if (aid != null) {
+                  final id = (aid is num) ? aid.toInt() : int.tryParse(aid.toString());
+                  if (id != null) {
+                    final r2 = await http.patch(
+                      Uri.parse('$_base/api/farmers/vehicle-availability/$id/'),
+                      headers: _authHdrs, body: jsonEncode(payload),
+                    ).timeout(const Duration(seconds: 20));
+                    if (r2.statusCode < 400) return _parseResponse(r2);
+                  }
+                }
+                break;
               }
-              break;
             }
           }
         }
-      }
-    } catch (_) {
-      // Network / parse error — fall through to POST attempt
-    }
-
-    // ── Step 2: PATCH existing record or POST new ──────────────────────────
-    if (existingId != null) {
-      // Record exists — update it
-      final r = await http.patch(
-        Uri.parse('$_base/api/farmers/vehicle-availability/$existingId/'),
-        headers: _authHdrs,
-        body: jsonEncode(payload),
-      ).timeout(const Duration(seconds: 20));
-      return _parseResponse(r);
-    }
-
-    // No existing record found — POST new
-    final postRes = await http.post(
-      Uri.parse('$_base/api/farmers/vehicle-availability/'),
-      headers: _authHdrs,
-      body: jsonEncode(payload),
-    ).timeout(const Duration(seconds: 20));
-
-    // ── Step 3: if POST rejected with "already exists", extract id and PATCH ─
-    if (postRes.statusCode == 400 || postRes.statusCode == 409) {
-      try {
-        final errBody = jsonDecode(postRes.body);
-        // Backend may return the existing id inside the error envelope
-        final rawId = errBody['availability_id']
-            ?? errBody['id']
-            ?? errBody['data']?['id']
-            ?? errBody['data']?['availability_id'];
-        if (rawId != null) {
-          final id = (rawId is num) ? rawId.toInt() : int.tryParse(rawId.toString());
-          if (id != null) {
-            final r2 = await http.patch(
-              Uri.parse('$_base/api/farmers/vehicle-availability/$id/'),
-              headers: _authHdrs,
-              body: jsonEncode(payload),
-            ).timeout(const Duration(seconds: 20));
-            return _parseResponse(r2);
-          }
-        }
       } catch (_) {}
-    }
 
-    return _parseResponse(postRes);
+      // Return original POST response error
+      return _parseResponse(r);
+    } catch (e) {
+      rethrow;
+    }
   }
 
   /// GET /api/farmers/vehicle-bookings/received/
@@ -2130,6 +2251,51 @@ class WarehouseManagerService {
       } catch (_) { continue; }
     }
     return {};
+  }
+
+
+  // ── NEW ENDPOINTS (deployed 06/07/26) ─────────────────────
+
+  /// GET /api/farmers/warehouse/pricing/
+  static Future<Map<String,dynamic>> getPricing() async {
+    final r = await http.get(Uri.parse('$_base/api/farmers/warehouse/pricing/'), headers: _authHdrs).timeout(const Duration(seconds: 15));
+    if (r.statusCode >= 400) throw Exception('HTTP ${r.statusCode}');
+    final j = jsonDecode(r.body.trim());
+    if (j is Map && j['data'] is Map) return Map<String,dynamic>.from(j['data'] as Map);
+    return j is Map<String,dynamic> ? j : {};
+  }
+
+  /// PUT /api/farmers/warehouse/pricing/
+  static Future<Map<String,dynamic>> savePricing(Map<String,dynamic> payload) async {
+    final r = await http.put(Uri.parse('$_base/api/farmers/warehouse/pricing/'), headers: _authHdrs, body: jsonEncode(payload)).timeout(const Duration(seconds: 20));
+    return _parseResponse(r);
+  }
+
+  /// GET /api/farmers/warehouse/all-bookings/
+  static Future<List<Map<String,dynamic>>> getAllBookings() async {
+    final r = await http.get(Uri.parse('$_base/api/farmers/warehouse/all-bookings/'), headers: _authHdrs).timeout(const Duration(seconds: 15));
+    if (r.statusCode >= 400) throw Exception('HTTP ${r.statusCode}');
+    final body = r.body.trim(); if (body.isEmpty) return [];
+    final j = jsonDecode(body); List<dynamic>? list;
+    if (j is List) { list = j; } else if (j is Map) { for (final k in ['data','results']) { if (j[k] is List) { list = j[k] as List; break; } } }
+    return (list ?? []).map((e) => Map<String,dynamic>.from(e as Map)).toList();
+  }
+
+  /// GET /api/farmers/warehouse/farmers/
+  static Future<List<Map<String,dynamic>>> getWarehouseFarmers() async {
+    final r = await http.get(Uri.parse('$_base/api/farmers/warehouse/farmers/'), headers: _authHdrs).timeout(const Duration(seconds: 15));
+    if (r.statusCode >= 400) throw Exception('HTTP ${r.statusCode}');
+    final body = r.body.trim(); if (body.isEmpty) return [];
+    final j = jsonDecode(body); List<dynamic>? list;
+    if (j is List) { list = j; } else if (j is Map) { for (final k in ['data','results']) { if (j[k] is List) { list = j[k] as List; break; } } }
+    return (list ?? []).map((e) => Map<String,dynamic>.from(e as Map)).toList();
+  }
+
+  /// POST /api/farmers/warehouse/bookings/<id>/decision/ (enhanced with confirmed_price)
+  static Future<Map<String,dynamic>> decideRackBookingEnhanced({required int bookingId, required String action, String ownerNote = '', double? confirmedPrice}) async {
+    final body = <String,dynamic>{'action': action, 'owner_note': ownerNote, if (confirmedPrice != null && action == 'accept') 'confirmed_price': confirmedPrice};
+    final r = await http.post(Uri.parse('$_base/api/farmers/warehouse/bookings/$bookingId/decision/'), headers: _authHdrs, body: jsonEncode(body)).timeout(const Duration(seconds: 20));
+    return _parseResponse(r);
   }
 
   static void logout() => _token = null;

@@ -2914,6 +2914,7 @@ class _DashboardScreenState extends State<DashboardScreen>
 
                 // ── Chatbot FAB — floating animated AskO chatbot ──
                 Expanded(
+                  key: _tourKeyAssist,
                   child: GestureDetector(
                     onTap: () => showModalBottomSheet(
                       context: context,
@@ -3368,8 +3369,6 @@ class _FloatingChatbot extends StatefulWidget {
   final List<ActionableAlert> alerts;
   const _FloatingChatbot({
     required this.field,
-    this.weather,
-    this.alerts = const [],
   });
   @override State<_FloatingChatbot> createState() => _FloatingChatbotState();
 }

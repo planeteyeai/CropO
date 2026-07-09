@@ -7,6 +7,7 @@ import '../services/weather_service.dart';
 import '../services/plot_layer_api.dart';
 import '../services/soil_param_api.dart';
 import '../services/water_remain_api.dart';
+import '../services/api_service.dart' show ApiService;
 import 'ai_recommendation_centre.dart';
 import 'alert_feed_screen.dart' show ActionableAlert;
 import 'market_storage_screen.dart';
@@ -272,7 +273,7 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
       PlotLayerApi.fetchWater(plot).then((r) {
         if (mounted) setState(() { _waterData = r; _waterLoading = false; });
       }).catchError((e) {
-        if (mounted) setState(() { _waterError = e.toString(); _waterLoading = false; });
+        if (mounted) setState(() { _waterError = ApiService.friendlyError(e); _waterLoading = false; });
       });
 
       // Water balance (POST /water-remain-per-day) — needs the full field model
@@ -290,7 +291,7 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
         }).catchError((e) {
           if (mounted) {
             setState(() {
-            _waterRemainError = e.toString();
+            _waterRemainError = ApiService.friendlyError(e);
             _waterRemainLoading = false;
           });
           }
@@ -326,7 +327,7 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
           DateTime.now().toString().split(' ')[0]).then((r) {
         if (mounted) setState(() { _pestData = r; _pestLoading = false; });
       }).catchError((e) {
-        if (mounted) setState(() { _pestError = e.toString(); _pestLoading = false; });
+        if (mounted) setState(() { _pestError = ApiService.friendlyError(e); _pestLoading = false; });
       });
     } else {
       setState(() { _waterLoading = false; _pestLoading = false; });
@@ -429,7 +430,7 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
       final result = await SoilMoistureApi.fetch(plot);
       if (mounted) setState(() { _soilMoisture = result; _soilLoading = false; });
     } catch (e) {
-      if (mounted) setState(() { _soilError = e.toString(); _soilLoading = false; });
+      if (mounted) setState(() { _soilError = ApiService.friendlyError(e); _soilLoading = false; });
     }
   }
 
@@ -1446,7 +1447,7 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
                 // Uniform geometry for all plants
                 const aboveH = 46.0;                  // canopy height (fixed)
                 const rootBand = (chartH - fixedDotY + topPad) * 0.9; // root depth
-                final pTotalH = aboveH + rootBand;
+                const pTotalH = aboveH + rootBand;
                 final colW = n > 1 ? plotW / (n - 1) : plotW;
                 final pW   = (colW * 0.7).clamp(26.0, 54.0);
                 const boxTop = fixedDotY - aboveH;     // canopy top so ground == fixedDotY
@@ -2659,7 +2660,7 @@ class _WeatherPainter extends CustomPainter {
       final rayPaint = Paint()..color = const Color(0xFFFFF176).withOpacity(sunOpacity * 0.6)..strokeWidth = 2..strokeCap = StrokeCap.round..style = PaintingStyle.stroke;
       for (var i = 0; i < 8; i++) {
         final angle = i * pi / 4 + wave * pi * 0.5;
-        final inner = sunR + 4;
+        const inner = sunR + 4;
         final outer = sunR + 12 + sin(wave * pi * 2 + i) * 3;
         canvas.drawLine(
           Offset(sunX + cos(angle) * inner, sunY + sin(angle) * inner),
@@ -3540,13 +3541,13 @@ class _WaterBalanceDetailWidgetState extends State<_WaterBalanceDetailWidget> {
         padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18),
           boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.06), blurRadius: 10)]),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Icon(Icons.warning_amber_rounded, color: Color(0xFFF57C00), size: 24),
-          const SizedBox(height: 8),
-          const Text('Water balance unavailable', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.textDark)),
-          const SizedBox(height: 4),
-          Text(widget.error ?? 'No data received from API.',
-              style: const TextStyle(fontSize: 11, color: AppColors.textLight)),
+        child: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Icon(Icons.warning_amber_rounded, color: Color(0xFFF57C00), size: 24),
+          SizedBox(height: 8),
+          Text('Water balance unavailable', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.textDark)),
+          SizedBox(height: 4),
+          Text('Unable to load water balance data. Please try again.',
+              style: TextStyle(fontSize: 11, color: AppColors.textLight)),
         ]),
       );
     }
@@ -4483,7 +4484,7 @@ class FieldDetailScreenState extends State<FieldDetailScreen>
 
     TextSpan takeUntil(String needle, TextStyle styleForNeedle) {
       final idx = remaining.indexOf(needle);
-      if (idx < 0) return TextSpan(text: '', style: base);
+      if (idx < 0) return const TextSpan(text: '', style: base);
       final before = remaining.substring(0, idx);
       remaining = remaining.substring(idx + needle.length);
       return TextSpan(children: [

@@ -324,45 +324,27 @@ class _OnboardingScreenState extends State<OnboardingScreen>
               () => _showPhoneLogin(context), outlined: true),
         ] else if (_selected == _Role.warehouse) ...[
           _panelBtn('Register Warehouse', Icons.warehouse_rounded, color, () {
-            Navigator.of(context).push(MaterialPageRoute(
-                builder: (_) => WarehouseManagerScreen(
-                    startView: WMView.register,
-                    onBack: () => Navigator.of(context).pop())));
+            _showWarehouseSheet(context, register: true);
           }),
           const SizedBox(height: 10),
           _panelBtn('Login to Dashboard', Icons.login_rounded, color,
-              () => Navigator.of(context).push(MaterialPageRoute(
-                  builder: (_) => WarehouseManagerScreen(
-                      startView: WMView.login,
-                      onBack: () => Navigator.of(context).pop()))),
+              () => _showWarehouseSheet(context, register: false),
               outlined: true),
         ] else if (_selected == _Role.wholesaler) ...[
           _panelBtn('Register as Wholesaler', Icons.shopping_cart_rounded, color, () {
-            Navigator.of(context).push(MaterialPageRoute(
-                builder: (_) => WholesalerScreen(
-                    startView: WSView.register,
-                    onBack: () => Navigator.of(context).pop())));
+            _showWholesalerSheet(context, register: true);
           }),
           const SizedBox(height: 10),
           _panelBtn('Login to Marketplace', Icons.login_rounded, color,
-              () => Navigator.of(context).push(MaterialPageRoute(
-                  builder: (_) => WholesalerScreen(
-                      startView: WSView.login,
-                      onBack: () => Navigator.of(context).pop()))),
+              () => _showWholesalerSheet(context, register: false),
               outlined: true),
         ] else if (_selected == _Role.logistics) ...[
           _panelBtn('Register as Logistics Partner', Icons.local_shipping_rounded, color, () {
-            Navigator.of(context).push(MaterialPageRoute(
-                builder: (_) => LogisticsScreen(
-                    startView: LogisticsView.register,
-                    onBack: () => Navigator.of(context).pop())));
+            _showLogisticsSheet(context, register: true);
           }),
           const SizedBox(height: 10),
           _panelBtn('Login to Dashboard', Icons.login_rounded, color,
-              () => Navigator.of(context).push(MaterialPageRoute(
-                  builder: (_) => LogisticsScreen(
-                      startView: LogisticsView.login,
-                      onBack: () => Navigator.of(context).pop()))),
+              () => _showLogisticsSheet(context, register: false),
               outlined: true),
         ],
       ]),
@@ -511,6 +493,239 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                             fontSize: 16, fontWeight: FontWeight.w800)))),
               ])));
         })).then((_) => _isTypingNotifier.value = false);
+  }
+
+  // ── Warehouse login/register bottom sheet ────────────────────────────────
+  void _showWarehouseSheet(BuildContext context, {required bool register}) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _RoleBottomSheet(
+        title: register ? 'Register Warehouse' : 'Warehouse Login',
+        subtitle: register ? 'Create your warehouse account' : 'Login to your warehouse dashboard',
+        accentColor: const Color(0xFF7B1FA2),
+        icon: Icons.warehouse_rounded,
+        isRegister: register,
+        onLogin: (phone, pass) async {
+          final res = await WarehouseManagerService.login(
+              phoneNumber: phone, password: pass);
+          final ok = res['success'] as bool? ?? false;
+          if (!ok) throw Exception(res['message']?.toString() ?? 'Login failed');
+          if (!context.mounted) return;
+          Navigator.of(context).pop();
+          Navigator.of(context).push(MaterialPageRoute(
+              builder: (_) => WarehouseManagerScreen(
+                  startView: WMView.dashboard,
+                  profile: res['data'] as Map<String,dynamic>? ?? {},
+                  onBack: () => Navigator.of(context).pop())));
+        },
+        onRegister: () {
+          Navigator.of(context).pop();
+          Navigator.of(context).push(MaterialPageRoute(
+              builder: (_) => WarehouseManagerScreen(
+                  startView: WMView.register,
+                  onBack: () => Navigator.of(context).pop())));
+        },
+      ),
+    );
+  }
+
+  // ── Wholesaler login/register bottom sheet ───────────────────────────────
+  void _showWholesalerSheet(BuildContext context, {required bool register}) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _RoleBottomSheet(
+        title: register ? 'Register as Wholesaler' : 'Wholesaler Login',
+        subtitle: register ? 'Join as a crop marketplace buyer' : 'Login to your marketplace',
+        accentColor: const Color(0xFF1565C0),
+        icon: Icons.shopping_cart_rounded,
+        isRegister: register,
+        onLogin: (phone, pass) async {
+          final res = await WholesalerService.login(
+              username: phone, password: pass);
+          if (!context.mounted) return;
+          Navigator.of(context).pop();
+          Navigator.of(context).push(MaterialPageRoute(
+              builder: (_) => WholesalerScreen(
+                  startView: WSView.dashboard,
+                  onBack: () => Navigator.of(context).pop())));
+        },
+        onRegister: () {
+          Navigator.of(context).pop();
+          Navigator.of(context).push(MaterialPageRoute(
+              builder: (_) => WholesalerScreen(
+                  startView: WSView.register,
+                  onBack: () => Navigator.of(context).pop())));
+        },
+      ),
+    );
+  }
+
+  // ── Logistics login/register bottom sheet ───────────────────────────────
+  void _showLogisticsSheet(BuildContext context, {required bool register}) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _RoleBottomSheet(
+        title: register ? 'Register as Logistics Partner' : 'Logistics Login',
+        subtitle: register ? 'Join as a transport provider' : 'Login to your logistics dashboard',
+        accentColor: const Color(0xFF2E7D32),
+        icon: Icons.local_shipping_rounded,
+        isRegister: register,
+        onLogin: (phone, pass) async {
+          final res = await TransportService.login(
+              credential: phone, password: pass);
+          if (!context.mounted) return;
+          Navigator.of(context).pop();
+          Navigator.of(context).push(MaterialPageRoute(
+              builder: (_) => LogisticsScreen(
+                  startView: LogisticsView.dashboard,
+                  onBack: () => Navigator.of(context).pop())));
+        },
+        onRegister: () {
+          Navigator.of(context).pop();
+          Navigator.of(context).push(MaterialPageRoute(
+              builder: (_) => LogisticsScreen(
+                  startView: LogisticsView.register,
+                  onBack: () => Navigator.of(context).pop())));
+        },
+      ),
+    );
+  }
+}
+
+// ── Generic role login bottom sheet ─────────────────────────────────────────
+class _RoleBottomSheet extends StatefulWidget {
+  final String title, subtitle;
+  final Color accentColor;
+  final IconData icon;
+  final bool isRegister;
+  final Future<void> Function(String phone, String pass) onLogin;
+  final VoidCallback onRegister;
+  const _RoleBottomSheet({
+    required this.title, required this.subtitle,
+    required this.accentColor, required this.icon,
+    required this.isRegister,
+    required this.onLogin, required this.onRegister,
+  });
+  @override State<_RoleBottomSheet> createState() => _RoleBottomSheetState();
+}
+
+class _RoleBottomSheetState extends State<_RoleBottomSheet> {
+  final _phoneCtrl = TextEditingController();
+  final _passCtrl  = TextEditingController();
+  bool _loading = false;
+  bool _obscure = true;
+  String? _error;
+
+  @override void dispose() { _phoneCtrl.dispose(); _passCtrl.dispose(); super.dispose(); }
+
+  Future<void> _submit() async {
+    if (widget.isRegister) { widget.onRegister(); return; }
+    final phone = _phoneCtrl.text.trim();
+    final pass  = _passCtrl.text;
+    if (phone.isEmpty || pass.isEmpty) {
+      setState(() => _error = 'Please enter phone and password.'); return;
+    }
+    setState(() { _loading = true; _error = null; });
+    try {
+      await widget.onLogin(phone, pass);
+    } catch (e) {
+      if (mounted) {
+        setState(() { _loading = false;
+        _error = ApiService.friendlyError(e); });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      child: Container(
+        padding: const EdgeInsets.all(24),
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          // Handle
+          Center(child: Container(width: 40, height: 4,
+              decoration: BoxDecoration(color: Colors.grey.shade300,
+                  borderRadius: BorderRadius.circular(2)))),
+          const SizedBox(height: 18),
+          // Icon + title
+          Row(children: [
+            Container(width: 44, height: 44,
+              decoration: BoxDecoration(color: widget.accentColor.withOpacity(0.10),
+                  borderRadius: BorderRadius.circular(12)),
+              child: Icon(widget.icon, color: widget.accentColor, size: 24)),
+            const SizedBox(width: 12),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(widget.title, style: const TextStyle(fontSize: 17,
+                  fontWeight: FontWeight.w900, color: Color(0xFF1A1A2E))),
+              Text(widget.subtitle, style: const TextStyle(fontSize: 11,
+                  color: Colors.black45)),
+            ])),
+          ]),
+          if (!widget.isRegister) ...[
+            const SizedBox(height: 20),
+            TextField(
+              controller: _phoneCtrl,
+              keyboardType: TextInputType.phone,
+              decoration: InputDecoration(
+                labelText: 'Phone / Username',
+                prefixIcon: Icon(Icons.phone_rounded, size: 18, color: widget.accentColor),
+                filled: true, fillColor: Colors.grey.shade50,
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide(color: Colors.grey.shade200)),
+                focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide(color: widget.accentColor, width: 2)))),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _passCtrl,
+              obscureText: _obscure,
+              decoration: InputDecoration(
+                labelText: 'Password',
+                prefixIcon: Icon(Icons.lock_rounded, size: 18, color: widget.accentColor),
+                suffixIcon: IconButton(
+                    icon: Icon(_obscure ? Icons.visibility_off : Icons.visibility,
+                        size: 18, color: Colors.grey),
+                    onPressed: () => setState(() => _obscure = !_obscure)),
+                filled: true, fillColor: Colors.grey.shade50,
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide(color: Colors.grey.shade200)),
+                focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide(color: widget.accentColor, width: 2)))),
+            if (_error != null) ...[
+              const SizedBox(height: 10),
+              Text(_error!, style: TextStyle(fontSize: 12,
+                  color: Colors.red.shade600, fontWeight: FontWeight.w600)),
+            ],
+          ],
+          const SizedBox(height: 20),
+          SizedBox(width: double.infinity, child: ElevatedButton(
+            onPressed: _loading ? null : _submit,
+            style: ElevatedButton.styleFrom(
+                backgroundColor: widget.accentColor,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 15),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14))),
+            child: _loading
+                ? const SizedBox(width: 20, height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                : Text(widget.isRegister ? widget.title : 'Login',
+                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)))),
+          const SizedBox(height: 8),
+        ]),
+      ),
+    );
   }
 }
 

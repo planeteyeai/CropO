@@ -822,7 +822,7 @@ class _SpacingPreviewBar extends StatelessWidget {
           borderRadius: BorderRadius.circular(10),
           border: Border.all(color: Colors.grey.shade200),
         ),
-        child: CustomPaint(
+        child: const CustomPaint(
           painter: _DotGridPainter(
               cols: cols, rows: rows,
               colStep: colStep, rowStep: rowStep, dotR: dotR),

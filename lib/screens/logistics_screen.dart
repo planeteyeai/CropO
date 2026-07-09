@@ -6,7 +6,7 @@ import '../services/api_service.dart';
 //  Endpoints: /api/transport/
 // ═══════════════════════════════════════════════════════════════════════════
 
-enum LogisticsView { register, login, profile }
+enum LogisticsView { register, login, profile, dashboard }
 
 class LogisticsScreen extends StatefulWidget {
   final VoidCallback onBack;
@@ -35,6 +35,12 @@ class _LogisticsScreenState extends State<LogisticsScreen> {
         onSuccess: (p) => setState(() { _profile = p; _view = LogisticsView.profile; }),
         onGoRegister: () => setState(() => _view = LogisticsView.register)),
     LogisticsView.profile  => _ProfileView(
+        profile: _profile,
+        onLogout: () async {
+          await TransportService.logout();
+          setState(() { _profile = {}; _view = LogisticsView.login; });
+        }),
+    LogisticsView.dashboard => _ProfileView(
         profile: _profile,
         onLogout: () async {
           await TransportService.logout();

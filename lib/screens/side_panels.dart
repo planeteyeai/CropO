@@ -13,6 +13,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
+import '../services/api_service.dart' show ApiService;
 import 'package:image_picker/image_picker.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
 import 'package:camera/camera.dart';
@@ -1546,7 +1547,7 @@ class _VegetationIndexScreenState extends State<VegetationIndexScreen>
         }
       } catch (e) {
         if (mounted) {
-          setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
+          setState(() => _error = ApiService.friendlyError(e));
         }
       }
     }
@@ -1577,7 +1578,7 @@ class _VegetationIndexScreenState extends State<VegetationIndexScreen>
         }
       } catch (e) {
         if (mounted) {
-          setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
+          setState(() => _error = ApiService.friendlyError(e));
         }
       }
     }
@@ -3696,7 +3697,7 @@ class _ScanPanelState extends State<ScanPanel>
       // All modes use Gemini Vision with part-specific prompts
       await _analyzeGemini(bytes, mime);
     } catch (e) {
-      setState(() { _error = 'Could not open image: $e'; _step = _ScanStep.idle; });
+      setState(() { _error = 'Could not open image. Please try again.'; _step = _ScanStep.idle; });
     }
   }
 
@@ -3733,10 +3734,10 @@ class _ScanPanelState extends State<ScanPanel>
         final text = (raw['candidates']?[0]?['content']?['parts']?[0]?['text'] as String? ?? '');
         setState(() { _result = _parseJson(text); _step = _ScanStep.result; });
       } else {
-        setState(() { _error = 'Gemini error (${res.statusCode})'; _step = _ScanStep.idle; });
+        setState(() { _error = 'AI analysis unavailable. Please try again later.'; _step = _ScanStep.idle; });
       }
     } catch (e) {
-      setState(() { _error = e.toString().replaceFirst('Exception: ', ''); _step = _ScanStep.idle; });
+      setState(() { _error = 'Something went wrong. Please try again.'; _step = _ScanStep.idle; });
     }
   }
 
@@ -3772,10 +3773,10 @@ class _ScanPanelState extends State<ScanPanel>
         final text = (raw['candidates']?[0]?['content']?['parts']?[0]?['text'] as String? ?? '');
         setState(() { _result = _parseJson(text); _step = _ScanStep.result; });
       } else {
-        setState(() { _error = 'Gemini error (${res.statusCode}): ${res.body.substring(0, res.body.length.clamp(0, 300))}'; _step = _ScanStep.idle; });
+        setState(() { _error = 'AI analysis unavailable. Please try again later.'; _step = _ScanStep.idle; });
       }
     } catch (e) {
-      setState(() { _error = e.toString().replaceFirst('Exception: ', ''); _step = _ScanStep.idle; });
+      setState(() { _error = 'Something went wrong. Please try again.'; _step = _ScanStep.idle; });
     }
   }
 
@@ -3922,15 +3923,12 @@ class _ScanPanelState extends State<ScanPanel>
         });
       } else {
         final errBody = await streamed.stream.bytesToString();
-        setState(() { _error = 'API error (${streamed.statusCode}): $errBody'; _step = _ScanStep.idle; });
+        setState(() { _error = 'AI service error. Please try again.'; _step = _ScanStep.idle; });
       }
     } catch (e) {
-      String msg = e.toString().replaceFirst('Exception: ', '');
-      if (msg.contains('TimeoutException') || msg.contains('Future not completed')) {
-        msg = 'The AI server is still warming up (HuggingFace cold start).\n'
-              'Please wait 30–60 seconds and try again.\n\n'
-              'The server will be faster after the first request.';
-      }
+      String msg = e.toString().contains('TimeoutException') || e.toString().contains('Future not completed')
+          ? 'The AI server is warming up. Please wait 30–60 seconds and try again.'
+          : ApiService.friendlyError(e);
       setState(() { _error = msg; _step = _ScanStep.idle; });
     }
   }
@@ -6054,11 +6052,10 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
         _showSnack('Found $_count ${_unitWord(_count)}');
       }
     } catch (e) {
-      String msg = e.toString();
-      if (msg.contains('TimeoutException') || msg.contains('Future not completed')) {
-        msg = 'Server is warming up (cold start may take 60–90s).\nPlease try again in a moment.';
-      }
-      if (mounted) { _showErr(msg.replaceFirst('Exception: ', '')); setState(() => _mode = _GrapeMode.idle); }
+      final emsg = e.toString().contains('TimeoutException')
+          ? 'Server warming up. Please try again in a moment.'
+          : ApiService.friendlyError(e);
+      if (mounted) { _showErr(emsg); setState(() => _mode = _GrapeMode.idle); }
     }
   }
 
@@ -6220,7 +6217,7 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
       }
       // Non-200 — surface the real reason (bad key, quota, model removed…)
       debugPrint('[Gemini fruit-id] HTTP ${resp.statusCode}: ${resp.body}');
-      _showSnack('Gemini error (${resp.statusCode}) — using general fruit counter.');
+      _showSnack('AI analysis unavailable — using general fruit counter.');
     } catch (e) {
       debugPrint('[Gemini fruit-id] exception: $e');
       _showSnack('Gemini unreachable — using general fruit counter.');
@@ -6309,7 +6306,7 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
         return null;
       }
       debugPrint('[Gemini fruit-id/video] HTTP ${resp.statusCode}: ${resp.body}');
-      _showSnack('Gemini error (${resp.statusCode}) — using general fruit counter.');
+      _showSnack('AI analysis unavailable — using general fruit counter.');
     } catch (e) {
       debugPrint('[Gemini fruit-id/video] exception: $e');
       _showSnack('Gemini unreachable — using general fruit counter.');
@@ -6421,11 +6418,10 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
       _showSnack('Found $count ${_unitWord(count)} · annotated video ready 🎬');
 
     } catch (e) {
-      String msg = e.toString();
-      if (msg.contains('TimeoutException')) {
-        msg = 'Server warming up (~60s). Please try again.';
-      }
-      if (mounted) { _showErr(msg.replaceFirst('Exception: ', '')); setState(() => _mode = _GrapeMode.idle); }
+      final emsg = e.toString().contains('TimeoutException')
+          ? 'Server warming up. Please try again in a moment.'
+          : ApiService.friendlyError(e);
+      if (mounted) { _showErr(emsg); setState(() => _mode = _GrapeMode.idle); }
     }
   }
 
@@ -6640,11 +6636,10 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
       _showSnack('Detected $label · annotated video ready 🍇');
 
     } catch (e) {
-      String msg = e.toString();
-      if (msg.contains('TimeoutException')) {
-        msg = 'Server is warming up (cold start ~60–90s). Please try again.';
-      }
-      if (mounted) { _showErr(msg.replaceFirst('Exception: ', '')); setState(() => _mode = _GrapeMode.idle); }
+      final emsg = e.toString().contains('TimeoutException')
+          ? 'Server warming up. Please try again in a moment.'
+          : ApiService.friendlyError(e);
+      if (mounted) { _showErr(emsg); setState(() => _mode = _GrapeMode.idle); }
     }
   }
 

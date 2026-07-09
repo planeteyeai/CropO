@@ -20,7 +20,6 @@ import 'services/api_service.dart';
 import 'services/soil_param_api.dart';
 import 'services/streak_service.dart';
 import 'services/notification_service.dart';
-import 'widgets/asko_chatbot.dart';
 
 // Global locale notifier — persisted in SharedPreferences
 final ValueNotifier<Locale> appLocale = ValueNotifier(const Locale('en'));

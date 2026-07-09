@@ -1,7 +1,4 @@
-import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
-import '../config/app_env.dart';
 import '../services/api_service.dart';
 import '../utils/vehicle_helpers.dart';
 
@@ -27,7 +24,7 @@ class _FarmerRackBookingScreenState extends State<FarmerRackBookingScreen>
   @override
   void initState() {
     super.initState();
-    _tabCtrl = TabController(length: 4, vsync: this);
+    _tabCtrl = TabController(length: 2, vsync: this);
     _loadNotifCount();
   }
 
@@ -37,6 +34,15 @@ class _FarmerRackBookingScreenState extends State<FarmerRackBookingScreen>
       final unread = list.where((n) => n['is_read'] == false).length;
       if (mounted) setState(() => _notifCount = unread);
     } catch (_) {}
+  }
+
+  void _openNotifications() {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _VehicleNotificationsSheet(onRead: _loadNotifCount),
+    );
   }
 
   @override
@@ -51,7 +57,7 @@ class _FarmerRackBookingScreenState extends State<FarmerRackBookingScreen>
           padding: const EdgeInsets.fromLTRB(16, 52, 16, 0),
           decoration: const BoxDecoration(
             gradient: LinearGradient(
-                colors: [Color(0xFF1B5E20), Color(0xFF2E7D32)],
+                colors: [Color(0xFF1565C0), Color(0xFF1976D2)],
                 begin: Alignment.topLeft, end: Alignment.bottomRight)),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
@@ -59,13 +65,14 @@ class _FarmerRackBookingScreenState extends State<FarmerRackBookingScreen>
                 onTap: () => Navigator.of(context).pop(),
                 child: const Icon(Icons.arrow_back_rounded, color: Colors.white)),
               const SizedBox(width: 12),
-              const Expanded(child: Text('Storage Rack Booking',
+              const Expanded(child: Text('Vehicle Booking',
                   style: TextStyle(color: Colors.white,
                       fontSize: 18, fontWeight: FontWeight.w900))),
+              // Bell icon — shows alert count, opens notifications sheet
               Stack(children: [
                 IconButton(
                   icon: const Icon(Icons.notifications_outlined, color: Colors.white),
-                  onPressed: () { _tabCtrl.animateTo(3); _loadNotifCount(); },
+                  onPressed: _openNotifications,
                 ),
                 if (_notifCount > 0)
                   Positioned(right: 8, top: 8,
@@ -88,38 +95,19 @@ class _FarmerRackBookingScreenState extends State<FarmerRackBookingScreen>
               labelColor: Colors.white,
               unselectedLabelColor: Colors.white54,
               labelStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
-              tabs: [
-                const Tab(text: 'RACKS'),
-                const Tab(text: 'VEHICLES'),
-                const Tab(text: 'MY BOOKINGS'),
-                Tab(child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  const Text('ALERTS'),
-                  if (_notifCount > 0) ...[
-                    const SizedBox(width: 4),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                      decoration: BoxDecoration(
-                          color: Colors.red, borderRadius: BorderRadius.circular(8)),
-                      child: Text('$_notifCount',
-                          style: const TextStyle(fontSize: 9,
-                              fontWeight: FontWeight.w900, color: Colors.white))),
-                  ],
-                ])),
+              tabs: const [
+                Tab(text: 'VEHICLES'),
+                Tab(text: 'MY BOOKINGS'),
               ],
             ),
           ]),
         ),
         Expanded(child: TabBarView(controller: _tabCtrl, children: [
-          _AvailableRacksTab(onBookingMade: () {
-            _tabCtrl.animateTo(2);
-            _loadNotifCount();
-          }),
           _AvailableVehiclesTab(onBookingMade: () {
-            _tabCtrl.animateTo(2);
+            _tabCtrl.animateTo(1);
             _loadNotifCount();
           }),
           _MyBookingsTab(),
-          _NotificationsTab(onRefresh: _loadNotifCount),
         ])),
       ]),
     );
@@ -637,6 +625,7 @@ class _MyBookingsTab extends StatefulWidget {
   @override State<_MyBookingsTab> createState() => _MyBookingsTabState();
 }
 class _MyBookingsTabState extends State<_MyBookingsTab> {
+  static const _blue = Color(0xFF1976D2);
   List<Map<String,dynamic>> _bookings = [];
   bool _loading = true;
   String? _error;
@@ -646,16 +635,8 @@ class _MyBookingsTabState extends State<_MyBookingsTab> {
   Future<void> _load() async {
     setState(() { _loading = true; _error = null; });
     try {
-      final racks = await ApiService.getFarmerRackBookings();
-      List<Map<String,dynamic>> vehicles = [];
-      try {
-        vehicles = await ApiService.getFarmerVehicleBookings();
-      } catch (_) { /* vehicle bookings optional */ }
-      final merged = <Map<String,dynamic>>[
-        ...racks.map((r) => {...r, '_kind': 'rack'}),
-        ...vehicles.map((v) => {...v, '_kind': 'vehicle'}),
-      ];
-      _bookings = merged;
+      final vehicles = await ApiService.getFarmerVehicleBookings();
+      _bookings = vehicles.map((v) => {...v, '_kind': 'vehicle'}).toList();
       if (mounted) setState(() => _loading = false);
     } catch (e) {
       if (mounted) setState(() { _error = e.toString(); _loading = false; });
@@ -680,12 +661,12 @@ class _MyBookingsTabState extends State<_MyBookingsTab> {
     if (_error != null) return _errWidget(_error!, _load);
     if (_bookings.isEmpty) {
       return const Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-      Text('📋', style: TextStyle(fontSize: 48)),
+      Text('🚛', style: TextStyle(fontSize: 48)),
       SizedBox(height: 12),
-      Text('No bookings yet',
+      Text('No vehicle bookings yet',
           style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: Colors.black54)),
       SizedBox(height: 6),
-      Text('Go to Available tab to request a rack',
+      Text('Go to Vehicles tab to book a vehicle',
           style: TextStyle(color: Colors.black38)),
     ]));
     }
@@ -930,6 +911,135 @@ class _NotificationsTabState extends State<_NotificationsTab> {
           );
         },
       ),
+    );
+  }
+
+  String _formatDate(String? raw) {
+    if (raw == null || raw.isEmpty) return '';
+    try {
+      final d = DateTime.parse(raw).toLocal();
+      return '${d.day}/${d.month}/${d.year} ${d.hour}:${d.minute.toString().padLeft(2,'0')}';
+    } catch (_) { return raw ?? ''; }
+  }
+}
+
+// ── Vehicle-only notifications bottom sheet (opened via bell icon) ────────
+class _VehicleNotificationsSheet extends StatefulWidget {
+  final VoidCallback onRead;
+  const _VehicleNotificationsSheet({required this.onRead});
+  @override State<_VehicleNotificationsSheet> createState() => _VehicleNotificationsSheetState();
+}
+
+class _VehicleNotificationsSheetState extends State<_VehicleNotificationsSheet> {
+  static const _blue = Color(0xFF1976D2);
+  List<Map<String,dynamic>> _notifs = [];
+  bool _loading = true;
+  String? _error;
+
+  @override void initState() { super.initState(); _load(); }
+
+  Future<void> _load() async {
+    setState(() { _loading = true; _error = null; });
+    try {
+      _notifs = await ApiService.getFarmerNotifications();
+      if (mounted) { setState(() => _loading = false); widget.onRead(); }
+    } catch (e) {
+      if (mounted) setState(() { _error = e.toString(); _loading = false; });
+    }
+  }
+
+  Color _notifColor(String type) => type.contains('accept')
+      ? const Color(0xFF2E7D32) : type.contains('reject')
+      ? const Color(0xFFD32F2F) : _blue;
+
+  IconData _notifIcon(String type) => type.contains('accept')
+      ? Icons.check_circle_rounded : type.contains('reject')
+      ? Icons.cancel_rounded : Icons.notifications_rounded;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: MediaQuery.of(context).size.height * 0.70,
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      child: Column(children: [
+        const SizedBox(height: 12),
+        Container(width: 40, height: 4,
+            decoration: BoxDecoration(color: Colors.grey.shade300,
+                borderRadius: BorderRadius.circular(2))),
+        const SizedBox(height: 16),
+        const Padding(padding: EdgeInsets.symmetric(horizontal: 20),
+          child: Row(children: [
+            Icon(Icons.notifications_rounded, color: _blue, size: 24),
+            SizedBox(width: 10),
+            Expanded(child: Text('Vehicle Booking Alerts',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900,
+                    color: Color(0xFF1A1A2E)))),
+          ])),
+        const SizedBox(height: 12),
+        const Divider(height: 1),
+        Expanded(child: _loading
+            ? const Center(child: CircularProgressIndicator(color: _blue))
+            : _error != null
+              ? Center(child: Text(_error!, style: const TextStyle(color: Colors.red)))
+              : _notifs.isEmpty
+                ? const Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    Text('🔔', style: TextStyle(fontSize: 40)),
+                    SizedBox(height: 8),
+                    Text('No notifications yet',
+                        style: TextStyle(fontSize: 14, color: Colors.black45,
+                            fontWeight: FontWeight.w700)),
+                  ]))
+                : RefreshIndicator(
+                    onRefresh: _load,
+                    color: _blue,
+                    child: ListView.builder(
+                      padding: const EdgeInsets.all(16),
+                      itemCount: _notifs.length,
+                      itemBuilder: (_, i) {
+                        final n    = _notifs[i];
+                        final type = n['notification_type']?.toString() ?? '';
+                        final read = n['is_read'] == true;
+                        final color = _notifColor(type);
+                        return Container(
+                          margin: const EdgeInsets.only(bottom: 10),
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: read ? Colors.white : color.withOpacity(0.05),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                                color: read ? Colors.grey.shade200 : color.withOpacity(0.25)),
+                            boxShadow: [BoxShadow(
+                                color: Colors.black.withOpacity(0.04),
+                                blurRadius: 6, offset: const Offset(0, 2))],
+                          ),
+                          child: Row(children: [
+                            Container(
+                              width: 40, height: 40,
+                              decoration: BoxDecoration(
+                                  color: color.withOpacity(0.12),
+                                  shape: BoxShape.circle),
+                              child: Icon(_notifIcon(type), color: color, size: 20)),
+                            const SizedBox(width: 12),
+                            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                              Text(n['message']?.toString() ?? '',
+                                  style: TextStyle(fontSize: 13,
+                                      fontWeight: read ? FontWeight.w500 : FontWeight.w800,
+                                      color: Colors.black87)),
+                              const SizedBox(height: 3),
+                              Text(_formatDate(n['created_at']?.toString()),
+                                  style: const TextStyle(fontSize: 10, color: Colors.black38)),
+                            ])),
+                            if (!read)
+                              Container(width: 8, height: 8,
+                                  decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+                          ]),
+                        );
+                      },
+                    ))),
+      ]),
     );
   }
 

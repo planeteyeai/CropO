@@ -1134,7 +1134,9 @@ class PixelStatusResult {
     // API may nest under 'data', 'result', or top level — handle all
     final d = (j['data'] ?? j['result'] ?? j) as Map<String, dynamic>;
 
-    double? getDouble(String key) {
+    // Named 'toNum' (not 'num') to avoid shadowing Dart's built-in num type,
+    // which causes "isn't a type" errors in the DDC (web) compiler.
+    double? toNum(String key) {
       final v = d[key];
       if (v == null) return null;
       if (v is num) return v.toDouble();
@@ -1178,19 +1180,20 @@ class PixelStatusResult {
     if (rawSeries is List && rawSeries.isNotEmpty) {
       etoSeries = rawSeries
           .whereType<Map>()
-          .map((m) => Map<String, dynamic>.from(m as Map))
+          .map((m) => Map<String, dynamic>.from(m))
           .toList();
       var sum = 0.0;
       for (final e in etoSeries) {
         final mm = e['eto_mm'];
-        final v = (mm is num) ? mm.toDouble() : double.tryParse('$mm');
+        // Use explicit num cast — local 'num' helper renamed to 'toNum'
+        final v = (mm is num) ? (mm).toDouble() : double.tryParse('$mm');
         if (v != null) sum += v;
       }
       eto2hSum = sum;
       final last = etoSeries.isNotEmpty ? etoSeries.last : null;
       if (last != null) {
         final mm = last['eto_mm'];
-        etoLatestHour = (mm is num) ? mm.toDouble() : double.tryParse('$mm');
+        etoLatestHour = (mm is num) ? (mm).toDouble() : double.tryParse('$mm');
       }
     }
 
