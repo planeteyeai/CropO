@@ -173,6 +173,12 @@ class _AskOSheetState extends State<AskOSheet>
     ('🔬', 'Soil NPK?'),
   ];
 
+  // Contextual follow-up suggestions, refreshed after every answer — see
+  // _extractFollowUps(). Empty until the first reply arrives, at which
+  // point the suggestion row switches from the static defaults above to
+  // these relevant, conversation-aware questions.
+  List<String> _followUps = [];
+
   @override
   void initState() {
     super.initState();
@@ -773,6 +779,15 @@ Give an overall score out of 100 with a 1-sentence summary of farm health.
 - Always finish every sentence completely
 - Always use the actual numbers from the data — never say "check with expert" when you have the data
 
+FOLLOW-UP SUGGESTIONS — MANDATORY LAST LINE:
+After your full answer, on its own final line, output exactly one line starting with
+"FOLLOWUPS:" followed by 4 short natural follow-up questions the farmer might want to
+ask next, separated by " | ". Each suggestion must be directly relevant to the question
+just answered and this farm's data — not generic. Keep each under 8 words, no numbering,
+no quotes. Example: FOLLOWUPS: Nutrient schedule for this crop | Signs of deficiency | How to boost yield? | Best pesticide to use
+This line must always be present, in the same language as your answer, and must be the
+very last line with nothing after it.
+
 Farm context: ${_buildContext()}
 
 ${text.trim().isNotEmpty ? text.trim() : 'Analyze this image. If it shows sky/clouds, predict rain chance with reasoning. Otherwise give key farming observation.'}
@@ -807,16 +822,38 @@ ${text.trim().isNotEmpty ? text.trim() : 'Analyze this image. If it shows sky/cl
       if (resp.statusCode == 200) {
         final j = jsonDecode(resp.body) as Map<String, dynamic>;
         final candidates = j['candidates'] as List?;
-        final reply = candidates != null && candidates.isNotEmpty
+        final rawReply = candidates != null && candidates.isNotEmpty
             ? (candidates.first['content']['parts'] as List).first['text'] as String
             : 'Sorry, no response received.';
-        _addBot(reply);
+        final (cleanReply, followUps) = _extractFollowUps(rawReply);
+        if (followUps.isNotEmpty && mounted) {
+          setState(() => _followUps = followUps);
+        }
+        _addBot(cleanReply);
       } else {
         _addBot('⚠️ Gemini error (${resp.statusCode}). Please try again.');
       }
     } catch (e) {
       _addBot('⚠️ Connection error. Please check internet and try again.');
     }
+  }
+
+  /// Splits the trailing "FOLLOWUPS: a | b | c | d" line off a Gemini
+  /// reply, returning the cleaned answer text and the parsed suggestions
+  /// (empty list if the model didn't include the line for some reason).
+  (String, List<String>) _extractFollowUps(String raw) {
+    final lines = raw.trimRight().split('\n');
+    for (int i = lines.length - 1; i >= 0 && i >= lines.length - 3; i--) {
+      final line = lines[i].trim();
+      if (line.toUpperCase().startsWith('FOLLOWUPS:')) {
+        final rest = line.substring(line.indexOf(':') + 1).trim();
+        final qs = rest.split('|').map((s) => s.trim())
+            .where((s) => s.isNotEmpty).take(4).toList();
+        final cleaned = lines.sublist(0, i).join('\n').trimRight();
+        return (cleaned.isEmpty ? raw : cleaned, qs);
+      }
+    }
+    return (raw, const []);
   }
 
   void _addBot(String text) {
@@ -1021,55 +1058,25 @@ ${text.trim().isNotEmpty ? text.trim() : 'Analyze this image. If it shows sky/cl
           ]),
         ),
 
-        // ── Quick prompts row ──────────────────────────────────────
-        SizedBox(
-          height: 40,
-          child: ListView.builder(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            itemCount: _quickPrompts.length,
-            itemBuilder: (_, i) {
-              final (emoji, label) = _quickPrompts[i];
-              return GestureDetector(
-                onTap: () => _send('$emoji $label'),
-                child: Container(
-                  margin: const EdgeInsets.only(right: 8),
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 12, vertical: 6),
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      colors: [
-                        _blue.withOpacity(0.08),
-                        _green.withOpacity(0.08),
-                      ],
-                    ),
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(
-                        color: _blue.withOpacity(0.25), width: 1.2),
-                  ),
-                  child: Text(
-                    '$emoji $label',
-                    style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: _blue),
-                  ),
-                ),
-              );
-            },
-          ),
-        ),
-        const SizedBox(height: 6),
-
         // ── Messages ───────────────────────────────────────────────
         Expanded(
           child: ListView.builder(
             controller: _scroll,
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-            itemCount: _messages.length + (_loading ? 1 : 0),
+            itemCount: _messages.length + 1,
             itemBuilder: (_, i) {
-              if (i == _messages.length && _loading) {
-                return _TypingBubble(ctrl: _typingCtrl);
+              if (i == _messages.length) {
+                return _loading
+                    ? _TypingBubble(ctrl: _typingCtrl)
+                    : _SuggestionCard(
+                        title: _followUps.isEmpty
+                            ? 'Try asking something like:'
+                            : 'You might also want to know:',
+                        items: _followUps.isEmpty
+                            ? _quickPrompts.map((p) => '${p.$1} ${p.$2}').toList()
+                            : _followUps,
+                        onTap: _send,
+                      );
               }
               final m = _messages[i];
               return _MessageBubble(
@@ -1225,6 +1232,70 @@ ${text.trim().isNotEmpty ? text.trim() : 'Analyze this image. If it shows sky/cl
         ),
       ]),
       ),
+    );
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────
+//  SUGGESTION CARD — vertical list of preset / follow-up questions,
+//  shown as the last item in the conversation. Defaults appear right
+//  after the welcome message; once an answer comes back, this swaps to
+//  contextual follow-ups relevant to that answer.
+// ─────────────────────────────────────────────────────────────────────────
+class _SuggestionCard extends StatelessWidget {
+  final String title;
+  final List<String> items;
+  final ValueChanged<String> onTap;
+  const _SuggestionCard({
+    required this.title,
+    required this.items,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (items.isEmpty) return const SizedBox.shrink();
+    return Container(
+      margin: const EdgeInsets.only(top: 4, bottom: 12, left: 4, right: 40),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFFEFFAF0),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFFBBE5C0), width: 1.2),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(title,
+            style: const TextStyle(
+                fontSize: 12.5, fontWeight: FontWeight.w800, color: Color(0xFF1B5E20))),
+        const SizedBox(height: 10),
+        for (final q in items)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: GestureDetector(
+              onTap: () => onTap(q),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFFD7EFDA)),
+                ),
+                child: Row(children: [
+                  Container(
+                    width: 20, height: 20,
+                    decoration: const BoxDecoration(color: Color(0xFF2E7D32), shape: BoxShape.circle),
+                    child: const Icon(Icons.arrow_forward_rounded, size: 12, color: Colors.white),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(child: Text(q,
+                      style: const TextStyle(
+                          fontSize: 12.5, fontWeight: FontWeight.w600, color: Color(0xFF1B4332)))),
+                  const Icon(Icons.chevron_right_rounded, size: 18, color: Color(0xFF2E7D32)),
+                ]),
+              ),
+            ),
+          ),
+      ]),
     );
   }
 }

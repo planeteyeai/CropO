@@ -206,7 +206,7 @@ class _StarsPainter extends CustomPainter {
       ..shader = const LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
-        colors: [Color(0xCC050D1A), Color(0x44020812)],
+        colors: [Color(0xFF0A1530), Color(0xFF0D1A38)],
       ).createShader(Rect.fromLTWH(0, 0, size.width, size.height));
     canvas.drawRect(Rect.fromLTWH(0, 0, size.width, size.height), grad);
 
@@ -359,7 +359,7 @@ class _PartlyCloudyNightPainter extends CustomPainter {
     // night tint
     canvas.drawRect(
         Rect.fromLTWH(0, 0, size.width, size.height),
-        Paint()..color = const Color(0x88030A18));
+        Paint()..color = const Color(0xE60F1B33));
 
     // stars (fewer)
     final sp = Paint();

@@ -116,6 +116,16 @@ class SidePanelController extends StatelessWidget {
   }
 
   Widget _buildPanel(BuildContext context) {
+    // My Lands — user asked for this to cover the full screen, not just
+    // the shared left-drawer width used by soil/insights/etc.
+    if (type == ActivePanel.lands) {
+      return Container(
+        width: MediaQuery.of(context).size.width,
+        height: MediaQuery.of(context).size.height,
+        color: Colors.white,
+        child: _panelContent(context),
+      );
+    }
     if (_isLeftDrawer) {
       return Container(
         width: MediaQuery.of(context).size.width * 0.88,
@@ -1071,8 +1081,6 @@ class _NutrientCardState extends State<_NutrientCard>
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(children: [
-                    Text(widget.icon, style: const TextStyle(fontSize: 20)),
-                    const SizedBox(width: 8),
                     Flexible(
                       child: Text(
                         widget.label,
@@ -2132,9 +2140,9 @@ class _VegetationIndexScreenState extends State<VegetationIndexScreen>
                   const SizedBox(width: 5),
                   Text(
                     _isNDVI && _ndviPixels.isNotEmpty
-                        ? 'NDVI · $_ndviPixelCount px'
+                        ? 'NDVI · $_ndviPixelCount'
                         : (!_isNDVI && _ndmiPixels.isNotEmpty)
-                            ? 'NDMI · $_ndmiPixelCount px'
+                            ? 'NDMI · $_ndmiPixelCount'
                             : (_isNDVI ? 'GROWTH' : 'WATER UPTAKE'),
                     style: const TextStyle(
                       fontSize: 10,
@@ -3113,6 +3121,26 @@ class _LandsPanelState extends State<LandsPanel> {
     return Column(children: [
       _PanelHeader(title: 'My Lands', onClose: widget.onClose),
       Expanded(child: ListView(padding: const EdgeInsets.symmetric(horizontal: 16), children: [
+        // Add new field — moved to top for quick access
+        Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: GestureDetector(
+            onTap: widget.onAddNewField,
+            child: Container(
+              margin: const EdgeInsets.only(bottom: 16),
+              padding: const EdgeInsets.symmetric(vertical: 18),
+              decoration: BoxDecoration(
+                color: AppColors.primary.withOpacity(0.06),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: AppColors.primary.withOpacity(0.35), width: 2, style: BorderStyle.solid)),
+              child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                const Icon(Icons.add_circle_outline, color: AppColors.primary),
+                const SizedBox(width: 10),
+                Text(AppStrings.of(context).registerNewPlot, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: AppColors.primary)),
+              ]),
+            ),
+          ),
+        ),
         ...widget.fields.map((f) {
           final isSel = f.id == widget.selectedFieldId;
           final fieldAlerts = widget.alerts.where((a) => a.fieldId == f.id).toList();
@@ -3258,24 +3286,6 @@ class _LandsPanelState extends State<LandsPanel> {
             ]),
           );
         }),
-
-        // Add new field
-        GestureDetector(
-          onTap: widget.onAddNewField,
-          child: Container(
-            margin: const EdgeInsets.only(bottom: 24),
-            padding: const EdgeInsets.symmetric(vertical: 24),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(28),
-              border: Border.all(color: AppColors.borderLight, width: 2, style: BorderStyle.solid)),
-            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-              const Icon(Icons.add_circle_outline, color: AppColors.textLight),
-              const SizedBox(width: 10),
-              Text(AppStrings.of(context).registerNewPlot, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: AppColors.textLight)),
-            ]),
-          ),
-        ),
       ])),
     ]);
   }
@@ -3370,6 +3380,12 @@ class MarketPanel extends StatefulWidget {
 
 class _MarketPanelState extends State<MarketPanel> {
   String? _selectedCrop;
+  late final Map<String, List<double>> _trends;
+  late final Map<String, double> _momentum;      // % change across the 7 days
+  late final Map<String, double> _volatility;     // relative swing, lower = steadier
+  late final Map<String, double> _score;          // recommendation score
+  late final List<String> _rankedCrops;           // best → worst by score
+  late Set<String> _compareCrops;                 // crops shown on comparison chart
 
   // Generate 7-day price trend for a crop (uses live change pct as seed)
   List<double> _generateTrend(String cropName, double basePrice, double changePct) {
@@ -3385,30 +3401,71 @@ class _MarketPanelState extends State<MarketPanel> {
   }
 
   @override
+  void initState() {
+    super.initState();
+    _trends = {};
+    _momentum = {};
+    _volatility = {};
+    _score = {};
+
+    for (final item in MockData.marketPrices) {
+      final crop = item['crop'] as String;
+      final basePrice = double.tryParse(
+          (item['price'] as String).replaceAll('₹', '').replaceAll(',', '')) ?? 2000;
+      final changePct = double.tryParse(
+          (item['change'] as String).replaceAll('%', '').replaceAll('+', '')) ?? 0;
+      final trend = _generateTrend(crop, basePrice, changePct);
+      _trends[crop] = trend;
+
+      final momentumPct = ((trend.last - trend.first) / trend.first) * 100;
+      _momentum[crop] = momentumPct;
+
+      final avg = trend.reduce((a, b) => a + b) / trend.length;
+      final variance = trend.map((v) => (v - avg) * (v - avg)).reduce((a, b) => a + b) / trend.length;
+      final volatilityPct = (sqrt(variance) / avg) * 100;
+      _volatility[crop] = volatilityPct;
+
+      // Recommendation score: reward upward momentum, gently penalise choppiness.
+      _score[crop] = momentumPct - (volatilityPct * 0.4);
+    }
+
+    _rankedCrops = MockData.marketPrices.map((e) => e['crop'] as String).toList()
+      ..sort((a, b) => (_score[b] ?? 0).compareTo(_score[a] ?? 0));
+
+    // Default comparison view: top 3 by score (or all, if fewer than 3).
+    _compareCrops = _rankedCrops.take(min(3, _rankedCrops.length)).toSet();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final bestCrop = _rankedCrops.isNotEmpty ? _rankedCrops.first : null;
+
     return Column(children: [
       _PanelHeader(title: 'Market Prices', onClose: widget.onClose),
       Expanded(child: ListView(padding: const EdgeInsets.symmetric(horizontal: 16), children: [
-        Container(padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(color: const Color(0xFFFFFBEB), borderRadius: BorderRadius.circular(24),
-            border: Border.all(color: const Color(0xFFFDE68A))),
-          child: Row(children: [
-            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(AppStrings.of(context).marketTrends, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: AppColors.textDark)),
-              const SizedBox(height: 4),
-              const Text('Tap any crop to see 7-day price trend', style: TextStyle(fontSize: 12, color: AppColors.textMedium)),
-            ])),
-            const Text('📊', style: TextStyle(fontSize: 32)),
-          ])),
+        const SizedBox(height: 4),
+
+        // ── AI Recommendation hero card ─────────────────────────────
+        if (bestCrop != null) _buildRecommendationCard(bestCrop),
         const SizedBox(height: 16),
+
+        // ── Compare Crops — overlaid normalized trend chart ─────────
+        _buildComparisonSection(),
+        const SizedBox(height: 20),
+
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Text('ALL CROPS', style: TextStyle(
+              fontSize: 10, fontWeight: FontWeight.w900, color: Colors.grey.shade500, letterSpacing: 1.2)),
+        ),
         ...MockData.marketPrices.map((item) {
           final crop = item['crop'] as String;
           final isSelected = _selectedCrop == crop;
           final priceStr = item['price'] as String;
-          final basePrice = double.tryParse(priceStr.replaceAll('₹','').replaceAll(',','')) ?? 2000;
           final changePct = double.tryParse((item['change'] as String).replaceAll('%','').replaceAll('+','')) ?? 0;
-          final trend = _generateTrend(crop, basePrice, changePct);
+          final trend = _trends[crop]!;
           final isUp = (item['trend'] as String) == 'up';
+          final rank = _rankedCrops.indexOf(crop) + 1;
 
           return Column(children: [
             GestureDetector(
@@ -3422,18 +3479,30 @@ class _MarketPanelState extends State<MarketPanel> {
                   border: Border.all(color: isSelected ? (isUp ? Colors.green.shade300 : Colors.red.shade300) : AppColors.borderLight),
                   boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 8)]),
                 child: Row(children: [
-                  Container(width: 44, height: 44,
-                    decoration: BoxDecoration(color: Colors.grey.shade50, borderRadius: BorderRadius.circular(14)),
-                    alignment: Alignment.center,
-                    child: Text(item['emoji'] as String, style: const TextStyle(fontSize: 24))),
+                  Stack(clipBehavior: Clip.none, children: [
+                    Container(width: 44, height: 44,
+                      decoration: BoxDecoration(color: Colors.grey.shade50, borderRadius: BorderRadius.circular(14)),
+                      alignment: Alignment.center,
+                      child: Text(item['emoji'] as String, style: const TextStyle(fontSize: 24))),
+                    if (rank == 1)
+                      Positioned(top: -6, right: -6, child: Container(
+                        padding: const EdgeInsets.all(3),
+                        decoration: const BoxDecoration(color: Color(0xFFFFA000), shape: BoxShape.circle),
+                        child: const Icon(Icons.star_rounded, size: 12, color: Colors.white),
+                      )),
+                  ]),
                   const SizedBox(width: 14),
                   Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text(crop, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: AppColors.textDark)),
                     Text(AppStrings.of(context).perQuintal, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: AppColors.textLight, letterSpacing: 0.5)),
                   ])),
+                  // Inline mini sparkline for at-a-glance trend
+                  SizedBox(width: 46, height: 26,
+                      child: CustomPaint(painter: _SparklinePainter(trend, isUp))),
+                  const SizedBox(width: 10),
                   Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
                     Text(priceStr, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: AppColors.textDark)),
-                    Text(item['change'] as String,
+                    Text('${changePct >= 0 ? '+' : ''}${changePct.toStringAsFixed(1)}%',
                       style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900,
                         color: isUp ? Colors.green.shade600 : Colors.red)),
                   ]),
@@ -3446,7 +3515,7 @@ class _MarketPanelState extends State<MarketPanel> {
             // 7-day chart — expanded when crop is tapped
             if (isSelected)
               Container(
-                height: 160,
+                height: 190,
                 padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
                 decoration: BoxDecoration(
                   color: isUp ? Colors.green.shade50 : Colors.red.shade50,
@@ -3455,10 +3524,15 @@ class _MarketPanelState extends State<MarketPanel> {
                   border: Border.all(color: isUp ? Colors.green.shade200 : Colors.red.shade200),
                 ),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('7-Day Price Trend',
-                      style: TextStyle(fontSize: 9, fontWeight: FontWeight.w900,
-                          color: isUp ? Colors.green.shade700 : Colors.red.shade700,
-                          letterSpacing: 0.8)),
+                  Row(children: [
+                    Text('7-Day Price Trend',
+                        style: TextStyle(fontSize: 9, fontWeight: FontWeight.w900,
+                            color: isUp ? Colors.green.shade700 : Colors.red.shade700,
+                            letterSpacing: 0.8)),
+                    const Spacer(),
+                    Text('Volatility ${_volatility[crop]!.toStringAsFixed(1)}%',
+                        style: TextStyle(fontSize: 8.5, fontWeight: FontWeight.w700, color: Colors.grey.shade500)),
+                  ]),
                   const SizedBox(height: 6),
                   Expanded(child: LineChart(LineChartData(
                     minY: trend.reduce((a,b) => a < b ? a : b) * 0.995,
@@ -3505,20 +3579,194 @@ class _MarketPanelState extends State<MarketPanel> {
             const SizedBox(height: 12),
           ]);
         }),
-        const SizedBox(height: 8),
-        Container(padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(color: AppColors.greenLight, borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: AppColors.primary.withOpacity(0.15))),
-          child: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('AI MARKET PREDICTION', style: TextStyle(fontSize: 9, fontWeight: FontWeight.w900, color: AppColors.primary, letterSpacing: 1.5)),
-            SizedBox(height: 6),
-            Text('"Wheat prices are expected to rise by 4% next week due to supply constraints. Consider holding your stock."',
-              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: AppColors.textMedium, fontStyle: FontStyle.italic, height: 1.5)),
-          ])),
         const SizedBox(height: 24),
       ])),
     ]);
   }
+
+  // ── AI Recommendation hero card ───────────────────────────────────────
+  Widget _buildRecommendationCard(String bestCrop) {
+    final item = MockData.marketPrices.firstWhere((e) => e['crop'] == bestCrop);
+    final momentum = _momentum[bestCrop] ?? 0;
+    final volatility = _volatility[bestCrop] ?? 0;
+    final steady = volatility < 3;
+    final reasoning = momentum >= 0
+        ? '${bestCrop} shows the strongest 7-day momentum among tracked crops '
+          '(${momentum.toStringAsFixed(1)}% over the week)'
+          '${steady ? ', with a steady, low-volatility trend' : ', though with some day-to-day swing'}. '
+          'Worth prioritising for your next planting or sale decision.'
+        : 'All tracked crops are soft this week — $bestCrop is holding up the '
+          'best of the group, but momentum is still negative overall. '
+          'Consider waiting for a clearer upward signal before committing.';
+
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(colors: [Color(0xFF1B5E20), Color(0xFF2E7D32)],
+            begin: Alignment.topLeft, end: Alignment.bottomRight),
+        borderRadius: BorderRadius.circular(22),
+        boxShadow: [BoxShadow(color: const Color(0xFF2E7D32).withOpacity(0.3), blurRadius: 16, offset: const Offset(0, 6))],
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Container(padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(color: Colors.white.withOpacity(0.15), borderRadius: BorderRadius.circular(10)),
+              child: const Icon(Icons.auto_awesome, color: Colors.white, size: 14)),
+          const SizedBox(width: 8),
+          const Text('RECOMMENDED NEXT CROP', style: TextStyle(
+              fontSize: 10, fontWeight: FontWeight.w900, color: Colors.white, letterSpacing: 1.1)),
+        ]),
+        const SizedBox(height: 14),
+        Row(children: [
+          Text(item['emoji'] as String, style: const TextStyle(fontSize: 34)),
+          const SizedBox(width: 12),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(bestCrop, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: Colors.white)),
+            Text('${item['price']} / quintal', style: TextStyle(fontSize: 12, color: Colors.white.withOpacity(0.8), fontWeight: FontWeight.w600)),
+          ])),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            decoration: BoxDecoration(color: Colors.white.withOpacity(0.18), borderRadius: BorderRadius.circular(12)),
+            child: Text('${momentum >= 0 ? '+' : ''}${momentum.toStringAsFixed(1)}% / 7d',
+                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w900, color: Colors.white)),
+          ),
+        ]),
+        const SizedBox(height: 12),
+        Text(reasoning, style: TextStyle(fontSize: 12, color: Colors.white.withOpacity(0.92), height: 1.5)),
+      ]),
+    );
+  }
+
+  // ── Compare Crops — overlaid, normalized 7-day trend chart ────────────
+  Widget _buildComparisonSection() {
+    const colors = [Color(0xFF2E7D32), Color(0xFF1565C0), Color(0xFFEF6C00), Color(0xFF8E24AA), Color(0xFFC62828)];
+    final cropList = MockData.marketPrices.map((e) => e['crop'] as String).toList();
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: AppColors.borderLight),
+        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 8)],
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          const Icon(Icons.compare_arrows_rounded, size: 15, color: AppColors.primary),
+          const SizedBox(width: 6),
+          const Text('COMPARE CROPS', style: TextStyle(
+              fontSize: 11, fontWeight: FontWeight.w900, color: AppColors.textDark, letterSpacing: 0.8)),
+        ]),
+        const SizedBox(height: 3),
+        Text('7-day % change, normalized so different price ranges compare fairly',
+            style: TextStyle(fontSize: 10.5, color: Colors.grey.shade500)),
+        const SizedBox(height: 12),
+
+        // Crop toggle chips
+        Wrap(spacing: 6, runSpacing: 6, children: cropList.map((crop) {
+          final on = _compareCrops.contains(crop);
+          final color = colors[cropList.indexOf(crop) % colors.length];
+          return GestureDetector(
+            onTap: () => setState(() {
+              if (on) { _compareCrops.remove(crop); } else { _compareCrops.add(crop); }
+            }),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: on ? color.withOpacity(0.12) : Colors.grey.shade100,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: on ? color.withOpacity(0.6) : Colors.grey.shade300),
+              ),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Container(width: 7, height: 7,
+                    decoration: BoxDecoration(shape: BoxShape.circle, color: on ? color : Colors.grey.shade400)),
+                const SizedBox(width: 5),
+                Text(crop, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800,
+                    color: on ? color : Colors.grey.shade500)),
+              ]),
+            ),
+          );
+        }).toList()),
+        const SizedBox(height: 14),
+
+        SizedBox(
+          height: 170,
+          child: _compareCrops.isEmpty
+              ? Center(child: Text('Select at least one crop to compare',
+                  style: TextStyle(fontSize: 12, color: Colors.grey.shade400)))
+              : LineChart(LineChartData(
+                  gridData: FlGridData(show: true, drawVerticalLine: false,
+                      horizontalInterval: 2, getDrawingHorizontalLine: (_) =>
+                          FlLine(color: Colors.grey.shade100, strokeWidth: 1)),
+                  borderData: FlBorderData(show: false),
+                  titlesData: FlTitlesData(
+                    topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                    rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                    leftTitles: AxisTitles(sideTitles: SideTitles(showTitles: true, reservedSize: 34,
+                        getTitlesWidget: (v, _) => Text('${v.toStringAsFixed(0)}%',
+                            style: TextStyle(fontSize: 8.5, color: Colors.grey.shade500)))),
+                    bottomTitles: AxisTitles(sideTitles: SideTitles(
+                      showTitles: true, reservedSize: 18, interval: 1,
+                      getTitlesWidget: (v, _) {
+                        final days = ['-6d','-5d','-4d','-3d','-2d','-1d','Today'];
+                        final i = v.toInt();
+                        if (i < 0 || i >= days.length) return const SizedBox.shrink();
+                        return Text(days[i], style: TextStyle(fontSize: 7.5, color: Colors.grey.shade400));
+                      },
+                    )),
+                  ),
+                  lineBarsData: _compareCrops.map((crop) {
+                    final trend = _trends[crop]!;
+                    final base = trend.first;
+                    final normalized = trend.map((v) => ((v - base) / base) * 100).toList();
+                    final color = colors[cropList.indexOf(crop) % colors.length];
+                    return LineChartBarData(
+                      spots: normalized.asMap().entries.map((e) => FlSpot(e.key.toDouble(), e.value)).toList(),
+                      isCurved: true, curveSmoothness: 0.3,
+                      color: color, barWidth: 2.4,
+                      dotData: const FlDotData(show: false),
+                      belowBarData: BarAreaData(show: false),
+                    );
+                  }).toList(),
+                )),
+        ),
+      ]),
+    );
+  }
+}
+
+class _SparklinePainter extends CustomPainter {
+  final List<double> values;
+  final bool isUp;
+  _SparklinePainter(this.values, this.isUp);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (values.length < 2) return;
+    final minV = values.reduce((a, b) => a < b ? a : b);
+    final maxV = values.reduce((a, b) => a > b ? a : b);
+    final range = (maxV - minV).clamp(0.0001, double.infinity);
+    final color = isUp ? Colors.green.shade500 : Colors.red.shade400;
+
+    final path = ui.Path();
+    for (int i = 0; i < values.length; i++) {
+      final x = size.width * i / (values.length - 1);
+      final y = size.height - ((values[i] - minV) / range) * size.height;
+      if (i == 0) { path.moveTo(x, y); } else { path.lineTo(x, y); }
+    }
+    canvas.drawPath(path, Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.6
+      ..strokeCap = StrokeCap.round);
+
+    final lastX = size.width;
+    final lastY = size.height - ((values.last - minV) / range) * size.height;
+    canvas.drawCircle(Offset(lastX, lastY), 2.2, Paint()..color = color);
+  }
+
+  @override
+  bool shouldRepaint(_SparklinePainter old) => old.values != values;
 }
 // ═══════════════════════════════════════════════════════════════════
 // SMART SCANNER  — Plant Health + Fruit Counter + Grape Counter
@@ -6052,10 +6300,10 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
         _showSnack('Found $_count ${_unitWord(_count)}');
       }
     } catch (e) {
-      final emsg = e.toString().contains('TimeoutException')
+      final _emsg = e.toString().contains('TimeoutException')
           ? 'Server warming up. Please try again in a moment.'
           : ApiService.friendlyError(e);
-      if (mounted) { _showErr(emsg); setState(() => _mode = _GrapeMode.idle); }
+      if (mounted) { _showErr(_emsg); setState(() => _mode = _GrapeMode.idle); }
     }
   }
 
@@ -6418,10 +6666,10 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
       _showSnack('Found $count ${_unitWord(count)} · annotated video ready 🎬');
 
     } catch (e) {
-      final emsg = e.toString().contains('TimeoutException')
+      final _emsg = e.toString().contains('TimeoutException')
           ? 'Server warming up. Please try again in a moment.'
           : ApiService.friendlyError(e);
-      if (mounted) { _showErr(emsg); setState(() => _mode = _GrapeMode.idle); }
+      if (mounted) { _showErr(_emsg); setState(() => _mode = _GrapeMode.idle); }
     }
   }
 
@@ -6636,10 +6884,10 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
       _showSnack('Detected $label · annotated video ready 🍇');
 
     } catch (e) {
-      final emsg = e.toString().contains('TimeoutException')
+      final _emsg = e.toString().contains('TimeoutException')
           ? 'Server warming up. Please try again in a moment.'
           : ApiService.friendlyError(e);
-      if (mounted) { _showErr(emsg); setState(() => _mode = _GrapeMode.idle); }
+      if (mounted) { _showErr(_emsg); setState(() => _mode = _GrapeMode.idle); }
     }
   }
 

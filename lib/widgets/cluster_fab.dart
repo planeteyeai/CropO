@@ -2,6 +2,7 @@ import 'dart:math';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import '../services/plot_layer_api.dart';
+import '../services/plot_api_prefetch.dart';
 
 // ═══════════════════════════════════════════════════════════════════════════
 //  CLUSTER FAB
@@ -538,6 +539,9 @@ class _MapLayersClusterState extends State<MapLayersCluster>
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) widget.onAnalysisLayer(label, false, null);
       });
+      // Close the cluster — user must tap FARM STATUS again to reopen
+      // the layer picker before changing or re-toggling a layer.
+      widget.onToggle();
       return;
     }
 
@@ -580,6 +584,9 @@ class _MapLayersClusterState extends State<MapLayersCluster>
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) widget.onAnalysisLayer(label, true, res);
       });
+      // Close the cluster — user must tap FARM STATUS again to reopen
+      // the layer picker before changing or switching off this layer.
+      widget.onToggle();
     } catch (e) {
       if (mounted) {
         setState(() => _loadingLabel = null);

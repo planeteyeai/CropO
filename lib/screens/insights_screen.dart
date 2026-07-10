@@ -449,7 +449,6 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
     final adqPct  = waterPcts['adequat']   ?? 0;
     final excPct  = waterPcts['excellent'] ?? 0;
     final exsPct  = waterPcts['excess']    ?? 0;
-    final totalPx = (waterPcts['total'] ?? 0).toInt();
 
     String waterStatus, waterDetail, waterAction;
     Color waterStatusColor;
@@ -461,7 +460,7 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
     } else if (waterVal < 0.6) {
       waterStatus = 'MODERATE';
       waterStatusColor = const Color(0xFF0288D1);
-      waterDetail = '${adqPct.toStringAsFixed(0)}% adequate, ${lessPct.toStringAsFixed(0)}% low${totalPx > 0 ? " · $totalPx px" : ""}. Trending downward.';
+      waterDetail = '${adqPct.toStringAsFixed(0)}% adequate, ${lessPct.toStringAsFixed(0)}% low. Trending downward.';
       waterAction = 'Light irrigation 8–12mm within 48h. Avoid overwatering adequate zones.';
     } else if (exsPct > 20) {
       waterStatus = 'EXCESS';
@@ -471,7 +470,7 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
     } else {
       waterStatus = 'ADEQUATE';
       waterStatusColor = const Color(0xFF2E7D32);
-      waterDetail = '${adqPct.toStringAsFixed(0)}% adequate, ${excPct.toStringAsFixed(0)}% excellent${totalPx > 0 ? " · $totalPx px" : ""}. Healthy uptake.';
+      waterDetail = '${adqPct.toStringAsFixed(0)}% adequate, ${excPct.toStringAsFixed(0)}% excellent. Healthy uptake.';
       waterAction = 'No irrigation today. Recheck in 2–3 days.';
     }
     // Pest
@@ -1447,7 +1446,7 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
                 // Uniform geometry for all plants
                 const aboveH = 46.0;                  // canopy height (fixed)
                 const rootBand = (chartH - fixedDotY + topPad) * 0.9; // root depth
-                const pTotalH = aboveH + rootBand;
+                final pTotalH = aboveH + rootBand;
                 final colW = n > 1 ? plotW / (n - 1) : plotW;
                 final pW   = (colW * 0.7).clamp(26.0, 54.0);
                 const boxTop = fixedDotY - aboveH;     // canopy top so ground == fixedDotY
@@ -2660,7 +2659,7 @@ class _WeatherPainter extends CustomPainter {
       final rayPaint = Paint()..color = const Color(0xFFFFF176).withOpacity(sunOpacity * 0.6)..strokeWidth = 2..strokeCap = StrokeCap.round..style = PaintingStyle.stroke;
       for (var i = 0; i < 8; i++) {
         final angle = i * pi / 4 + wave * pi * 0.5;
-        const inner = sunR + 4;
+        final inner = sunR + 4;
         final outer = sunR + 12 + sin(wave * pi * 2 + i) * 3;
         canvas.drawLine(
           Offset(sunX + cos(angle) * inner, sunY + sin(angle) * inner),
@@ -3541,13 +3540,13 @@ class _WaterBalanceDetailWidgetState extends State<_WaterBalanceDetailWidget> {
         padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18),
           boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.06), blurRadius: 10)]),
-        child: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Icon(Icons.warning_amber_rounded, color: Color(0xFFF57C00), size: 24),
-          SizedBox(height: 8),
-          Text('Water balance unavailable', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.textDark)),
-          SizedBox(height: 4),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Icon(Icons.warning_amber_rounded, color: Color(0xFFF57C00), size: 24),
+          const SizedBox(height: 8),
+          const Text('Water balance unavailable', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.textDark)),
+          const SizedBox(height: 4),
           Text('Unable to load water balance data. Please try again.',
-              style: TextStyle(fontSize: 11, color: AppColors.textLight)),
+              style: const TextStyle(fontSize: 11, color: AppColors.textLight)),
         ]),
       );
     }
@@ -3623,9 +3622,10 @@ class _WaterBalanceDetailWidgetState extends State<_WaterBalanceDetailWidget> {
                         style: TextStyle(fontSize: 9, color: Colors.grey.shade600, fontWeight: FontWeight.w600)),
                   ]),
                   const SizedBox(height: 2),
-                  Text('${(currentRemain.abs() / 1000).toStringAsFixed(1)} kL',
-                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900,
-                          color: currentRemain < 0 ? const Color(0xFFD32F2F) : const Color(0xFF0288D1))),
+                  Text(
+                    '${(currentRemain < 0 ? currentRemain.abs() / 1000 : 0.0).toStringAsFixed(1)} kL',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900,
+                        color: currentRemain < 0 ? const Color(0xFFD32F2F) : const Color(0xFF0288D1))),
                 ]),
               )),
               const SizedBox(width: 8),
@@ -3784,14 +3784,38 @@ class _WaterBalanceDetailWidgetState extends State<_WaterBalanceDetailWidget> {
                       Text(t, style: TextStyle(fontSize: 8, color: Colors.grey.shade400))).toList()),
               ),
               const SizedBox(height: 10),
-            ] else if (!_showHourly) ...[
-              // Daily bar chart strip (same as candle) — reminder of whole period
+            ] else if (!_showHourly && ts.isNotEmpty) ...[
+              // Daily trend line chart — mirrors the hourly chart style
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                child: Text('Daily ETo (red=high stress, green=ok)',
-                    style: TextStyle(fontSize: 10, color: Colors.grey.shade500)),
+                child: Row(children: [
+                  Text('Daily ETo trend',
+                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Colors.grey.shade600)),
+                  const Spacer(),
+                  Text('${ts.length} days',
+                      style: TextStyle(fontSize: 9, color: Colors.grey.shade400)),
+                ]),
               ),
-              const SizedBox(height: 6),
+              SizedBox(
+                height: 130,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+                  child: CustomPaint(
+                    size: const Size(double.infinity, 124),
+                    painter: _DailyWaterLinePainter(ts),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 2, 16, 0),
+                child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                  Text(ts.first.shortDate, style: TextStyle(fontSize: 8, color: Colors.grey.shade400)),
+                  if (ts.length > 2)
+                    Text(ts[ts.length ~/ 2].shortDate, style: TextStyle(fontSize: 8, color: Colors.grey.shade400)),
+                  Text(ts.last.shortDate, style: TextStyle(fontSize: 8, color: Colors.grey.shade400)),
+                ]),
+              ),
+              const SizedBox(height: 10),
             ],
 
             // ── Stat chips — 3 equal-width, uniform height ───────────
@@ -3835,88 +3859,6 @@ class _WaterBalanceDetailWidgetState extends State<_WaterBalanceDetailWidget> {
         ]),
       ),
 
-      const SizedBox(height: 14),
-
-      // ── Card 2: Separate NDMI card ─────────────────────────────────────
-      Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(18),
-          boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.06), blurRadius: 10)],
-        ),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Container(width: 8, height: 8, decoration: BoxDecoration(
-                color: _ndmiColor(ndmi), shape: BoxShape.circle)),
-            const SizedBox(width: 8),
-            const Text('NDMI INDEX', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900,
-                color: AppColors.textDark, letterSpacing: 0.4)),
-            const Spacer(),
-            Text('${_ndmiLabel(ndmi)} · ${ndmi.toStringAsFixed(3)}',
-                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: _ndmiColor(ndmi))),
-          ]),
-          const SizedBox(height: 10),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: LinearProgressIndicator(
-              value: ((ndmi + 1) / 2).clamp(0.0, 1.0),
-              minHeight: 10,
-              backgroundColor: Colors.grey.shade200,
-              valueColor: AlwaysStoppedAnimation(_ndmiColor(ndmi)),
-            ),
-          ),
-          const SizedBox(height: 4),
-          Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-            Text('Dry', style: TextStyle(fontSize: 9, color: Colors.grey.shade400)),
-            Text('Saturated', style: TextStyle(fontSize: 9, color: Colors.grey.shade400)),
-          ]),
-          if (ts.any((d) => d.ndmi != null)) ...[
-            const SizedBox(height: 14),
-            Row(children: [
-              Text('NDMI Daily Trend',
-                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Colors.grey.shade700)),
-              const Spacer(),
-              _legendDot(const Color(0xFFEF5350)), const SizedBox(width: 3),
-              Text('Dry', style: TextStyle(fontSize: 9, color: Colors.grey.shade500)),
-              const SizedBox(width: 8),
-              _legendDot(const Color(0xFF4CAF50)), const SizedBox(width: 3),
-              Text('Good', style: TextStyle(fontSize: 9, color: Colors.grey.shade500)),
-              const SizedBox(width: 8),
-              _legendDot(const Color(0xFF1565C0)), const SizedBox(width: 3),
-              Text('Sat', style: TextStyle(fontSize: 9, color: Colors.grey.shade500)),
-            ]),
-            const SizedBox(height: 8),
-            SizedBox(
-              height: 130,
-              child: CustomPaint(
-                size: const Size(double.infinity, 130),
-                painter: _NdmiZonePainter(ts),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Builder(builder: (ctx) {
-                final ndmiPts = ts.where((d) => d.ndmi != null).toList();
-                if (ndmiPts.length < 2) return const SizedBox.shrink();
-                return Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                  Text(ndmiPts.first.shortDate, style: TextStyle(fontSize: 8, color: Colors.grey.shade400)),
-                  Text(ndmiPts[ndmiPts.length ~/ 2].shortDate, style: TextStyle(fontSize: 8, color: Colors.grey.shade400)),
-                  Text(ndmiPts.last.shortDate, style: TextStyle(fontSize: 8, color: Colors.grey.shade400)),
-                ]);
-              }),
-            ),
-            const SizedBox(height: 6),
-            Row(children: [
-              Expanded(child: _ndmiZoneChip('< -0.3', 'Dry', const Color(0xFFEF5350))),
-              const SizedBox(width: 6),
-              Expanded(child: _ndmiZoneChip('0–0.1', 'Adequate', const Color(0xFF4CAF50))),
-              const SizedBox(width: 6),
-              Expanded(child: _ndmiZoneChip('> 0.24', 'Saturated', const Color(0xFF1565C0))),
-            ]),
-          ],
-        ]),
-      ),
     ]);
   }
 }
@@ -4000,6 +3942,87 @@ class _HourlyWaterLinePainter extends CustomPainter {
   }
 
   @override bool shouldRepaint(_HourlyWaterLinePainter o) => o.steps != steps;
+}
+
+/// Daily ETo trend across the whole loaded period — same visual language as
+/// the hourly chart but one point per day instead of per hour.
+class _DailyWaterLinePainter extends CustomPainter {
+  final List<WaterDayEntry> days;
+  _DailyWaterLinePainter(this.days);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (days.isEmpty) return;
+
+    final etoValues = days.map((d) => d.etoSumMm).toList();
+    final maxEto = etoValues.reduce((a, b) => a > b ? a : b).clamp(0.001, double.infinity);
+
+    const pad = EdgeInsets.fromLTRB(6, 8, 6, 6);
+    final w = size.width - pad.left - pad.right;
+    final h = size.height - pad.top - pad.bottom;
+    final n = days.length;
+
+    // Grid lines
+    for (int g = 0; g <= 4; g++) {
+      final y = pad.top + h * g / 4;
+      canvas.drawLine(Offset(pad.left, y), Offset(pad.left + w, y),
+        Paint()..color = Colors.grey.shade200..strokeWidth = 0.7);
+    }
+
+    // Zero baseline
+    canvas.drawLine(Offset(pad.left, pad.top + h), Offset(pad.left + w, pad.top + h),
+      Paint()..color = Colors.grey.shade300..strokeWidth = 1);
+
+    final linePaint = Paint()
+      ..color = const Color(0xFFF57C00)
+      ..strokeWidth = 1.8
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round;
+
+    final fillPaint = Paint()
+      ..shader = LinearGradient(
+        colors: [const Color(0xFFF57C00).withOpacity(0.26), const Color(0xFFF57C00).withOpacity(0.02)],
+        begin: Alignment.topCenter, end: Alignment.bottomCenter,
+      ).createShader(Rect.fromLTWH(0, 0, size.width, size.height))
+      ..style = PaintingStyle.fill;
+
+    final path = Path();
+    final fill = Path();
+
+    for (int i = 0; i < n; i++) {
+      final x = pad.left + (n == 1 ? w / 2 : w * i / (n - 1));
+      final y = pad.top + h - (etoValues[i] / maxEto) * h;
+      if (i == 0) { path.moveTo(x, y); fill.moveTo(x, pad.top + h); fill.lineTo(x, y); }
+      else {
+        final px = pad.left + w * (i - 1) / (n - 1);
+        final py = pad.top + h - (etoValues[i-1] / maxEto) * h;
+        final cx = px + (x - px) / 2;
+        path.cubicTo(cx, py, cx, y, x, y);
+        fill.cubicTo(cx, py, cx, y, x, y);
+      }
+    }
+    fill.lineTo(pad.left + w, pad.top + h);
+    fill.close();
+
+    canvas.drawPath(fill, fillPaint);
+    canvas.drawPath(path, linePaint);
+
+    // Peak dot
+    final peakIdx = etoValues.indexOf(etoValues.reduce((a, b) => a > b ? a : b));
+    final px = pad.left + (n == 1 ? w / 2 : w * peakIdx / (n - 1));
+    final py = pad.top + h - (etoValues[peakIdx] / maxEto) * h;
+    canvas.drawCircle(Offset(px, py), 4, Paint()..color = Colors.white);
+    canvas.drawCircle(Offset(px, py), 3, Paint()..color = const Color(0xFFF57C00));
+
+    // Y axis label (max value)
+    final tp = TextPainter(
+      text: TextSpan(text: '${maxEto.toStringAsFixed(2)}mm', style: TextStyle(fontSize: 7, color: Colors.grey.shade400)),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    tp.paint(canvas, Offset(pad.left + 2, pad.top + 1));
+  }
+
+  @override bool shouldRepaint(_DailyWaterLinePainter o) => o.days != days;
 }
 
 /// NDMI zone chart — colored bands (dry/good/saturated) with gradient area fill
@@ -4484,7 +4507,7 @@ class FieldDetailScreenState extends State<FieldDetailScreen>
 
     TextSpan takeUntil(String needle, TextStyle styleForNeedle) {
       final idx = remaining.indexOf(needle);
-      if (idx < 0) return const TextSpan(text: '', style: base);
+      if (idx < 0) return TextSpan(text: '', style: base);
       final before = remaining.substring(0, idx);
       remaining = remaining.substring(idx + needle.length);
       return TextSpan(children: [
@@ -4630,31 +4653,31 @@ class FieldDetailScreenState extends State<FieldDetailScreen>
           {
             'date': 'Deficient',
             'val':  '${(ps['deficient_pixel_percentage'] as num?)?.toStringAsFixed(1) ?? '0'}%',
-            'delta': '${(ps['deficient_pixel_count'] as num?)?.toInt() ?? 0} px 🔴',
+            'delta': '${(ps['deficient_pixel_count'] as num?)?.toInt() ?? 0} 🔴',
           },
           {
             'date': 'Low',
             'val':  '${(ps['less_pixel_percentage'] as num?)?.toStringAsFixed(1) ?? '0'}%',
-            'delta': '${(ps['less_pixel_count'] as num?)?.toInt() ?? 0} px 🟡',
+            'delta': '${(ps['less_pixel_count'] as num?)?.toInt() ?? 0} 🟡',
           },
           {
             'date': 'Adequate',
             'val':  '${(ps['adequat_pixel_percentage'] as num?)?.toStringAsFixed(1) ?? '0'}%',
-            'delta': '${(ps['adequat_pixel_count'] as num?)?.toInt() ?? 0} px 🟢',
+            'delta': '${(ps['adequat_pixel_count'] as num?)?.toInt() ?? 0} 🟢',
           },
           {
             'date': 'Excellent',
             'val':  '${(ps['excellent_pixel_percentage'] as num?)?.toStringAsFixed(1) ?? '0'}%',
-            'delta': '${(ps['excellent_pixel_count'] as num?)?.toInt() ?? 0} px 💧',
+            'delta': '${(ps['excellent_pixel_count'] as num?)?.toInt() ?? 0} 💧',
           },
           {
             'date': 'Excess',
             'val':  '${(ps['excess_pixel_percentage'] as num?)?.toStringAsFixed(1) ?? '0'}%',
-            'delta': '${(ps['excess_pixel_count'] as num?)?.toInt() ?? 0} px 🔵',
+            'delta': '${(ps['excess_pixel_count'] as num?)?.toInt() ?? 0} 🔵',
           },
           {
             'date': 'Analysis',
-            'val':  '$totalPx px',
+            'val':  '$totalPx',
             'delta': '${startDt.isNotEmpty ? startDt : "–"} → ${endDt.isNotEmpty ? endDt : "–"}',
           },
         ];
@@ -4834,20 +4857,23 @@ class FieldDetailScreenState extends State<FieldDetailScreen>
             padding: const EdgeInsets.fromLTRB(16, 20, 16, 32),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
 
-              // Field Analysis card
-              _sectionCard(
-                header: _cardHeader(Icons.info_outline, 'FIELD ANALYSIS', gradColors),
-                child: apiType == 'pest'
-                    ? _pestDetailRichText(ins, color)
-                    : Text(ins['detail'] as String,
-                        style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w500,
-                          color: AppColors.textDark,
-                          height: 1.6,
-                        )),
-              ),
-              const SizedBox(height: 14),
+              // Field Analysis card — hidden for water/irrigation (info now
+              // covered by the water balance widget below, avoiding duplication)
+              if (apiType != 'water') ...[
+                _sectionCard(
+                  header: _cardHeader(Icons.info_outline, 'FIELD ANALYSIS', gradColors),
+                  child: apiType == 'pest'
+                      ? _pestDetailRichText(ins, color)
+                      : Text(ins['detail'] as String,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w500,
+                            color: AppColors.textDark,
+                            height: 1.6,
+                          )),
+                ),
+                const SizedBox(height: 14),
+              ],
 
               // ── For water: full water balance with daily candle + hourly trend ──
               if (apiType == 'water') ...[

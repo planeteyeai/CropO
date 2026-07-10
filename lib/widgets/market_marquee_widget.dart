@@ -369,7 +369,7 @@ class _MarketMarqueeWidgetState extends State<MarketMarqueeWidget>
       onTap: widget.onTap,
       child: Container(
         width: double.infinity,
-        height: 52,
+        height: 60,
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(14),
           gradient: const LinearGradient(
@@ -466,54 +466,54 @@ class _MarketMarqueeWidgetState extends State<MarketMarqueeWidget>
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         // Colour dot
         Container(
-          width: 6, height: 6,
+          width: 7, height: 7,
           decoration: BoxDecoration(
             shape: BoxShape.circle, color: color,
             boxShadow: [BoxShadow(color: color.withOpacity(0.7), blurRadius: 4)],
           ),
         ),
-        const SizedBox(width: 5),
+        const SizedBox(width: 6),
         // Crop name
         Text(p.crop,
             style: const TextStyle(color: Color(0xFFE8F5E9),
-                fontSize: 9, fontWeight: FontWeight.w800, letterSpacing: 0.3)),
-        const SizedBox(width: 4),
+                fontSize: 13, fontWeight: FontWeight.w800, letterSpacing: 0.3)),
+        const SizedBox(width: 5),
         // Modal price
         Text('₹${p.price.round()}',
             style: const TextStyle(color: Colors.white,
-                fontSize: 10, fontWeight: FontWeight.w900)),
-        const SizedBox(width: 3),
+                fontSize: 15, fontWeight: FontWeight.w900)),
+        const SizedBox(width: 4),
         // Min–Max
         Text('(${p.minPrice.round()}–${p.maxPrice.round()})',
             style: TextStyle(color: Colors.white.withOpacity(0.45),
-                fontSize: 7, fontWeight: FontWeight.w600)),
-        const SizedBox(width: 3),
+                fontSize: 10, fontWeight: FontWeight.w600)),
+        const SizedBox(width: 4),
         // Change badge
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 1),
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
           decoration: BoxDecoration(
             color: color.withOpacity(0.18),
             borderRadius: BorderRadius.circular(4),
             border: Border.all(color: color.withOpacity(0.4), width: 0.5),
           ),
           child: Text('$icon ${pct.toStringAsFixed(1)}%',
-              style: TextStyle(color: color, fontSize: 7,
+              style: TextStyle(color: color, fontSize: 10,
                   fontWeight: FontWeight.w800)),
         ),
         // Market name
         if (p.market.isNotEmpty)
           Padding(
-            padding: const EdgeInsets.only(left: 4),
+            padding: const EdgeInsets.only(left: 5),
             child: Text(p.market,
                 style: TextStyle(color: Colors.white.withOpacity(0.30),
-                    fontSize: 7, fontWeight: FontWeight.w500)),
+                    fontSize: 10, fontWeight: FontWeight.w500)),
           ),
         // Separator
         const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 6),
+          padding: EdgeInsets.symmetric(horizontal: 7),
           child: Text('|',
               style: TextStyle(color: Color(0xFF2E7D32),
-                  fontSize: 12, fontWeight: FontWeight.w100)),
+                  fontSize: 15, fontWeight: FontWeight.w100)),
         ),
       ]),
     );

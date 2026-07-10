@@ -137,6 +137,15 @@ class _DashboardScreenState extends State<DashboardScreen>
   static const double _pathMinDistM  = 50; // only save if path > 50m
   int _autoPathCounter = 0;
 
+  // ── Manual "Start Path / End Path" recording (from Profile panel) ────
+  // While active, GPS fixes accumulate here instead of the auto-idle
+  // recorder above, so the user gets an explicit, deliberate recording
+  // with its own start time, live distance, and an explicit end point.
+  bool _manualPathRecording = false;
+  DateTime? _manualPathStart;
+  double _manualPathDistance = 0.0;
+  final List<LatLng> _manualPathPoints = [];
+
   // ── Footprint trail ──────────────────────────────────────────────
   final List<LatLng> _footprintTrail = [];
   final List<double> _footprintOpacity = [];
@@ -268,6 +277,7 @@ class _DashboardScreenState extends State<DashboardScreen>
   bool _showFarmerGreeting = false;  // hi bubble from bottom bar
   bool _showAppTour        = false;  // app tour
   final bool _showPostTourAnim   = false;  // health GIF shown 2-3s after tour ends
+  bool _showTodaysPlanIntro = false; // Today's Plan card shown once, right after tour
 
   // ── Tour spotlight GlobalKeys — used to get exact render positions ─
   final GlobalKey _tourKeyActiveField = GlobalKey();
@@ -1149,10 +1159,11 @@ class _DashboardScreenState extends State<DashboardScreen>
         _showLayerTiles = false;
         _showMiniMapInset = true;
         _clearFieldPixelPopup();
-        // Keep FARM STATUS cluster open so user can toggle layer off after panning.
+        // Keep the FARM STATUS trigger button visible, but do NOT force the
+        // radial layer picker back open — it was just deliberately closed
+        // by the tap that applied this layer. User taps FARM STATUS again
+        // to reopen the picker and change/switch off the layer.
         _showClusterFabs = true;
-        _openCluster = 'map_layers';
-        _activeClusterIdx = _clusterCycle.indexOf('map_layers'); // sync single-FAB
       });
       _scheduleLayerTileReveal();
 
@@ -1650,11 +1661,29 @@ class _DashboardScreenState extends State<DashboardScreen>
           // Walking animation when speed > 0.5 m/s
           _isMoving = (pos.speed) > 0.5;
           _distance = dist;
+
+          // ── Manual path recording — accumulate live distance ─────
+          if (_manualPathRecording) {
+            if (_manualPathPoints.isEmpty) {
+              _manualPathPoints.add(newPos);
+            } else {
+              final last = _manualPathPoints.last;
+              final segM = _calcDistanceM(
+                  last.latitude, last.longitude, newPos.latitude, newPos.longitude);
+              if (segM >= 3) {
+                _manualPathPoints.add(newPos);
+                _manualPathDistance += segM;
+              }
+            }
+          }
         });
         // Refresh weather using actual GPS on first fix
         if (isFirst) _fetchWeather(pos.latitude, pos.longitude);
 
         // ── Auto GPS path recording ─────────────────────────────────
+        // Paused while a manual "Start Path" session is running so the
+        // two recorders never fight over the same GPS fixes.
+        if (_manualPathRecording) return;
         final isMovingNow = (pos.speed) > 0.5;
         if (isMovingNow) {
           final newPt = LatLng(pos.latitude, pos.longitude);
@@ -1696,6 +1725,38 @@ class _DashboardScreenState extends State<DashboardScreen>
         }
       });
     } catch (_) {}
+  }
+
+  // ── Manual "Start Path" / "End Path" control (Profile → Path Log) ────
+  void _startManualPathRecording() {
+    setState(() {
+      _manualPathRecording = true;
+      _manualPathStart = DateTime.now();
+      _manualPathDistance = 0.0;
+      _manualPathPoints.clear();
+      if (_userPos != null) _manualPathPoints.add(_userPos!);
+    });
+  }
+
+  Future<void> _stopManualPathRecording() async {
+    if (!_manualPathRecording) return;
+    final points = List<LatLng>.from(_manualPathPoints);
+    final start  = _manualPathStart ?? DateTime.now();
+    final dist   = _manualPathDistance;
+    setState(() {
+      _manualPathRecording = false;
+      _manualPathStart = null;
+      _manualPathDistance = 0.0;
+      _manualPathPoints.clear();
+    });
+    if (points.length < 2) return; // nothing meaningful walked
+    await PathLogService.savePath(PathLogEntry(
+      id:         'manual_${DateTime.now().millisecondsSinceEpoch}',
+      timestamp:  start,
+      distanceM:  dist,
+      points:     points.map((ll) => [ll.latitude, ll.longitude]).toList(),
+      label:      'Recorded Path',
+    ));
   }
 
   double _calcBearing(
@@ -3014,6 +3075,11 @@ class _DashboardScreenState extends State<DashboardScreen>
               longestStreak: widget.longestStreak,
               loggingOut:    _loggingOut,
               currentField:  widget.field,
+              isPathRecording:        _manualPathRecording,
+              pathRecordingStartTime: _manualPathStart,
+              pathRecordingDistanceM: _manualPathDistance,
+              onStartPathRecording:   _startManualPathRecording,
+              onStopPathRecording:    _stopManualPathRecording,
               onClose: () => setState(() => _showProfile = false),
               onLogout: () async {
                 setState(() => _loggingOut = true);
@@ -3166,6 +3232,21 @@ class _DashboardScreenState extends State<DashboardScreen>
             onComplete: () {
               _tourCloseClusterFabs();
               if (mounted) setState(() => _showAppTour = false);
+              // Give the dashboard a beat to settle, then introduce Today's
+              // Plan — it later "minimizes" into the profile avatar.
+              Future.delayed(const Duration(milliseconds: 500), () {
+                if (mounted) setState(() => _showTodaysPlanIntro = true);
+              });
+            },
+          ),
+
+        // ─── TODAY'S PLAN — shown once right after the tour, then
+        //     genie-minimizes into the profile avatar ────────────────
+        if (_showTodaysPlanIntro)
+          _TodaysPlanIntroOverlay(
+            field: widget.field,
+            onDismiss: () {
+              if (mounted) setState(() => _showTodaysPlanIntro = false);
             },
           ),
       ]),
@@ -3369,6 +3450,8 @@ class _FloatingChatbot extends StatefulWidget {
   final List<ActionableAlert> alerts;
   const _FloatingChatbot({
     required this.field,
+    this.weather,
+    this.alerts = const [],
   });
   @override State<_FloatingChatbot> createState() => _FloatingChatbotState();
 }
@@ -3852,6 +3935,11 @@ class _ProfilePanel extends StatefulWidget {
   final Future<void> Function() onLogout;
   final VoidCallback onRegisterFace;
   final FieldModel? currentField;
+  final bool isPathRecording;
+  final DateTime? pathRecordingStartTime;
+  final double pathRecordingDistanceM;
+  final VoidCallback onStartPathRecording;
+  final Future<void> Function() onStopPathRecording;
 
   const _ProfilePanel({
     required this.userName,
@@ -3863,6 +3951,11 @@ class _ProfilePanel extends StatefulWidget {
     required this.onLogout,
     required this.onRegisterFace,
     this.currentField,
+    this.isPathRecording = false,
+    this.pathRecordingStartTime,
+    this.pathRecordingDistanceM = 0.0,
+    required this.onStartPathRecording,
+    required this.onStopPathRecording,
   });
 
   @override
@@ -3878,6 +3971,8 @@ class _ProfilePanelState extends State<_ProfilePanel>
   bool _showSettings   = false;
   List<PathLogEntry> _pathLogs = [];
   bool _pathLogsLoaded = false;
+  Timer? _elapsedTicker;
+  Duration _elapsed = Duration.zero;
 
   String _localeToLanguage(String code) {
     switch (code) {
@@ -3907,12 +4002,53 @@ class _ProfilePanelState extends State<_ProfilePanel>
         .animate(
             CurvedAnimation(parent: _anim, curve: Curves.easeOutCubic));
     _anim.forward();
+
+    if (widget.isPathRecording) _startElapsedTicker();
+  }
+
+  void _startElapsedTicker() {
+    _elapsedTicker?.cancel();
+    _elapsedTicker = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted || widget.pathRecordingStartTime == null) return;
+      setState(() => _elapsed = DateTime.now().difference(widget.pathRecordingStartTime!));
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant _ProfilePanel old) {
+    super.didUpdateWidget(old);
+    if (widget.isPathRecording && !old.isPathRecording) {
+      _startElapsedTicker();
+    } else if (!widget.isPathRecording && old.isPathRecording) {
+      _elapsedTicker?.cancel();
+      _elapsed = Duration.zero;
+      // Recording just stopped — refresh the saved path list.
+      PathLogService.getPaths().then((logs) {
+        if (mounted) setState(() { _pathLogs = logs; });
+      });
+    }
   }
 
   @override
   void dispose() {
     _anim.dispose();
+    _elapsedTicker?.cancel();
     super.dispose();
+  }
+
+  String _fmtElapsed(Duration d) {
+    final h = d.inHours;
+    final m = d.inMinutes.remainder(60);
+    final s = d.inSeconds.remainder(60);
+    if (h > 0) {
+      return '${h.toString().padLeft(2, '0')}:${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}';
+    }
+    return '${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}';
+  }
+
+  String _fmtDistance(double meters) {
+    if (meters >= 1000) return '${(meters / 1000).toStringAsFixed(2)} km';
+    return '${meters.toStringAsFixed(0)} m';
   }
 
   Future<void> _close() async {
@@ -3946,22 +4082,13 @@ class _ProfilePanelState extends State<_ProfilePanel>
               position: _slide,
               child: SafeArea(
                 child: Container(
-                  width: MediaQuery.of(context).size.width * 0.80,
-                  height: MediaQuery.of(context).size.height - 32,
-                  margin: const EdgeInsets.only(top: 8, right: 8),
-                  decoration: BoxDecoration(
+                  width: MediaQuery.of(context).size.width,
+                  height: MediaQuery.of(context).size.height,
+                  margin: EdgeInsets.zero,
+                  decoration: const BoxDecoration(
                     color: Colors.white,
-                    borderRadius: BorderRadius.circular(28),
-                    boxShadow: [
-                      BoxShadow(
-                          color: Colors.black.withOpacity(0.25),
-                          blurRadius: 30,
-                          offset: const Offset(-4, 4))
-                    ],
                   ),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(28),
-                    child: ListView(
+                  child: ListView(
                       padding: EdgeInsets.zero,
                       children: [
                     // ── Header ─────────────────────────────────
@@ -4023,31 +4150,15 @@ class _ProfilePanelState extends State<_ProfilePanel>
                       ]),
                     ),
 
-                    // ── Stats row ──────────────────────────────
-                    Container(
-                      margin: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                      padding: const EdgeInsets.symmetric(
-                          vertical: 14, horizontal: 12),
-                      decoration: BoxDecoration(
-                        color: AppColors.greenLight,
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Row(
-                          mainAxisAlignment:
-                              MainAxisAlignment.spaceAround,
-                          children: [
-                            _stat('${widget.plotCount}', 'Plots'),
-                            Container(
-                                width: 1,
-                                height: 36,
-                                color: AppColors.borderLight),
-                            _stat(t.active, t.status),
-                            Container(
-                                width: 1,
-                                height: 36,
-                                color: AppColors.borderLight),
-                            _stat('CropEye', t.app),
-                          ]),
+                    // ── Streaks section header ──────────────────
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
+                      child: Text('STREAKS',
+                          style: const TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w900,
+                              color: AppColors.textLight,
+                              letterSpacing: 1.5)),
                     ),
 
                     // ── Streak Card ─────────────────────────────
@@ -4056,19 +4167,85 @@ class _ProfilePanelState extends State<_ProfilePanel>
                       longestStreak: widget.longestStreak,
                     ),
 
-                    // ── TODAY'S PLAN section ─────────────────────
-                    _TodaysPlanSection(field: widget.currentField),
-
                     // ── PATH LOG section ────────────────────────
                     Padding(
                       padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
-                      child: Text(AppStrings.of(context).pathLog,
-                          style: const TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w900,
-                              color: AppColors.textLight,
-                              letterSpacing: 1.5)),
+                      child: Row(children: [
+                        Text(AppStrings.of(context).pathLog,
+                            style: const TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w900,
+                                color: AppColors.textLight,
+                                letterSpacing: 1.5)),
+                        const Spacer(),
+                        GestureDetector(
+                          onTap: widget.isPathRecording
+                              ? () => widget.onStopPathRecording()
+                              : widget.onStartPathRecording,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: widget.isPathRecording
+                                  ? Colors.red.shade50
+                                  : AppColors.primary.withOpacity(0.10),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                  color: widget.isPathRecording
+                                      ? Colors.red.shade300
+                                      : AppColors.primary.withOpacity(0.35)),
+                            ),
+                            child: Row(mainAxisSize: MainAxisSize.min, children: [
+                              Icon(
+                                widget.isPathRecording
+                                    ? Icons.stop_circle_outlined
+                                    : Icons.play_circle_outline,
+                                size: 14,
+                                color: widget.isPathRecording
+                                    ? Colors.red.shade700
+                                    : AppColors.primary,
+                              ),
+                              const SizedBox(width: 5),
+                              Text(
+                                widget.isPathRecording ? 'End Path' : 'Start Path',
+                                style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800,
+                                    color: widget.isPathRecording
+                                        ? Colors.red.shade700
+                                        : AppColors.primary),
+                              ),
+                            ]),
+                          ),
+                        ),
+                      ]),
                     ),
+
+                    // ── Live recording strip: time + distance while active ──
+                    if (widget.isPathRecording)
+                      Container(
+                        margin: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: Colors.red.shade50,
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: Colors.red.shade200),
+                        ),
+                        child: Row(children: [
+                          Container(width: 7, height: 7,
+                              decoration: const BoxDecoration(
+                                  color: Colors.red, shape: BoxShape.circle)),
+                          const SizedBox(width: 8),
+                          Text(_fmtElapsed(_elapsed),
+                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800,
+                                  color: Colors.red.shade700)),
+                          const Spacer(),
+                          Icon(Icons.route_outlined, size: 14, color: Colors.red.shade400),
+                          const SizedBox(width: 4),
+                          Text(_fmtDistance(widget.pathRecordingDistanceM),
+                              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700,
+                                  color: Colors.red.shade700)),
+                        ]),
+                      ),
 
                     if (!_pathLogsLoaded)
                       const Center(child: Padding(
@@ -4105,6 +4282,9 @@ class _ProfilePanelState extends State<_ProfilePanel>
                           ),
                         );
                       }),
+
+                    // ── TODAY'S PLAN section ─────────────────────
+                    _TodaysPlanSection(field: widget.currentField),
 
                     // ── SETTINGS row (tappable → expands) ───────
                     _settingRow(
@@ -4280,7 +4460,6 @@ class _ProfilePanelState extends State<_ProfilePanel>
                     ),
                   ],
                 ),   // ListView
-              ),     // ClipRRect
             ),       // Container (panel)
           ),         // SafeArea
         ),           // SlideTransition
@@ -5006,7 +5185,12 @@ class _WeatherForecastSheetState extends State<_WeatherForecastSheet> {
               const SizedBox(height: 16),
 
               // ── Large blue weather card (35–40% top) ──
-              _HeroWeatherCard(weather: w),
+              _HeroWeatherCard(
+                weather: w,
+                plotName: widget.plotName,
+                fieldLat: widget.fieldLat,
+                fieldLon: widget.fieldLon,
+              ),
               const SizedBox(height: 16),
 
               // ── 4 metric cards in one row ──
@@ -5342,11 +5526,186 @@ class _WeatherBackdrop extends StatelessWidget {
 
 /// Large blue gradient hero card. Left: live Flutter weather animation
 /// (no Lottie). Right: very large temperature + condition.
-class _HeroWeatherCard extends StatelessWidget {
-  final WeatherData weather;
-  const _HeroWeatherCard({required this.weather});
+// ── Tiny ticking analog clock face for the weather card badge ─────────────
+class _MiniAnalogClock extends StatelessWidget {
+  final DateTime time;
+  final double size;
+  const _MiniAnalogClock({required this.time, this.size = 18});
+
   @override
   Widget build(BuildContext context) {
+    return SizedBox(
+      width: size, height: size,
+      child: CustomPaint(painter: _MiniAnalogClockPainter(time)),
+    );
+  }
+}
+
+class _MiniAnalogClockPainter extends CustomPainter {
+  final DateTime time;
+  _MiniAnalogClockPainter(this.time);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    final r = size.width / 2;
+
+    // Face
+    canvas.drawCircle(center, r, Paint()..color = Colors.white.withOpacity(0.92));
+
+    // Tick marks at 12/3/6/9
+    final tickPaint = Paint()
+      ..color = Colors.black.withOpacity(0.35)
+      ..strokeWidth = 0.8;
+    for (int i = 0; i < 12; i += 3) {
+      final angle = i * pi / 6;
+      final outer = Offset(center.dx + r * 0.92 * sin(angle), center.dy - r * 0.92 * cos(angle));
+      final inner = Offset(center.dx + r * 0.75 * sin(angle), center.dy - r * 0.75 * cos(angle));
+      canvas.drawLine(inner, outer, tickPaint);
+    }
+
+    final seconds = time.second + time.millisecond / 1000.0;
+    final minutes = time.minute + seconds / 60.0;
+    final hours   = (time.hour % 12) + minutes / 60.0;
+
+    final hourAngle = hours * pi / 6;
+    final minAngle  = minutes * pi / 30;
+    final secAngle  = seconds * pi / 30;
+
+    void drawHand(double angle, double length, double width, Color color) {
+      final end = Offset(center.dx + length * sin(angle), center.dy - length * cos(angle));
+      canvas.drawLine(center, end, Paint()
+        ..color = color
+        ..strokeWidth = width
+        ..strokeCap = StrokeCap.round);
+    }
+
+    drawHand(hourAngle, r * 0.5, 1.6, Colors.black87);
+    drawHand(minAngle,  r * 0.72, 1.2, Colors.black87);
+    drawHand(secAngle,  r * 0.8, 0.8, const Color(0xFFFF8F00));
+
+    canvas.drawCircle(center, 1.0, Paint()..color = const Color(0xFFFF8F00));
+  }
+
+  @override
+  bool shouldRepaint(_MiniAnalogClockPainter old) => old.time != time;
+}
+
+// ── Reverse geocode helper for the weather card's location chip ──────────
+// Kept local to this file (Dart top-level identifiers with `_` are
+// file-private, so this doesn't clash with the similarly-named helper in
+// side_panels.dart).
+final Map<String, String> _heroGeocodeCache = {};
+
+Future<String> _heroCardReverseGeocode(double lat, double lon) async {
+  final key = '${lat.toStringAsFixed(4)},${lon.toStringAsFixed(4)}';
+  final cached = _heroGeocodeCache[key];
+  if (cached != null) return cached;
+  try {
+    final uri = Uri.parse('https://nominatim.openstreetmap.org/reverse').replace(
+      queryParameters: {'lat': lat.toString(), 'lon': lon.toString(), 'format': 'json'},
+    );
+    final res = await http.get(uri, headers: {'User-Agent': 'CropOApp/1.0'})
+        .timeout(const Duration(seconds: 6));
+    if (res.statusCode == 200) {
+      final data = jsonDecode(res.body) as Map<String, dynamic>;
+      final addr = data['address'] as Map<String, dynamic>?;
+      if (addr != null) {
+        final parts = <String>[];
+        final area = addr['suburb'] ?? addr['hamlet'] ?? addr['neighbourhood'];
+        final village = addr['village'] ?? addr['town'];
+        final district = addr['district'] ?? addr['county'] ?? addr['state_district'];
+        if (area != null) parts.add(area as String);
+        if (village != null) parts.add(village as String);
+        if (district != null) parts.add(district as String);
+        if (parts.isNotEmpty) {
+          final label = parts.take(3).join(', ');
+          _heroGeocodeCache[key] = label;
+          return label;
+        }
+      }
+      final disp = data['display_name'] as String?;
+      if (disp != null && disp.isNotEmpty) {
+        final label = disp.split(',').take(3).join(',').trim();
+        _heroGeocodeCache[key] = label;
+        return label;
+      }
+    }
+  } catch (_) {}
+  return '';
+}
+
+class _HeroWeatherCard extends StatefulWidget {
+  final WeatherData weather;
+  final String plotName;
+  final double? fieldLat;
+  final double? fieldLon;
+  const _HeroWeatherCard({
+    required this.weather,
+    this.plotName = '',
+    this.fieldLat,
+    this.fieldLon,
+  });
+
+  @override
+  State<_HeroWeatherCard> createState() => _HeroWeatherCardState();
+}
+
+class _HeroWeatherCardState extends State<_HeroWeatherCard> {
+  late DateTime _now;
+  Timer? _clockTimer;
+  String? _resolvedLocation;
+
+  @override
+  void initState() {
+    super.initState();
+    _now = DateTime.now();
+    // Tick every second — the analog second-hand needs real per-second motion.
+    _clockTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() => _now = DateTime.now());
+    });
+    _resolveLocation();
+  }
+
+  @override
+  void didUpdateWidget(covariant _HeroWeatherCard old) {
+    super.didUpdateWidget(old);
+    if (old.fieldLat != widget.fieldLat || old.fieldLon != widget.fieldLon) {
+      _resolvedLocation = null;
+      _resolveLocation();
+    }
+  }
+
+  Future<void> _resolveLocation() async {
+    final lat = widget.fieldLat, lon = widget.fieldLon;
+    if (lat == null || lon == null) return;
+    final address = await _heroCardReverseGeocode(lat, lon);
+    if (mounted && address.isNotEmpty) {
+      setState(() => _resolvedLocation = address);
+    }
+  }
+
+  @override
+  void dispose() {
+    _clockTimer?.cancel();
+    super.dispose();
+  }
+
+  String get _timeLabel {
+    final h = _now.hour % 12 == 0 ? 12 : _now.hour % 12;
+    final m = _now.minute.toString().padLeft(2, '0');
+    final ampm = _now.hour < 12 ? 'AM' : 'PM';
+    return '$h:$m $ampm';
+  }
+
+  String get _locationLabel =>
+      (_resolvedLocation != null && _resolvedLocation!.isNotEmpty)
+          ? _resolvedLocation!
+          : widget.plotName;
+
+  @override
+  Widget build(BuildContext context) {
+    final weather = widget.weather;
     final cardH = (MediaQuery.of(context).size.height * 0.30).clamp(190.0, 280.0);
     return Container(
       height: cardH,
@@ -5374,6 +5733,45 @@ class _HeroWeatherCard extends StatelessWidget {
           decoration: BoxDecoration(
             shape: BoxShape.circle,
             color: Colors.white.withOpacity(0.12)))),
+        // Top-left: current time (ticking analog clock)
+        Positioned(
+          top: 18, left: 20,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(
+              color: Colors.black.withOpacity(0.22),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              _MiniAnalogClock(time: _now, size: 18),
+              const SizedBox(width: 5),
+              Text(_timeLabel,
+                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Colors.white)),
+            ]),
+          ),
+        ),
+        // Top-right: plot location
+        if (_locationLabel.isNotEmpty)
+          Positioned(
+            top: 18, right: 20,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: MediaQuery.of(context).size.width * 0.45),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                decoration: BoxDecoration(
+                  color: Colors.black.withOpacity(0.22),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  const Icon(Icons.location_on_rounded, size: 12, color: Colors.white),
+                  const SizedBox(width: 4),
+                  Flexible(child: Text(_locationLabel,
+                      maxLines: 1, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Colors.white))),
+                ]),
+              ),
+            ),
+          ),
         // Content
         Padding(
           padding: const EdgeInsets.all(22),
@@ -5770,6 +6168,192 @@ class _SegmentedControl extends StatelessWidget {
 //  Shows applied recommendations + AI-generated daily tasks for the field.
 // ═══════════════════════════════════════════════════════════════════════════
 
+// ═══════════════════════════════════════════════════════════════════════════
+//  TODAY'S PLAN — INTRO OVERLAY
+//  Shown once, right after the app tour finishes. After a short hold (or a
+//  tap), it "genie-minimizes" — shrinking and sliding into the profile
+//  avatar, like an iOS app minimizing into the dock — to hint that the full
+//  plan lives in Profile → Today's Plan from then on.
+// ═══════════════════════════════════════════════════════════════════════════
+class _TodaysPlanIntroOverlay extends StatefulWidget {
+  final FieldModel? field;
+  final VoidCallback onDismiss;
+  const _TodaysPlanIntroOverlay({required this.field, required this.onDismiss});
+
+  @override
+  State<_TodaysPlanIntroOverlay> createState() => _TodaysPlanIntroOverlayState();
+}
+
+class _TodaysPlanIntroOverlayState extends State<_TodaysPlanIntroOverlay>
+    with TickerProviderStateMixin {
+  late final AnimationController _inCtrl;
+  late final AnimationController _outCtrl;
+  bool _dismissing = false;
+  Timer? _autoTimer;
+
+  static const double _cardW = 300;
+  static const double _cardH = 300;
+
+  @override
+  void initState() {
+    super.initState();
+    _inCtrl  = AnimationController(vsync: this, duration: const Duration(milliseconds: 420))..forward();
+    _outCtrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 480));
+    _autoTimer = Timer(const Duration(seconds: 6), _dismiss);
+  }
+
+  @override
+  void dispose() {
+    _inCtrl.dispose();
+    _outCtrl.dispose();
+    _autoTimer?.cancel();
+    super.dispose();
+  }
+
+  void _dismiss() {
+    if (_dismissing) return;
+    _autoTimer?.cancel();
+    setState(() => _dismissing = true);
+    _outCtrl.forward().whenCompleteOrCancel(() {
+      if (mounted) widget.onDismiss();
+    });
+  }
+
+  List<Map<String, dynamic>> _tasksPreview() {
+    final crop = widget.field?.crop ?? 'Your Crop';
+    return [
+      {
+        'time': '6:00 AM',
+        'task': 'Morning field walk — inspect $crop for pest signs',
+        'color': const Color(0xFFF57C00),
+        'icon': Icons.wb_twilight_rounded,
+      },
+      {
+        'time': '7:00 AM',
+        'task': 'Check soil moisture at root zone before irrigation decision',
+        'color': const Color(0xFF0288D1),
+        'icon': Icons.water_drop_outlined,
+      },
+      {
+        'time': '9:00 AM',
+        'task': 'Foliar spray window open — low wind, optimal humidity',
+        'color': const Color(0xFF2E7D32),
+        'icon': Icons.eco_outlined,
+      },
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final size = MediaQuery.of(context).size;
+    // Target: the profile avatar's on-screen center (top:110, right:16, 54×54).
+    final target = Offset(size.width - 16 - 27, 110 + 27);
+    final startCenter = Offset(size.width / 2, size.height * 0.42);
+
+    return AnimatedBuilder(
+      animation: Listenable.merge([_inCtrl, _outCtrl]),
+      builder: (context, _) {
+        final inT  = Curves.easeOutBack.transform(_inCtrl.value.clamp(0.0, 1.0));
+        final outT = Curves.easeInOutCubic.transform(_outCtrl.value);
+
+        final scale = _dismissing
+            ? (1.0 - outT * 0.96)
+            : (0.82 + 0.18 * inT);
+        final opacity = _dismissing
+            ? (1.0 - outT).clamp(0.0, 1.0)
+            : inT.clamp(0.0, 1.0);
+        final backdropOpacity = _dismissing
+            ? (0.55 * (1 - outT))
+            : (0.55 * _inCtrl.value).clamp(0.0, 0.55);
+        final center = _dismissing
+            ? Offset.lerp(startCenter, target, outT)!
+            : startCenter;
+
+        return Positioned.fill(
+          child: Stack(children: [
+            Positioned.fill(child: GestureDetector(
+              onTap: _dismiss,
+              child: Container(color: Colors.black.withOpacity(backdropOpacity)),
+            )),
+            Positioned(
+              left: center.dx - _cardW / 2,
+              top:  center.dy - _cardH / 2,
+              width: _cardW,
+              child: IgnorePointer(
+                ignoring: _dismissing,
+                child: Opacity(
+                  opacity: opacity,
+                  child: Transform.scale(scale: scale, child: _buildCard()),
+                ),
+              ),
+            ),
+          ]),
+        );
+      },
+    );
+  }
+
+  Widget _buildCard() {
+    final tasks = _tasksPreview();
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(22),
+        boxShadow: [BoxShadow(
+            color: Colors.black.withOpacity(0.25),
+            blurRadius: 30, offset: const Offset(0, 12))],
+      ),
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Container(width: 30, height: 30,
+              decoration: const BoxDecoration(color: Color(0xFF1B5E20), shape: BoxShape.circle),
+              child: const Center(child: Text('📋', style: TextStyle(fontSize: 14)))),
+          const SizedBox(width: 10),
+          const Expanded(child: Text("TODAY'S PLAN",
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900,
+                  color: AppColors.textDark, letterSpacing: 0.8))),
+          GestureDetector(onTap: _dismiss,
+              child: const Icon(Icons.close_rounded, size: 18, color: AppColors.textLight)),
+        ]),
+        const SizedBox(height: 4),
+        const Text('Your AI daily tasks are ready',
+            style: TextStyle(fontSize: 11.5, color: AppColors.textLight, fontWeight: FontWeight.w600)),
+        const SizedBox(height: 14),
+        ...tasks.map((t) => Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Container(width: 26, height: 26, margin: const EdgeInsets.only(top: 1),
+                decoration: BoxDecoration(
+                    color: (t['color'] as Color).withOpacity(0.12), shape: BoxShape.circle),
+                child: Icon(t['icon'] as IconData, size: 14, color: t['color'] as Color)),
+            const SizedBox(width: 10),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(t['time'] as String,
+                  style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: t['color'] as Color)),
+              const SizedBox(height: 2),
+              Text(t['task'] as String,
+                  style: const TextStyle(fontSize: 12, color: AppColors.textDark, height: 1.3)),
+            ])),
+          ]),
+        )),
+        const SizedBox(height: 4),
+        GestureDetector(
+          onTap: _dismiss,
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            decoration: BoxDecoration(
+                color: AppColors.primary.withOpacity(0.08), borderRadius: BorderRadius.circular(12)),
+            child: const Center(child: Text('View full plan in Profile',
+                style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: AppColors.primary))),
+          ),
+        ),
+      ]),
+    );
+  }
+}
+
 class _TodaysPlanSection extends StatelessWidget {
   final FieldModel? field;
   const _TodaysPlanSection({this.field});
@@ -6036,11 +6620,8 @@ class _StreakCardState extends State<_StreakCard>
   @override
   Widget build(BuildContext context) {
     final streak  = widget.streak;
-    final longest = widget.longestStreak;
     final emoji   = StreakService.streakEmoji(streak);
     final label   = StreakService.streakLabel(streak);
-    final next    = _nextMilestone(streak);
-    final prog    = _progress(streak);
 
     // Colour theme: cold (grey) when no streak, warm (orange→red) as it grows
     final Color cardBg;
@@ -6066,191 +6647,69 @@ class _StreakCardState extends State<_StreakCard>
 
     return Container(
       margin: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: BoxDecoration(
         color: cardBg,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(18),
         border: Border.all(
           color: streak > 0 ? flameColor.withOpacity(0.35) : Colors.grey.shade200,
           width: 1.5,
         ),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      child: Row(
         children: [
-          // ── Top row: flame + count + label ───────────────────────
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
-            child: Row(
-              children: [
-                // Animated flame emoji
-                AnimatedBuilder(
-                  animation: _glow,
-                  builder: (_, child) => Transform.scale(
-                    scale: streak > 0 ? (0.92 + 0.08 * _glow.value) : 1.0,
-                    child: child,
-                  ),
-                  child: Text(emoji,
-                      style: TextStyle(
-                          fontSize: streak > 0 ? 36 : 28)),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          Text(
-                            '$streak',
-                            style: TextStyle(
-                              fontSize: 32,
-                              fontWeight: FontWeight.w900,
-                              color: streak > 0 ? textColor : Colors.grey.shade400,
-                              height: 1.0,
-                            ),
-                          ),
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 5, left: 4),
-                            child: Text(
-                              streak == 1 ? 'day' : 'days',
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                                color: textColor.withOpacity(0.7),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 2),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: streak > 0
-                              ? flameColor.withOpacity(0.15)
-                              : Colors.grey.shade200,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(
-                          label,
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w800,
-                            color: streak > 0 ? flameColor : Colors.grey.shade500,
-                            letterSpacing: 0.5,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                // Longest streak pill
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text(
-                      'Best',
-                      style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w700,
-                          color: Colors.grey.shade500),
-                    ),
-                    const SizedBox(height: 2),
-                    Row(
-                      children: [
-                        const Text('🏅', style: TextStyle(fontSize: 14)),
-                        const SizedBox(width: 3),
-                        Text(
-                          '$longest',
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w900,
-                            color: Colors.grey.shade700,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ],
+          // Animated flame emoji
+          AnimatedBuilder(
+            animation: _glow,
+            builder: (_, child) => Transform.scale(
+              scale: streak > 0 ? (0.92 + 0.08 * _glow.value) : 1.0,
+              child: child,
             ),
+            child: Text(emoji, style: TextStyle(fontSize: streak > 0 ? 30 : 24)),
           ),
-
-          // ── Progress bar toward next milestone ────────────────────
-          if (streak < 365) ...[
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    'Next milestone: $next days',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.grey.shade500,
-                    ),
-                  ),
-                  Text(
-                    '$streak/$next',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w800,
-                      color: streak > 0 ? flameColor : Colors.grey.shade400,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(6),
-                child: LinearProgressIndicator(
-                  value: prog.clamp(0.0, 1.0),
-                  minHeight: 7,
-                  backgroundColor: Colors.grey.shade200,
-                  valueColor: AlwaysStoppedAnimation<Color>(
-                    streak > 0 ? flameColor : Colors.grey.shade300,
-                  ),
-                ),
-              ),
-            ),
-          ],
-
-          // ── Milestone chips row ───────────────────────────────────
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
-            child: Row(
-              children: [
-                for (final m in [1, 3, 7, 14, 30, 100, 365])
-                  _MilestoneChip(
-                    days:     m,
-                    achieved: streak >= m,
-                    isCurrent: streak < m &&
-                        (m == _nextMilestone(streak)),
-                    flameColor: flameColor,
-                  ),
-              ],
-            ),
-          ),
-
-          // ── Zero-streak nudge ─────────────────────────────────────
-          if (streak == 0)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-              child: Text(
-                '🌱 Open the app every day to build your streak!',
+          const SizedBox(width: 12),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(
+                '$streak',
                 style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: Colors.grey.shade500,
+                  fontSize: 26,
+                  fontWeight: FontWeight.w900,
+                  color: streak > 0 ? textColor : Colors.grey.shade400,
+                  height: 1.0,
                 ),
               ),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4, left: 4),
+                child: Text(
+                  streak == 1 ? 'day streak' : 'days streak',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: textColor.withOpacity(0.7),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const Spacer(),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(
+              color: streak > 0 ? flameColor.withOpacity(0.15) : Colors.grey.shade200,
+              borderRadius: BorderRadius.circular(8),
             ),
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 10.5,
+                fontWeight: FontWeight.w800,
+                color: streak > 0 ? flameColor : Colors.grey.shade500,
+                letterSpacing: 0.4,
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -6390,7 +6849,7 @@ class _StreakToastState extends State<_StreakToast>
     if (s == 30)      return 'One month streak! Legendary! 🏆';
     if (s < 100)      return '$s days! Your crops feel the love 💎';
     if (s == 100)     return '100 DAYS! Diamond farmer! 💎👑';
-    if (s >= 365)     return "365 days! You're a CropEye Legend! 🏆";
+    if (s >= 365)     return "365 days! You're a Crop O Legend! 🏆";
     return '$s day streak! Incredible! 🔥';
   }
 
