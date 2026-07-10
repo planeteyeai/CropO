@@ -693,10 +693,8 @@ class _WarehouseListPage extends StatelessWidget {
       itemBuilder: (_, i) {
         if (i == 0) return _WarehouseOwnersList(warehouses: warehouses, loading: loading);
         if (i == 1) {
-          if (mapLoading) {
-            return const Padding(padding: EdgeInsets.symmetric(vertical: 16),
+          if (mapLoading) return const Padding(padding: EdgeInsets.symmetric(vertical: 16),
             child: Center(child: CircularProgressIndicator(color: AppColors.primary)));
-          }
           if (mapError != null) return const SizedBox.shrink();
           if (mapResults.isEmpty) return const SizedBox.shrink();
           return const SizedBox.shrink();
@@ -721,10 +719,8 @@ class _WarehouseOwnersList extends StatelessWidget {
       builder: (_) => _WarehouseOwnerDetailSheet(warehouse: w));
   @override
   Widget build(BuildContext context) {
-    if (loading) {
-      return const Padding(padding: EdgeInsets.all(24),
+    if (loading) return const Padding(padding: EdgeInsets.all(24),
       child: Center(child: CircularProgressIndicator(color: AppColors.primary)));
-    }
     if (warehouses.isEmpty) return const SizedBox.shrink();
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Padding(padding: const EdgeInsets.fromLTRB(4, 4, 4, 8),
@@ -931,29 +927,23 @@ class _VehicleListPageState extends State<_VehicleListPage> {
           content: Text('Booking request sent! Check My Bookings tab.'),
           backgroundColor: Color(0xFF2E7D32)));
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text(ApiService.friendlyError(e)), backgroundColor: Colors.red));
-      }
     } finally { if (mounted) setState(() => _bookingAssetId = null); }
   }
   @override
   Widget build(BuildContext context) {
     if (_loadingV) return const Center(child: CircularProgressIndicator(color: _blue));
-    if (_errorV != null) {
-      return Center(child: Padding(padding: const EdgeInsets.all(24),
+    if (_errorV != null) return Center(child: Padding(padding: const EdgeInsets.all(24),
         child: Text(_errorV!, textAlign: TextAlign.center,
             style: const TextStyle(color: Colors.red))));
-    }
-    if (_vehicles.isEmpty) {
-      return const Center(child: Column(mainAxisSize: MainAxisSize.min,
+    if (_vehicles.isEmpty) return const Center(child: Column(mainAxisSize: MainAxisSize.min,
         children: [
           Text('🚛', style: TextStyle(fontSize: 48)),
           SizedBox(height: 12),
           Text('No vehicles available', style: TextStyle(fontSize: 15,
               fontWeight: FontWeight.w700, color: Colors.black54)),
         ]));
-    }
     return RefreshIndicator(onRefresh: _loadVehicles, color: _blue,
       child: ListView.builder(
         padding: const EdgeInsets.all(14),
@@ -1047,6 +1037,7 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
   bool    _loading   = true;
   String? _error;
   final Set<int> _cancellingIds = {};
+  final Set<int> _respondingIds = {};
 
   @override
   void initState() {
@@ -1081,19 +1072,19 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
       }
       if (mounted) setState(() { _all = list; _loading = false; });
     } catch (e) {
-      if (mounted) {
-        setState(() {
+      if (mounted) setState(() {
         _error = ApiService.friendlyError(e); _loading = false; });
-      }
     }
   }
 
   List<Map<String,dynamic>> get _pending  =>
-      _all.where((b) => b['status'] == 'pending').toList();
+      _all.where((b) => const {'pending', 'quoted', 'awaiting_confirmation'}
+          .contains(b['status'])).toList();
   List<Map<String,dynamic>> get _accepted =>
       _all.where((b) => b['status'] == 'accepted').toList();
   List<Map<String,dynamic>> get _other    =>
-      _all.where((b) => b['status'] != 'pending' && b['status'] != 'accepted').toList();
+      _all.where((b) => !const {'pending', 'quoted', 'awaiting_confirmation', 'accepted'}
+          .contains(b['status'])).toList();
 
   Future<void> _cancel(Map<String,dynamic> b) async {
     final id = (b['id'] is num) ? (b['id'] as num).toInt() : null;
@@ -1112,10 +1103,8 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
           backgroundColor: _green, behavior: SnackBarBehavior.floating));
       _load();
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text(ApiService.friendlyError(e)), backgroundColor: Colors.red));
-      }
     } finally {
       if (mounted) setState(() => _cancellingIds.remove(id));
     }
@@ -1137,11 +1126,54 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
     ));
   }
 
+  // ── Respond to a warehouse/provider's price quote (Step 3) ────────────────
+  Future<void> _respondToQuote(Map<String,dynamic> b, {required bool book}) async {
+    final id = (b['id'] is num) ? (b['id'] as num).toInt() : null;
+    if (id == null) return;
+    final type = b['type']?.toString() ?? 'rack';
+    setState(() => _respondingIds.add(id));
+    try {
+      if (type == 'vehicle') {
+        await ApiService.respondToVehicleQuote(bookingId: id, book: book);
+      } else {
+        await ApiService.respondToRackQuote(bookingId: id, book: book);
+      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(book
+            ? 'Booking requested — waiting for the warehouse to confirm.'
+            : 'Quote declined.'),
+        backgroundColor: book ? _green : Colors.red.shade700,
+        behavior: SnackBarBehavior.floating));
+      _load();
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(ApiService.friendlyError(e)), backgroundColor: Colors.red));
+    } finally {
+      if (mounted) setState(() => _respondingIds.remove(id));
+    }
+  }
+
+  void _confirmRejectQuote(Map<String,dynamic> b) {
+    showDialog(context: context, builder: (_) => AlertDialog(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      title: const Text('Decline Quote', style: TextStyle(fontWeight: FontWeight.w900)),
+      content: const Text('Decline this price and close the request?'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Go back')),
+        ElevatedButton(
+          onPressed: () { Navigator.pop(context); _respondToQuote(b, book: false); },
+          style: ElevatedButton.styleFrom(backgroundColor: Colors.red,
+              foregroundColor: Colors.white),
+          child: const Text('Decline')),
+      ],
+    ));
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_loading) return const Center(child: CircularProgressIndicator(color: _purple));
-    if (_error != null) {
-      return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+    if (_error != null) return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
       const Text('⚠️', style: TextStyle(fontSize: 36)),
       const SizedBox(height: 8),
       Text(_error!, textAlign: TextAlign.center,
@@ -1152,7 +1184,6 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
               foregroundColor: Colors.white),
           child: const Text('Retry')),
     ]));
-    }
 
     return Column(children: [
       Container(color: _purple, child: TabBar(
@@ -1174,8 +1205,7 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
   }
 
   Widget _bookingList(List<Map<String,dynamic>> items, {required bool isPending}) {
-    if (items.isEmpty) {
-      return RefreshIndicator(onRefresh: _load,
+    if (items.isEmpty) return RefreshIndicator(onRefresh: _load,
       child: ListView(padding: const EdgeInsets.all(24), children: [
         Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
           const Text('📋', style: TextStyle(fontSize: 40)),
@@ -1185,7 +1215,6 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
                   fontWeight: FontWeight.w700)),
         ])),
       ]));
-    }
     return RefreshIndicator(onRefresh: _load, color: _purple,
       child: ListView.builder(
         padding: const EdgeInsets.all(14),
@@ -1199,17 +1228,24 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
     final status    = b['status']?.toString() ?? 'pending';
     final id        = (b['id'] is num) ? (b['id'] as num).toInt() : null;
     final cancelling = id != null && _cancellingIds.contains(id);
+    final responding = id != null && _respondingIds.contains(id);
     final color = status == 'accepted'  ? _green
         : status == 'rejected'  ? Colors.red.shade700
         : status == 'cancelled' ? Colors.grey
+        : status == 'quoted'    ? const Color(0xFF7B1FA2)
+        : status == 'awaiting_confirmation' ? _blue
         : const Color(0xFFFF8F00);
     final title = isVehicle
         ? (b['vehicle_number']?.toString() ?? '—')
         : (b['rack_code']?.toString()       ?? '—');
     final provider    = b['provider_name']?.toString() ?? '';
     final providerNote= (isVehicle ? b['provider_note'] : b['owner_note'])?.toString() ?? '';
+    final cropName    = b['crop_name']?.toString() ?? '';
     final estPrice    = b['estimated_price'];
     final confPrice   = b['confirmed_price'];
+    final originalPrice   = b['original_price'];
+    final discountedPrice = b['discounted_price'];
+    final finalPrice      = b['final_price'];
     final date        = b['booking_date']?.toString() ?? '';
     final from        = b['start_time']?.toString()   ?? '';
     final to          = b['end_time']?.toString()     ?? '';
@@ -1242,7 +1278,7 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
                     border: Border.all(color: color.withOpacity(0.3))),
                 child: Text(status.toUpperCase(),
                     style: TextStyle(fontSize: 9, fontWeight: FontWeight.w900, color: color))),
-              if (isPending && id != null) ...[
+              if (status == 'pending' && id != null) ...[
                 const SizedBox(height: 5),
                 GestureDetector(
                   onTap: cancelling ? null : () => _confirmCancel(b),
@@ -1265,21 +1301,104 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
             Text([if (date.isNotEmpty) date, if (from.isNotEmpty) '$from – $to'].join('  ·  '),
                 style: const TextStyle(fontSize: 11, color: Colors.black45)),
           ],
-          // Price info for rack bookings
-          if (!isVehicle && (estPrice != null || confPrice != null)) ...[
+          // Crop name
+          if (cropName.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Row(children: [
+              const Icon(Icons.grass_rounded, size: 13, color: Colors.black45),
+              const SizedBox(width: 5),
+              Text(cropName, style: const TextStyle(fontSize: 11.5,
+                  fontWeight: FontWeight.w700, color: Colors.black54)),
+            ]),
+          ],
+          // Price info — quote (original/discounted/final) takes priority
+          // over the plain estimate/confirmed pair once a quote exists.
+          if (!isVehicle && (originalPrice != null || estPrice != null || confPrice != null)) ...[
             const SizedBox(height: 8),
-            Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-              decoration: BoxDecoration(color: _green.withOpacity(0.05),
+            Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(color: color.withOpacity(0.05),
                   borderRadius: BorderRadius.circular(8)),
-              child: Row(children: [
-                const Icon(Icons.currency_rupee_rounded, size: 13, color: _green),
-                const SizedBox(width: 6),
-                if (confPrice != null)
-                  Text('Confirmed: ₹$confPrice', style: const TextStyle(
-                      fontSize: 11, fontWeight: FontWeight.w800, color: _green))
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                if (originalPrice != null) ...[
+                  Row(children: [
+                    const Icon(Icons.currency_rupee_rounded, size: 13, color: Color(0xFF7B1FA2)),
+                    const SizedBox(width: 6),
+                    if (discountedPrice != null) ...[
+                      Text('₹$originalPrice',
+                          style: const TextStyle(fontSize: 11, color: Colors.black38,
+                              decoration: TextDecoration.lineThrough)),
+                      const SizedBox(width: 6),
+                      Text('₹$discountedPrice quoted',
+                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w900,
+                              color: Color(0xFF7B1FA2))),
+                    ] else
+                      Text('₹$originalPrice quoted',
+                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w900,
+                              color: Color(0xFF7B1FA2))),
+                  ]),
+                  if (finalPrice != null && status == 'awaiting_confirmation') ...[
+                    const SizedBox(height: 3),
+                    Text('You booked at ₹$finalPrice',
+                        style: TextStyle(fontSize: 10.5, color: Colors.blue.shade700,
+                            fontWeight: FontWeight.w700)),
+                  ],
+                ] else if (confPrice != null)
+                  Row(children: [
+                    const Icon(Icons.currency_rupee_rounded, size: 13, color: _green),
+                    const SizedBox(width: 6),
+                    Text('Confirmed: ₹$confPrice', style: const TextStyle(
+                        fontSize: 11, fontWeight: FontWeight.w800, color: _green)),
+                  ])
                 else if (estPrice != null)
-                  Text('Estimated: ₹$estPrice',
-                      style: const TextStyle(fontSize: 11, color: Colors.black54)),
+                  Row(children: [
+                    const Icon(Icons.currency_rupee_rounded, size: 13, color: Colors.black45),
+                    const SizedBox(width: 6),
+                    Text('Estimated: ₹$estPrice',
+                        style: const TextStyle(fontSize: 11, color: Colors.black54)),
+                  ]),
+              ])),
+          ],
+          // Quote response — Book or Decline (Step 3)
+          if (status == 'quoted' && id != null) ...[
+            const SizedBox(height: 10),
+            Row(children: [
+              Expanded(child: OutlinedButton(
+                onPressed: responding ? null : () => _confirmRejectQuote(b),
+                style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.red.shade700,
+                    side: BorderSide(color: Colors.red.shade300),
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
+                child: const Text('Decline', style: TextStyle(
+                    fontWeight: FontWeight.w800, fontSize: 13)))),
+              const SizedBox(width: 10),
+              Expanded(flex: 2, child: ElevatedButton(
+                onPressed: responding ? null : () => _respondToQuote(b, book: true),
+                style: ElevatedButton.styleFrom(
+                    backgroundColor: _green, foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
+                child: responding
+                    ? const SizedBox(width: 18, height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                    : const Text('Book', style: TextStyle(
+                        fontWeight: FontWeight.w900, fontSize: 13)))),
+            ]),
+          ],
+          // Awaiting confirmation banner
+          if (status == 'awaiting_confirmation') ...[
+            const SizedBox(height: 8),
+            Container(width: double.infinity, padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(color: _blue.withOpacity(0.08),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: _blue.withOpacity(0.3))),
+              child: Row(children: [
+                const Icon(Icons.hourglass_top_rounded, size: 16, color: _blue),
+                const SizedBox(width: 8),
+                const Expanded(child: Text(
+                    'Waiting for the warehouse to confirm your booking.',
+                    style: TextStyle(fontSize: 11, height: 1.4,
+                        fontWeight: FontWeight.w700, color: _blue))),
               ])),
           ],
           // Provider note
@@ -1312,7 +1431,7 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
                 Expanded(child: Text(
                   status == 'accepted'
                       ? 'Booking accepted! The provider will contact you.'
-                      : 'Booking rejected.${providerNote.isNotEmpty ? " $providerNote" : ""}',
+                      : 'Booking rejected.${(status == "rejected" && b["rejected_by"] == "farmer") ? "" : (providerNote.isNotEmpty ? " $providerNote" : "")}',
                   style: TextStyle(fontSize: 11, height: 1.4,
                       fontWeight: FontWeight.w700,
                       color: status == 'accepted'
@@ -3018,6 +3137,8 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
   double get _baseRate { final v = widget.warehouse['base_rate_per_ton_per_day']; return v is num ? v.toDouble() : double.tryParse(v?.toString() ?? '') ?? 0; }
   double get _coldPrem { final v = widget.warehouse['cold_premium_per_ton_per_day']; return v is num ? v.toDouble() : double.tryParse(v?.toString() ?? '') ?? 0; }
   int    get _minDays  { final v = widget.warehouse['min_storage_days']; return v is num ? v.toInt() : int.tryParse(v?.toString() ?? '') ?? 0; }
+  String get _license  => widget.warehouse['license_number']?.toString() ?? '';
+  String get _certification => widget.warehouse['certification_details']?.toString() ?? '';
   bool   get _hasPricing => _baseRate > 0;
   double get _effectiveRate => _baseRate + (_isCold ? _coldPrem : 0);
   double get _estimatedTotal => _effectiveRate * _calcTons * _calcDays;
@@ -3127,7 +3248,8 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
   // ── Actions ───────────────────────────────────────────────────────────────
 
   Future<void> _requestRack(Map<String,dynamic> rack,
-      {double? quantityTons, int? durationDays}) async {
+      {String? cropName, double? quantityTons, int? durationDays,
+       double? distanceKm, bool? coldStorage}) async {
     final id = rack['id'] is int ? rack['id'] as int
         : int.tryParse(rack['id']?.toString() ?? '');
     if (id == null) return;
@@ -3137,21 +3259,21 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
           ? _effectiveRate * quantityTons * durationDays : null;
       final res = await ApiService.createRackBookingV2(
         rackId: id, farmerNote: '',
+        cropName: cropName,
         quantityTons: quantityTons, durationDays: durationDays,
+        distanceKm: distanceKm, coldStorage: coldStorage,
         estimatedPrice: estPrice,
       );
       if (!mounted) return;
       final ok = res['success'] == true;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(ok ? 'Booking request sent!' : res['message']?.toString() ?? 'Failed'),
+        content: Text(ok ? 'Quotation requested! The warehouse will send you a price.' : res['message']?.toString() ?? 'Failed'),
         backgroundColor: ok ? _green : Colors.red));
       if (ok) { _loadRacks(); _loadBookings(); }
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text(ApiService.friendlyError(e)),
           backgroundColor: Colors.red.shade700));
-      }
     } finally {
       if (mounted) setState(() => _pendingBookings.remove(id));
     }
@@ -3174,10 +3296,8 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
           backgroundColor: _green, behavior: SnackBarBehavior.floating));
       _loadBookings();
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text(ApiService.friendlyError(e)), backgroundColor: Colors.red));
-      }
     } finally {
       if (mounted) setState(() => _cancellingIds.remove(id));
     }
@@ -3272,7 +3392,7 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
           // ── INFO ──────────────────────────────────────────────────────
           SingleChildScrollView(padding: const EdgeInsets.all(16),
             child: Column(children: [
-              // Details card
+              // Details card — everything about the warehouse, nothing else
               _infoCard(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(children: [
                   Container(width: 48, height: 48,
@@ -3297,83 +3417,15 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
                 const Divider(height: 20),
                 if (_location.isNotEmpty) _row(Icons.location_on_rounded, _location),
                 if (_phone.isNotEmpty)    _row(Icons.phone_rounded, _phone),
+                if (_license.isNotEmpty)  _row(Icons.verified_user_rounded, 'License: $_license'),
                 if (_gst.isNotEmpty)      _row(Icons.receipt_long_rounded, 'GST: $_gst'),
+                if (_certification.isNotEmpty)
+                  _row(Icons.workspace_premium_rounded, _certification),
                 if (_minDays > 0)         _row(Icons.calendar_today_rounded,
                     'Minimum storage: $_minDays days'),
-              ])),
-              // Price calculator
-              const SizedBox(height: 14),
-              _infoCard(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Row(children: [
-                  Icon(Icons.calculate_rounded, color: _isCold ? _blue : _green, size: 20),
-                  const SizedBox(width: 8),
-                  const Text('Storage Cost Estimate', style: TextStyle(
-                      fontSize: 14, fontWeight: FontWeight.w900, color: Color(0xFF1A1A2E))),
-                ]),
-                const SizedBox(height: 14),
-                // Quantity slider
-                Row(children: [
-                  const Text('Quantity', style: TextStyle(fontSize: 12,
-                      fontWeight: FontWeight.w700, color: Colors.black54)),
-                  const Spacer(),
-                  Text('${_calcTons.toStringAsFixed(1)} tons',
-                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900,
-                          color: _isCold ? _blue : _green)),
-                ]),
-                Slider(
-                  value: _calcTons, min: 0.5, max: 50, divisions: 99,
-                  activeColor: _isCold ? _blue : _green,
-                  inactiveColor: (_isCold ? _blue : _green).withOpacity(0.15),
-                  onChanged: (v) => setState(() =>
-                      _calcTons = double.parse(v.toStringAsFixed(1)))),
-                // Duration slider
-                Row(children: [
-                  const Text('Duration', style: TextStyle(fontSize: 12,
-                      fontWeight: FontWeight.w700, color: Colors.black54)),
-                  const Spacer(),
-                  Text('$_calcDays days',
-                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900,
-                          color: _isCold ? _blue : _green)),
-                ]),
-                Slider(
-                  value: _calcDays.toDouble(), min: 1, max: 90, divisions: 89,
-                  activeColor: _isCold ? _blue : _green,
-                  inactiveColor: (_isCold ? _blue : _green).withOpacity(0.15),
-                  onChanged: (v) => setState(() => _calcDays = v.round())),
-                const SizedBox(height: 8),
-                if (_hasPricing) ...[
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                        color: (_isCold ? _blue : _green).withOpacity(0.05),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                            color: (_isCold ? _blue : _green).withOpacity(0.18))),
-                    child: Column(children: [
-                      _priceRow('Base rate', '₹${_baseRate.toStringAsFixed(0)}/ton/day'),
-                      if (_isCold && _coldPrem > 0)
-                        _priceRow('Cold premium', '+₹${_coldPrem.toStringAsFixed(0)}/ton/day'),
-                      const Divider(height: 12),
-                      _priceRow('Rate', '₹${_effectiveRate.toStringAsFixed(0)}/ton/day', bold: true),
-                      _priceRow(
-                          '${_calcTons.toStringAsFixed(1)}t × $_calcDays days',
-                          '₹${_estimatedTotal.toStringAsFixed(0)}',
-                          bold: true, big: true),
-                    ])),
-                  const SizedBox(height: 6),
-                  const Text('* Estimate only. Final price confirmed by warehouse on acceptance.',
-                      style: TextStyle(fontSize: 10, color: Colors.black38, height: 1.4)),
-                ] else
-                  Container(padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(color: Colors.grey.shade100,
-                          borderRadius: BorderRadius.circular(8)),
-                      child: const Row(children: [
-                        Icon(Icons.info_outline_rounded, size: 13, color: Colors.black38),
-                        SizedBox(width: 8),
-                        Expanded(child: Text(
-                            'Pricing not configured by this warehouse yet.',
-                            style: TextStyle(fontSize: 11, color: Colors.black45))),
-                      ])),
+                if (_hasPricing)          _row(Icons.currency_rupee_rounded,
+                    '₹${_baseRate.toStringAsFixed(0)}/ton/day base rate'
+                    '${_isCold && _coldPrem > 0 ? " (+₹${_coldPrem.toStringAsFixed(0)} cold premium)" : ""}'),
               ])),
             ])),
 
@@ -3428,6 +3480,8 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
   void _showRackBookingSheet(Map<String,dynamic> rack) {
     double sheetTons = _calcTons;
     int    sheetDays = _calcDays;
+    final cropCtrl = TextEditingController();
+    final distCtrl = TextEditingController();
     showModalBottomSheet(
       context: context, isScrollControlled: true,
       backgroundColor: Colors.transparent,
@@ -3439,21 +3493,39 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
             decoration: const BoxDecoration(color: Colors.white,
                 borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
             padding: const EdgeInsets.all(20),
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
+            child: SingleChildScrollView(
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
               Center(child: Container(width: 40, height: 4,
                   decoration: BoxDecoration(color: Colors.grey.shade300,
                       borderRadius: BorderRadius.circular(2)))),
               const SizedBox(height: 14),
               Row(children: [
-                const Icon(Icons.warehouse_rounded, color: _green),
+                const Icon(Icons.request_quote_rounded, color: _green),
                 const SizedBox(width: 8),
-                Expanded(child: Text('Book Rack ${rack['rack_code'] ?? ''}',
+                Expanded(child: Text('Ask Quotation — Rack ${rack['rack_code'] ?? ''}',
                     style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900,
                         color: Color(0xFF1B5E20)))),
                 IconButton(icon: const Icon(Icons.close_rounded),
                     onPressed: () => Navigator.pop(ctx)),
               ]),
-              const SizedBox(height: 10),
+              const SizedBox(height: 4),
+              const Text('Tell the warehouse what you need — they\'ll send back a price.',
+                  style: TextStyle(fontSize: 11.5, color: Colors.black45)),
+              const SizedBox(height: 14),
+              const Text('Crop', style: TextStyle(fontSize: 12,
+                  fontWeight: FontWeight.w700, color: Colors.black54)),
+              const SizedBox(height: 6),
+              TextField(
+                controller: cropCtrl,
+                decoration: InputDecoration(
+                  hintText: 'e.g. Wheat, Onion, Sugarcane',
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                  filled: true, fillColor: const Color(0xFFF5F5F5),
+                ),
+              ),
+              const SizedBox(height: 14),
               Row(children: [
                 const Text('Quantity', style: TextStyle(fontSize: 12,
                     fontWeight: FontWeight.w700, color: Colors.black54)),
@@ -3474,35 +3546,53 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
               Slider(value: sheetDays.toDouble(), min: 1, max: 90, divisions: 89,
                 activeColor: _green, inactiveColor: _green.withOpacity(0.15),
                 onChanged: (v) => ss(() => sheetDays = v.round())),
+              const SizedBox(height: 6),
+              const Text('Distance from your farm (km)', style: TextStyle(fontSize: 12,
+                  fontWeight: FontWeight.w700, color: Colors.black54)),
+              const SizedBox(height: 6),
+              TextField(
+                controller: distCtrl,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: InputDecoration(
+                  hintText: 'e.g. 12',
+                  isDense: true,
+                  suffixText: 'km',
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                  filled: true, fillColor: const Color(0xFFF5F5F5),
+                ),
+              ),
               if (_hasPricing) ...[
-                const SizedBox(height: 4),
+                const SizedBox(height: 12),
                 Container(padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                   decoration: BoxDecoration(color: _green.withOpacity(0.06),
                       borderRadius: BorderRadius.circular(10)),
                   child: Row(children: [
-                    const Icon(Icons.currency_rupee_rounded, size: 14, color: _green),
+                    const Icon(Icons.info_outline_rounded, size: 14, color: _green),
                     const SizedBox(width: 6),
-                    Text('Estimated: ₹${price.toStringAsFixed(0)}',
-                        style: const TextStyle(fontSize: 13,
-                            fontWeight: FontWeight.w900, color: _green)),
+                    Expanded(child: Text('Ballpark: ₹${price.toStringAsFixed(0)} — the warehouse will send you their actual price.',
+                        style: const TextStyle(fontSize: 11.5,
+                            fontWeight: FontWeight.w700, color: _green))),
                   ])),
               ],
-              const SizedBox(height: 14),
+              const SizedBox(height: 16),
               SizedBox(width: double.infinity, child: ElevatedButton(
                 onPressed: () {
                   Navigator.pop(ctx);
-                  _requestRack(rack, quantityTons: sheetTons, durationDays: sheetDays);
+                  _requestRack(rack,
+                      cropName: cropCtrl.text.trim().isEmpty ? null : cropCtrl.text.trim(),
+                      quantityTons: sheetTons, durationDays: sheetDays,
+                      distanceKm: double.tryParse(distCtrl.text.trim()),
+                      coldStorage: _isCold);
                 },
                 style: ElevatedButton.styleFrom(backgroundColor: _green,
                     foregroundColor: Colors.white,
                     padding: const EdgeInsets.symmetric(vertical: 14),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
-                child: Text(_hasPricing
-                    ? 'Request Booking — ₹${price.toStringAsFixed(0)} est.'
-                    : 'Request Booking',
-                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900)))),
+                child: const Text('Ask Quotation',
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900)))),
             ]),
-          ),
+          )),
         );
       }),
     );
@@ -3670,7 +3760,11 @@ class _DetailRackCard extends StatelessWidget {
     final code     = rack['rack_code']?.toString() ?? '--';
     final capacity = rack['capacity_tons']?.toString() ?? '--';
     final status   = rack['status']?.toString().toLowerCase() ?? 'empty';
-    final isEmpty  = status == 'empty';
+    // The per-warehouse racks endpoint returns farmer-facing labels
+    // (available/pending/booked), while other endpoints return raw
+    // backend values (empty/reserved/filled) — accept either so the
+    // "Ask Quotation" button actually shows up.
+    final isEmpty  = status == 'empty' || status == 'available';
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
@@ -3703,7 +3797,7 @@ class _DetailRackCard extends StatelessWidget {
                   ? const SizedBox(width: 14, height: 14,
                       child: CircularProgressIndicator(strokeWidth: 2,
                           color: Colors.white))
-                  : const Text('Request', style: TextStyle(
+                  : const Text('Ask Quotation', style: TextStyle(
                       fontSize: 11, fontWeight: FontWeight.w800)))
           else
             Container(padding: const EdgeInsets.symmetric(

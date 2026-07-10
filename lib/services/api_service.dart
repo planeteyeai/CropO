@@ -1174,6 +1174,7 @@ class ApiService {
   }
 
   /// POST /api/farmers/vehicle-bookings/ — farmer books a warehouse vehicle
+  /// Extended for the quotation workflow: `crop_name`/`distance_km` optional.
   static Future<Map<String, dynamic>> createVehicleBooking({
     required String assetType,    // "warehouse"
     required int assetId,
@@ -1182,6 +1183,8 @@ class ApiService {
     required String startTime,    // "10:00:00"
     required String endTime,      // "12:00:00"
     String farmerNote = '',
+    String? cropName,
+    double? distanceKm,
   }) async {
     if (accessToken == null) {
       throw Exception('Please login as a farmer to book a vehicle');
@@ -1195,6 +1198,8 @@ class ApiService {
       'end_time':      endTime,
       'vehicle_number': vehicleNumber,
       if (farmerNote.isNotEmpty) 'farmer_note': farmerNote,
+      if (cropName != null && cropName.isNotEmpty) 'crop_name': cropName,
+      if (distanceKm != null) 'distance_km': distanceKm,
     };
     var r = await http
         .post(Uri.parse(url), headers: _authHeaders, body: jsonEncode(payload()))
@@ -1283,22 +1288,69 @@ class ApiService {
   }
 
   /// POST /api/farmers/farmer/rack-bookings/  — enhanced with pricing fields, API doc §4.1
+  /// Extended for the quotation workflow (Quotation API doc, Step 1): adds
+  /// `crop_name`, `distance_km`, `cold_storage`. All new fields optional so
+  /// older callers keep working.
   static Future<Map<String,dynamic>> createRackBookingV2({
     required int    rackId,
     String          farmerNote    = '',
+    String?         cropName,
     double?         quantityTons,
     int?            durationDays,
+    double?         distanceKm,
+    bool?           coldStorage,
     double?         estimatedPrice,
   }) async {
     final body = <String,dynamic>{
       'rack_id':     rackId,
       'farmer_note': farmerNote,
+      if (cropName       != null && cropName.isNotEmpty) 'crop_name': cropName,
       if (quantityTons   != null) 'quantity_tons':    quantityTons,
       if (durationDays   != null) 'duration_days':    durationDays,
+      if (distanceKm     != null) 'distance_km':      distanceKm,
+      if (coldStorage    != null) 'cold_storage':     coldStorage,
       if (estimatedPrice != null) 'estimated_price':  estimatedPrice,
     };
     final r = await http.post(
       Uri.parse('$baseUrl/api/farmers/farmer/rack-bookings/'),
+      headers: _authHeaders, body: jsonEncode(body),
+    ).timeout(const Duration(seconds: 20));
+    return _parseNewMap(r);
+  }
+
+  /// POST /api/farmers/farmer/rack-bookings/<id>/respond/ — farmer books or
+  /// rejects a warehouse's quotation. Quotation API doc, Step 3.
+  /// Throws with the server's message on 409 (booking not in `quoted` state).
+  static Future<Map<String,dynamic>> respondToRackQuote({
+    required int    bookingId,
+    required bool   book,        // true = "book", false = "reject"
+    String          reason = '',
+  }) async {
+    final body = <String,dynamic>{
+      'decision': book ? 'book' : 'reject',
+      if (!book && reason.isNotEmpty) 'reason': reason,
+    };
+    final r = await http.post(
+      Uri.parse('$baseUrl/api/farmers/farmer/rack-bookings/$bookingId/respond/'),
+      headers: _authHeaders, body: jsonEncode(body),
+    ).timeout(const Duration(seconds: 20));
+    return _parseNewMap(r);
+  }
+
+  /// POST /api/farmers/vehicle-bookings/<id>/respond/ — farmer books or
+  /// rejects a warehouse/transport's vehicle quotation. Same shape as the
+  /// rack version above. Quotation API doc, vehicle Step 3.
+  static Future<Map<String,dynamic>> respondToVehicleQuote({
+    required int    bookingId,
+    required bool   book,
+    String          reason = '',
+  }) async {
+    final body = <String,dynamic>{
+      'decision': book ? 'book' : 'reject',
+      if (!book && reason.isNotEmpty) 'reason': reason,
+    };
+    final r = await http.post(
+      Uri.parse('$baseUrl/api/farmers/vehicle-bookings/$bookingId/respond/'),
       headers: _authHeaders, body: jsonEncode(body),
     ).timeout(const Duration(seconds: 20));
     return _parseNewMap(r);
@@ -1343,10 +1395,8 @@ class ApiService {
       if (j is List) return j.map((e) => Map<String,dynamic>.from(e as Map)).toList();
       if (j is Map) {
         for (final k in ['data', 'results', 'bookings']) {
-          if (j[k] is List) {
-            return (j[k] as List)
+          if (j[k] is List) return (j[k] as List)
               .map((e) => Map<String,dynamic>.from(e as Map)).toList();
-          }
         }
       }
     } catch (_) {}
@@ -2295,6 +2345,47 @@ class WarehouseManagerService {
   static Future<Map<String,dynamic>> decideRackBookingEnhanced({required int bookingId, required String action, String ownerNote = '', double? confirmedPrice}) async {
     final body = <String,dynamic>{'action': action, 'owner_note': ownerNote, if (confirmedPrice != null && action == 'accept') 'confirmed_price': confirmedPrice};
     final r = await http.post(Uri.parse('$_base/api/farmers/warehouse/bookings/$bookingId/decision/'), headers: _authHdrs, body: jsonEncode(body)).timeout(const Duration(seconds: 20));
+    return _parseResponse(r);
+  }
+
+  /// POST /api/farmers/warehouse/bookings/<id>/quote/ — send a price quote
+  /// without deciding yet. Quotation API doc, rack Step 2. Only valid while
+  /// the booking is `pending`; server returns 409 otherwise.
+  static Future<Map<String,dynamic>> sendRackQuote({
+    required int    bookingId,
+    required double originalPrice,
+    double?         discountedPrice,
+    String          priceNote = '',
+  }) async {
+    final body = <String,dynamic>{
+      'original_price': originalPrice,
+      if (discountedPrice != null) 'discounted_price': discountedPrice,
+      if (priceNote.isNotEmpty) 'price_note': priceNote,
+    };
+    final r = await http.post(
+      Uri.parse('$_base/api/farmers/warehouse/bookings/$bookingId/quote/'),
+      headers: _authHdrs, body: jsonEncode(body),
+    ).timeout(const Duration(seconds: 20));
+    return _parseResponse(r);
+  }
+
+  /// POST /api/farmers/vehicle-bookings/<id>/quote/ — same as above, for a
+  /// vehicle booking. Quotation API doc, vehicle Step 2.
+  static Future<Map<String,dynamic>> sendVehicleQuote({
+    required int    bookingId,
+    required double originalPrice,
+    double?         discountedPrice,
+    String          priceNote = '',
+  }) async {
+    final body = <String,dynamic>{
+      'original_price': originalPrice,
+      if (discountedPrice != null) 'discounted_price': discountedPrice,
+      if (priceNote.isNotEmpty) 'price_note': priceNote,
+    };
+    final r = await http.post(
+      Uri.parse('$_base/api/farmers/vehicle-bookings/$bookingId/quote/'),
+      headers: _authHdrs, body: jsonEncode(body),
+    ).timeout(const Duration(seconds: 20));
     return _parseResponse(r);
   }
 
