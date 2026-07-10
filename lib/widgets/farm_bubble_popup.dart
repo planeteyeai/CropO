@@ -521,7 +521,7 @@ class _BubbleLayout {
   final double   tailOffset; // 0..1 along the edge
 
   const _BubbleLayout({
-    this.bottom, this.left, this.right,
+    this.top, this.bottom, this.left, this.right, this.width,
     required this.tailSide,
     this.tailOffset = 0.25,
   });
