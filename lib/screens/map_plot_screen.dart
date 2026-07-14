@@ -134,6 +134,35 @@ class _NominatimService {
       return [];
     }
   }
+
+  /// Resolves a lat/lng back into a short place label (village/area,
+  /// district) — used as a fallback so every plot gets a real location
+  /// name even when the farmer draws directly without searching first.
+  static Future<String?> reverse(double lat, double lng) async {
+    final uri = Uri.parse('https://nominatim.openstreetmap.org/reverse')
+        .replace(queryParameters: {
+      'lat': lat.toString(),
+      'lon': lng.toString(),
+      'format': 'json',
+    });
+    try {
+      final res = await http
+          .get(uri, headers: {'User-Agent': 'CropEyeApp/1.0'})
+          .timeout(const Duration(seconds: 8));
+      if (res.statusCode != 200) return null;
+      final j = jsonDecode(res.body) as Map<String, dynamic>;
+      final addr = j['address'] as Map<String, dynamic>?;
+      if (addr != null) {
+        final area = addr['village'] ?? addr['town'] ?? addr['suburb'] ?? addr['hamlet'];
+        final district = addr['county'] ?? addr['state_district'] ?? addr['district'];
+        final parts = [if (area != null) area.toString(), if (district != null) district.toString()];
+        if (parts.isNotEmpty) return parts.join(', ');
+      }
+      final disp = j['display_name'] as String?;
+      if (disp != null && disp.isNotEmpty) return disp.split(',').take(2).join(',').trim();
+    } catch (_) {}
+    return null;
+  }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -141,7 +170,7 @@ class _NominatimService {
 // ═══════════════════════════════════════════════════════════════════════════
 
 class MapPlotScreen extends StatefulWidget {
-  final void Function(List<LatLng>) onComplete;
+  final void Function(List<LatLng>, String? locationLabel) onComplete;
   final VoidCallback onBack;
   final String title;
 
@@ -170,6 +199,7 @@ class _MapPlotScreenState extends State<MapPlotScreen>
   // of adding a manual point.  The farmer can then adjust the result.
   bool _autoDetectMode = false;
   bool _detecting = false;
+  bool _finishing = false;
   String? _detectError;
 
   // Dragging
@@ -187,6 +217,10 @@ class _MapPlotScreenState extends State<MapPlotScreen>
   final _searchFocus = FocusNode();
   bool _searchActive = false;
   bool _searching = false;
+  /// Place name the farmer explicitly searched for and selected — passed
+  /// straight through to the plot record if set, so the plot is named with
+  /// a real place instead of only a generic crop-based label.
+  String? _selectedLocationLabel;
   List<_PlaceResult> _suggestions = [];
   Timer? _debounce;
 
@@ -250,6 +284,7 @@ class _MapPlotScreenState extends State<MapPlotScreen>
     final loc = LatLng(place.lat, place.lng);
     _mapCtrl.move(loc, 16);
     _searchCtrl.text = place.shortName;
+    _selectedLocationLabel = place.shortName;
     _searchFocus.unfocus();
     setState(() {
       _searchActive = false;
@@ -432,7 +467,7 @@ class _MapPlotScreenState extends State<MapPlotScreen>
     setState(() => _pts = []);
   }
 
-  void _finish() {
+  Future<void> _finish() async {
     if (_pts.length < _minPoints) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
           content:
@@ -440,7 +475,18 @@ class _MapPlotScreenState extends State<MapPlotScreen>
           backgroundColor: AppColors.primary));
       return;
     }
-    widget.onComplete(_pts);
+    setState(() => _finishing = true);
+    // Prefer the place the farmer explicitly searched for; otherwise
+    // reverse-geocode the plot's centroid so it still gets a real place
+    // name instead of being left unnamed.
+    String? label = _selectedLocationLabel;
+    if (label == null || label.isEmpty) {
+      final centerLat = _pts.map((p) => p.latitude).reduce((a, b) => a + b) / _pts.length;
+      final centerLng = _pts.map((p) => p.longitude).reduce((a, b) => a + b) / _pts.length;
+      label = await _NominatimService.reverse(centerLat, centerLng);
+    }
+    if (mounted) setState(() => _finishing = false);
+    widget.onComplete(_pts, label);
   }
 
   String get _statusText {
@@ -828,8 +874,13 @@ class _MapPlotScreenState extends State<MapPlotScreen>
           ),
           children: [
             TileLayer(
+              // Hybrid: satellite imagery (needed to see actual field
+              // boundaries/crop rows while drawing) PLUS road, area, and
+              // landmark labels on top — plain "lyrs=s" satellite had no
+              // names on it at all, making it hard to tell which farm/area
+              // you're actually looking at while registering a plot.
               urlTemplate:
-                  'http://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}',
+                  'http://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}',
               tileProvider: cropoMapTileProvider(),
               maxZoom: 22,
               panBuffer: 2,
@@ -1201,7 +1252,7 @@ class _MapPlotScreenState extends State<MapPlotScreen>
             SizedBox(
               width: double.infinity,
               child: ElevatedButton(
-                onPressed: _canFinish ? _finish : null,
+                onPressed: (_canFinish && !_finishing) ? _finish : null,
                 style: ElevatedButton.styleFrom(
                   backgroundColor: _canFinish
                       ? AppColors.primary
@@ -1215,7 +1266,11 @@ class _MapPlotScreenState extends State<MapPlotScreen>
                   elevation: _canFinish ? 6 : 0,
                   shadowColor: AppColors.primary.withOpacity(0.4),
                 ),
-                child: Row(
+                child: _finishing
+                    ? const SizedBox(
+                        width: 20, height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                    : Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                   Text(

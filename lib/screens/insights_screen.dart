@@ -1,12 +1,17 @@
+import 'dart:convert';
 import 'dart:math' show Random, pi, sin, cos;
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 import '../constants/app_strings.dart';
 import 'package:fl_chart/fl_chart.dart';
 import '../constants/app_constants.dart';
+import '../config/app_env.dart';
 import '../services/weather_service.dart';
 import '../services/plot_layer_api.dart';
 import '../services/soil_param_api.dart';
 import '../services/water_remain_api.dart';
+import '../services/fertilizer_schedule_service.dart';
+import '../services/diary_service.dart';
 import '../services/api_service.dart' show ApiService;
 import 'ai_recommendation_centre.dart';
 import 'alert_feed_screen.dart' show ActionableAlert;
@@ -15,6 +20,10 @@ import 'market_storage_screen.dart';
 // ── Global applied-recommendations store (survives panel navigation) ────────
 // Key = recommendation title. Value = applied timestamp string.
 final Map<String, String> appliedRecommendations = {};
+/// Keys of Today's Plan tasks the farmer has marked done today (session-
+/// persistent, same pattern as appliedRecommendations above). Key format:
+/// "yyyy-mm-dd|task text" so yesterday's completions don't carry over.
+final Set<String> completedRoutineTasks = {};
 
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -50,6 +59,7 @@ class InsightsFullScreen extends StatefulWidget {
   static void pushNutrientDetail(BuildContext context, {
     required SoilData soilData,
     String plotName = '',
+    String crop = '',
     List<ActionableAlert> actionableAlerts = const [],
   }) {
     final n = soilData.nitrogen;
@@ -100,6 +110,7 @@ class InsightsFullScreen extends StatefulWidget {
         weather:          null,
         soilData:         soilData,
         plotName:         plotName,
+        crop:             crop,
         actionableAlerts: actionableAlerts,
       ),
       transitionsBuilder: (_, anim, __, page) => SlideTransition(
@@ -288,6 +299,15 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
                 ? r.timeSeries.length - 1 : -1;
           });
           }
+          if (r.timeSeries.isNotEmpty) {
+            final latest = r.timeSeries.last;
+            DiaryService.logIfChanged(
+              category: DiaryCategory.waterBalance,
+              title: 'Water balance updated',
+              detail: '${(latest.waterRemainLiters / 1000).toStringAsFixed(1)} kL remaining, '
+                  'ETo ${latest.averageEtoMm.toStringAsFixed(2)} mm',
+            );
+          }
         }).catchError((e) {
           if (mounted) {
             setState(() {
@@ -311,6 +331,12 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
         endDate: today,
       ).then((r) {
         if (mounted) setState(() { _npkData = r; });
+        DiaryService.logIfChanged(
+          category: DiaryCategory.soilNpk,
+          title: 'Soil NPK updated',
+          detail: 'N: ${r.soilN.toStringAsFixed(0)}, P: ${r.soilP.toStringAsFixed(0)}, '
+              'K: ${r.soilK.toStringAsFixed(0)} mg/kg',
+        );
       }).catchError((_) {});
       SoilParamApi.fetchAnalysis(
         plotName: plot,
@@ -694,6 +720,7 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
         npkData:             _npkData,
         analysisData:        _analysisData,
         plotName:            widget.plotName ?? '',
+        crop:                widget.field?.crop ?? '',
         actionableAlerts:    widget.actionableAlerts,
         waterRemain:         _waterRemain,
         waterRemainLoading:  _waterRemainLoading,
@@ -1446,7 +1473,7 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
                 // Uniform geometry for all plants
                 const aboveH = 46.0;                  // canopy height (fixed)
                 const rootBand = (chartH - fixedDotY + topPad) * 0.9; // root depth
-                final pTotalH = aboveH + rootBand;
+                const pTotalH = aboveH + rootBand;
                 final colW = n > 1 ? plotW / (n - 1) : plotW;
                 final pW   = (colW * 0.7).clamp(26.0, 54.0);
                 const boxTop = fixedDotY - aboveH;     // canopy top so ground == fixedDotY
@@ -2659,7 +2686,7 @@ class _WeatherPainter extends CustomPainter {
       final rayPaint = Paint()..color = const Color(0xFFFFF176).withOpacity(sunOpacity * 0.6)..strokeWidth = 2..strokeCap = StrokeCap.round..style = PaintingStyle.stroke;
       for (var i = 0; i < 8; i++) {
         final angle = i * pi / 4 + wave * pi * 0.5;
-        final inner = sunR + 4;
+        const inner = sunR + 4;
         final outer = sunR + 12 + sin(wave * pi * 2 + i) * 3;
         canvas.drawLine(
           Offset(sunX + cos(angle) * inner, sunY + sin(angle) * inner),
@@ -3540,13 +3567,13 @@ class _WaterBalanceDetailWidgetState extends State<_WaterBalanceDetailWidget> {
         padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18),
           boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.06), blurRadius: 10)]),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Icon(Icons.warning_amber_rounded, color: Color(0xFFF57C00), size: 24),
-          const SizedBox(height: 8),
-          const Text('Water balance unavailable', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.textDark)),
-          const SizedBox(height: 4),
+        child: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Icon(Icons.warning_amber_rounded, color: Color(0xFFF57C00), size: 24),
+          SizedBox(height: 8),
+          Text('Water balance unavailable', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.textDark)),
+          SizedBox(height: 4),
           Text('Unable to load water balance data. Please try again.',
-              style: const TextStyle(fontSize: 11, color: AppColors.textLight)),
+              style: TextStyle(fontSize: 11, color: AppColors.textLight)),
         ]),
       );
     }
@@ -4313,6 +4340,12 @@ class _AiActionPlanCardState extends State<_AiActionPlanCard>
         final now = DateTime.now();
         appliedRecommendations[title] = '${now.day}/${now.month} ${now.hour.toString().padLeft(2,'0')}:${now.minute.toString().padLeft(2,'0')}';
         _checkCtrl.forward();
+        final action = widget.insight['action']?.toString() ?? '';
+        DiaryService.log(
+          category: DiaryCategory.recommendation,
+          title: 'Recommendation applied — $title',
+          detail: action,
+        );
       }
     });
   }
@@ -4450,6 +4483,7 @@ class FieldDetailScreen extends StatefulWidget {
   final SoilNpkResult?       npkData;
   final SoilAnalysisResult?  analysisData;
   final String               plotName;
+  final String                crop;
   final List<ActionableAlert>  actionableAlerts;
   final WaterRemainResult?   waterRemain;
   final bool                 waterRemainLoading;
@@ -4465,6 +4499,7 @@ class FieldDetailScreen extends StatefulWidget {
     this.npkData,
     this.analysisData,
     this.plotName = '',
+    this.crop = '',
     this.actionableAlerts = const [],
     this.waterRemain,
     this.waterRemainLoading = false,
@@ -4478,6 +4513,434 @@ class FieldDetailScreen extends StatefulWidget {
 class FieldDetailScreenState extends State<FieldDetailScreen>
     with SingleTickerProviderStateMixin {
   final int _selectedWaterDay = 0; // for WaterBalanceCard day selection in detail
+
+  // ── Fertilizer schedule (148-crop agronomy database) ────────────────
+  Map<String, dynamic>? _fertEntry;
+  bool _fertLoading = false;
+  bool _fertAttempted = false;
+
+  /// If the crop passed down to this screen is empty/placeholder, fetch
+  /// the farmer's plot list directly from the backend and pull the crop
+  /// registered for THIS plot from there — a fresh, authoritative source
+  /// independent of whatever's cached in the local FieldModel, in case
+  /// that's stale or was never populated correctly for this plot.
+  String? _fetchedCrop;
+  bool _cropFetchAttempted = false;
+
+  Future<void> _fetchCropFromBackend() async {
+    if (_cropFetchAttempted) return;
+    _cropFetchAttempted = true;
+    try {
+      final plots = await ApiService.getPlots();
+      for (final p in plots) {
+        final name = p['plot_name']?.toString() ?? p['name']?.toString() ?? '';
+        final id   = p['plot_id']?.toString() ?? p['id']?.toString() ?? '';
+        if ((widget.plotName.isNotEmpty && (name == widget.plotName || id == widget.plotName))) {
+          final crop = p['cropType']?.toString()
+              ?? p['crop_type']?.toString()
+              ?? p['crop']?.toString();
+          if (crop != null && crop.trim().isNotEmpty && crop.trim().toLowerCase() != 'crop') {
+            if (mounted) setState(() => _fetchedCrop = crop.trim());
+          }
+          break;
+        }
+      }
+    } catch (_) {
+      // Fail quietly — the screen still works with whatever crop (if any)
+      // was already passed down; this is just a best-effort top-up.
+    }
+  }
+
+  /// Plot registration falls back to a literal "Crop" placeholder when no
+  /// crop was actually selected — treat that (and any blank/whitespace
+  /// value) as "not set" everywhere in this screen, rather than looking up
+  /// or talking about a crop literally named "Crop". Falls back to a
+  /// fresh backend fetch (see above) before giving up entirely.
+  String get _effectiveCrop {
+    final c = widget.crop.trim();
+    if (c.isNotEmpty && c.toLowerCase() != 'crop') return c;
+    return _fetchedCrop ?? '';
+  }
+
+  // ── AI-generated schedule + trend explanation (Gemini + excel grounding)
+  String? _aiFertText;
+  bool _aiFertLoading = false;
+  bool _aiFertAttempted = false;
+  String? _aiFertError;
+
+  Future<void> _loadFertSchedule() async {
+    if (_fertAttempted) return;
+    if (_effectiveCrop.isEmpty) return; // still no crop after backend fetch — nothing to look up
+    _fertAttempted = true;
+    setState(() => _fertLoading = true);
+    try {
+      final entry = await FertilizerScheduleService.lookup(_effectiveCrop);
+      if (mounted) setState(() { _fertEntry = entry; _fertLoading = false; });
+      if (entry != null) {
+        final schedule = (entry['schedule'] as List?) ?? const [];
+        final idx = _currentStageIndex(schedule, widget.npkData?.daysSincePlantation);
+        if (idx >= 0) {
+          final stage = schedule[idx]['stage']?.toString() ?? '';
+          DiaryService.logIfChanged(
+            category: DiaryCategory.cropStage,
+            title: 'Crop growth stage',
+            detail: '${entry['crop_display'] ?? _effectiveCrop} — $stage',
+          );
+        }
+      }
+    } catch (_) {
+      if (mounted) setState(() => _fertLoading = false);
+    }
+    // Kick off the AI write-up regardless of whether an exact dataset
+    // match was found — it uses the excel data as grounding when
+    // available, and falls back to Gemini's own agronomy knowledge
+    // otherwise, per the "excel + AI intelligence" combination requested.
+    _loadAiFertSchedule();
+  }
+
+  /// Builds a full, farm-specific fertilizer plan (current + next month)
+  /// and a plain-language explanation of the NPK trend graph, by sending
+  /// Gemini both the excel-derived reference schedule (when this crop is
+  /// in it) and this field's live NPK/trend data. This is a one-shot call
+  /// (not the chat) so results are cached in state, not re-fetched on
+  /// every rebuild.
+  Future<void> _loadAiFertSchedule() async {
+    if (_aiFertAttempted) return;
+    _aiFertAttempted = true;
+    if (!AppEnv.geminiConfigured) return; // no key configured — skip quietly
+    setState(() { _aiFertLoading = true; _aiFertError = null; });
+
+    try {
+      final npk = widget.npkData;
+      final scheduleContext = await FertilizerScheduleService.buildPromptContext(_effectiveCrop);
+
+      final nTrend = npk?.nitrogenTrend   ?? const <double>[];
+      final pTrend = npk?.phosphorusTrend ?? const <double>[];
+      final kTrend = npk?.potassiumTrend  ?? const <double>[];
+      final dates  = npk?.trendDates      ?? const <String>[];
+
+      String trendBlock = 'No historical trend data available for this field yet.';
+      if (nTrend.isNotEmpty) {
+        final rows = <String>[];
+        for (int i = 0; i < nTrend.length; i++) {
+          final label = i < dates.length ? dates[i] : 'R${i + 1}';
+          final p = i < pTrend.length ? pTrend[i] : null;
+          final k = i < kTrend.length ? kTrend[i] : null;
+          rows.add('$label: N=${nTrend[i].toStringAsFixed(0)}'
+              '${p != null ? ", P=${p.toStringAsFixed(0)}" : ""}'
+              '${k != null ? ", K=${k.toStringAsFixed(0)}" : ""} kg/ha');
+        }
+        trendBlock = rows.join(' | ');
+      }
+
+      final prompt = '''
+You are an expert agronomist writing a fertilizer plan for an Indian farmer inside a farming app. Be specific, practical, and concise — this is read on a phone screen, not a research paper.
+
+FARM DATA:
+- Crop: ${_effectiveCrop.isNotEmpty ? _effectiveCrop : "not set — give general guidance"}
+- Days since planting: ${npk?.daysSincePlantation ?? "unknown"}
+- Current soil levels: N ${npk?.soilN.toStringAsFixed(0) ?? "?"} kg/ha (optimal 250–425), '''
+          '''P ${npk?.soilP.toStringAsFixed(0) ?? "?"} kg/ha (optimal 100–170), '''
+          '''K ${npk?.soilK.toStringAsFixed(0) ?? "?"} kg/ha (optimal 200–340)
+- Historical NPK readings (oldest → newest): $trendBlock
+
+${scheduleContext.isNotEmpty ? '''
+REFERENCE DATA (CropO's own agronomy database for this exact crop — treat as
+authoritative for dose/product/timing where it applies to the current stage;
+use your own knowledge to fill in anything it doesn't cover, and to project
+forward into next month):
+$scheduleContext
+''' : '''
+This crop is not in CropO's structured database — use your own general
+agronomy knowledge for the crop and growth stage instead. Say so briefly,
+then still give complete, specific guidance rather than being vague.
+'''}
+
+Write your answer in this exact structure, using plain text (no markdown
+headers, no asterisks for bold) — use simple line breaks and short
+paragraphs, and emoji section markers exactly as shown:
+
+📊 WHAT YOUR NPK TREND SHOWS
+Explain in 2-4 plain sentences what the historical N/P/K readings above
+mean — is nitrogen depleting over time, is phosphorus staying low, etc.
+Connect it to what's likely happening in the soil (uptake by the crop,
+leaching, deficiency building up) — not generic textbook explanation, an
+explanation of THESE specific numbers.
+
+🌱 RIGHT NOW
+1-2 sentences on what to apply immediately given current levels and growth
+stage, with a specific chemical dose AND an organic alternative.
+
+📅 REST OF THIS MONTH
+A short, dated or staged plan for the remaining days of the current month.
+
+📆 NEXT MONTH
+A short plan for the following month, anticipating the next growth stage.
+
+Keep the whole answer under 220 words total. Never say "consult an expert"
+instead of giving an actual recommendation — you have the data, use it.
+''';
+
+      final url = AppEnv.geminiGenerateContentUrl(model: 'gemini-2.5-flash');
+      final res = await http.post(
+        Uri.parse(url),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'contents': [{'parts': [{'text': prompt}]}],
+          // 1024 was cutting responses short — gemini-2.5-flash spends part
+          // of its token budget on internal reasoning before the visible
+          // answer, so a small cap here truncates output well before all
+          // four sections are written. Match AskO's proven 8192 budget.
+          'generationConfig': {'temperature': 0.3, 'maxOutputTokens': 8192},
+        }),
+      ).timeout(const Duration(seconds: 30));
+
+      if (res.statusCode == 200) {
+        final j = jsonDecode(res.body) as Map<String, dynamic>;
+        final candidates = j['candidates'] as List?;
+        String? text;
+        if (candidates != null && candidates.isNotEmpty) {
+          final parts = candidates.first['content']?['parts'] as List?;
+          if (parts != null) {
+            // Concatenate every part — a longer generation can come back
+            // split across multiple parts, and reading only the first one
+            // silently truncates the answer mid-sentence.
+            text = parts
+                .map((p) => (p as Map)['text']?.toString() ?? '')
+                .join()
+                .trim();
+          }
+        }
+        if (mounted) {
+          setState(() {
+          _aiFertText = (text != null && text.isNotEmpty) ? text : null;
+          _aiFertError = (text == null || text.isEmpty) ? 'The AI didn\'t return a usable answer — tap to retry.' : null;
+          _aiFertLoading = false;
+        });
+        }
+      } else {
+        if (mounted) {
+          setState(() {
+          _aiFertError = 'Couldn\'t reach the AI right now (${res.statusCode}).';
+          _aiFertLoading = false;
+        });
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+        _aiFertError = 'Couldn\'t reach the AI right now.';
+        _aiFertLoading = false;
+      });
+      }
+    }
+  }
+
+  /// Picks which schedule row is "current" based on days since planting,
+  /// by parsing each row's DAS/DAT range (e.g. "25-30 DAS" → 25..30,
+  /// "0 DAS" → 0, "At sowing"/"Seed crop" → 0). Returns -1 if no match or
+  /// no planting-date data is available — callers just don't highlight.
+  int _currentStageIndex(List schedule, int? daysSincePlantation) {
+    if (daysSincePlantation == null) return -1;
+    for (int i = 0; i < schedule.length; i++) {
+      final das = (schedule[i]['das']?.toString() ?? '').toUpperCase();
+      final nums = RegExp(r'\d+').allMatches(das).map((m) => int.parse(m.group(0)!)).toList();
+      if (nums.isEmpty) continue; // "At sowing", "Seed crop" etc. — skip, not day-based
+      final lo = nums.first, hi = nums.length > 1 ? nums.last : nums.first;
+      if (daysSincePlantation >= lo && daysSincePlantation <= hi) return i;
+    }
+    return -1;
+  }
+
+  Widget _buildFertScheduleCard(Color color, List<Color> gradColors) {
+    if (_fertLoading || (_effectiveCrop.isEmpty && !_cropFetchAttempted)) {
+      return _sectionCard(
+        header: _cardHeader(Icons.science_rounded, 'AI FERTILIZER SCHEDULE', gradColors),
+        child: const Padding(
+          padding: EdgeInsets.symmetric(vertical: 16),
+          child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+        ),
+      );
+    }
+
+    if (_effectiveCrop.isEmpty) {
+      return _sectionCard(
+        header: _cardHeader(Icons.science_rounded, 'AI FERTILIZER SCHEDULE', gradColors),
+        child: const Text(
+          'Set a crop for this field to see its full micronutrient schedule.',
+          style: TextStyle(fontSize: 12.5, color: AppColors.textLight),
+        ),
+      );
+    }
+
+    final schedule = _fertEntry != null ? ((_fertEntry!['schedule'] as List?) ?? const []) : const [];
+    final currentIdx = _fertEntry != null
+        ? _currentStageIndex(schedule, widget.npkData?.daysSincePlantation) : -1;
+    final display  = _fertEntry?['crop_display']?.toString() ?? _effectiveCrop;
+    final category = _fertEntry?['category']?.toString() ?? '';
+    final duration = _fertEntry?['duration']?.toString() ?? '';
+
+    return _sectionCard(
+      header: _cardHeader(Icons.science_rounded, 'AI FERTILIZER SCHEDULE', gradColors),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Text('$display${category.isNotEmpty ? " · $category" : ""}'
+                  '${duration.isNotEmpty ? " · $duration days" : ""}',
+              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700,
+                  color: color.withOpacity(0.75))),
+          const Spacer(),
+          if (_fertEntry == null)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+              decoration: BoxDecoration(color: Colors.grey.shade100, borderRadius: BorderRadius.circular(6)),
+              child: Text('AI knowledge', style: TextStyle(fontSize: 8.5,
+                  fontWeight: FontWeight.w800, color: Colors.grey.shade500))),
+        ]),
+        const SizedBox(height: 12),
+
+        // ── AI-generated trend explanation + current/next-month plan ──
+        if (_aiFertLoading)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            child: Row(children: [
+              const SizedBox(width: 16, height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2)),
+              const SizedBox(width: 10),
+              Text('Analyzing your NPK trend and building a schedule…',
+                  style: TextStyle(fontSize: 11.5, color: Colors.grey.shade500)),
+            ]),
+          )
+        else if (_aiFertError != null)
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(color: Colors.red.shade50, borderRadius: BorderRadius.circular(10)),
+            child: Row(children: [
+              Icon(Icons.error_outline_rounded, size: 14, color: Colors.red.shade400),
+              const SizedBox(width: 8),
+              Expanded(child: Text(_aiFertError!,
+                  style: TextStyle(fontSize: 11.5, color: Colors.red.shade600))),
+              GestureDetector(
+                onTap: () { setState(() => _aiFertAttempted = false); _loadAiFertSchedule(); },
+                child: Icon(Icons.refresh_rounded, size: 16, color: Colors.red.shade400)),
+            ]),
+          )
+        else if (_aiFertText != null && _aiFertText!.isNotEmpty)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: color.withOpacity(0.04),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: color.withOpacity(0.15)),
+            ),
+            child: Text(_aiFertText!,
+                style: const TextStyle(fontSize: 12.5, color: AppColors.textDark, height: 1.6)),
+          ),
+        const SizedBox(height: 14),
+
+        // ── Supporting reference: exact-match dataset rows, when available ──
+        if (_fertEntry != null) ...[
+          Text('REFERENCE DATA USED ABOVE', style: TextStyle(
+              fontSize: 9.5, fontWeight: FontWeight.w900, color: Colors.grey.shade400, letterSpacing: 0.8)),
+          const SizedBox(height: 8),
+          for (int i = 0; i < schedule.length; i++)
+            _fertStageRow(schedule[i] as Map<String, dynamic>, isCurrent: i == currentIdx, color: color),
+          const SizedBox(height: 4),
+          Text('Source: CropO agronomy database (ICAR/IARI/FAO/IPNI-derived guidance), '
+              'combined with AI analysis of this field\'s live data above. '
+              'Validate against your local soil test and state package-of-practices.',
+              style: TextStyle(fontSize: 9.5, color: Colors.grey.shade400, height: 1.4)),
+        ] else if (_aiFertText != null)
+          Text('This crop isn\'t in CropO\'s structured database — the plan above is from '
+              'AI general agronomy knowledge combined with this field\'s live NPK data.',
+              style: TextStyle(fontSize: 9.5, color: Colors.grey.shade400, height: 1.4)),
+      ]),
+    );
+  }
+
+  Widget _fertStageRow(Map<String, dynamic> r, {required bool isCurrent, required Color color}) {
+    final stage    = r['stage']?.toString() ?? '';
+    final das      = r['das']?.toString() ?? '';
+    final nutrient = r['nutrient']?.toString() ?? '';
+    final dose     = r['dose'];
+    final unit     = r['unit']?.toString() ?? '';
+    final source   = r['source']?.toString() ?? '';
+    final method   = r['method']?.toString() ?? '';
+    final apps     = r['apps']?.toString();
+    final interval = r['interval']?.toString();
+    final foliarPct= r['foliar_pct']?.toString();
+    final sprayL   = r['spray_water_l']?.toString();
+    final timing   = r['timing']?.toString();
+    final type     = r['type']?.toString() ?? '';
+    final deficiency = r['deficiency_signs']?.toString();
+    final organicAlt  = r['organic_alt']?.toString();
+    final isPreventive = type.toLowerCase() == 'preventive';
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: isCurrent ? color.withOpacity(0.06) : Colors.grey.shade50,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: isCurrent ? color.withOpacity(0.4) : Colors.grey.shade200,
+            width: isCurrent ? 1.4 : 1),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Expanded(child: Text('$stage${das.isNotEmpty ? " ($das)" : ""}',
+              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w900,
+                  color: AppColors.textDark))),
+          if (isCurrent)
+            Container(margin: const EdgeInsets.only(left: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+              decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(6)),
+              child: const Text('CURRENT STAGE', style: TextStyle(
+                  fontSize: 8.5, fontWeight: FontWeight.w900, color: Colors.white))),
+          Container(margin: const EdgeInsets.only(left: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+            decoration: BoxDecoration(
+                color: (isPreventive ? Colors.blueGrey : const Color(0xFFD32F2F)).withOpacity(0.10),
+                borderRadius: BorderRadius.circular(6)),
+            child: Text(type, style: TextStyle(fontSize: 8.5, fontWeight: FontWeight.w800,
+                color: isPreventive ? Colors.blueGrey.shade700 : const Color(0xFFD32F2F)))),
+        ]),
+        const SizedBox(height: 6),
+        Text('$nutrient — ${dose ?? "?"} $unit',
+            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900, color: color)),
+        const SizedBox(height: 2),
+        Text('$method${source.isNotEmpty ? " · $source" : ""}',
+            style: const TextStyle(fontSize: 11.5, color: AppColors.textMedium)),
+        if (apps != null || interval != null || foliarPct != null) ...[
+          const SizedBox(height: 3),
+          Text([
+            if (apps != null) '$apps application(s)',
+            if (interval != null) 'every $interval',
+            if (foliarPct != null) '$foliarPct% conc.${sprayL != null ? " in $sprayL L water/acre" : ""}',
+            if (timing != null) timing,
+          ].join(' · '), style: TextStyle(fontSize: 11, color: Colors.grey.shade600)),
+        ],
+        if (deficiency != null) ...[
+          const SizedBox(height: 6),
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Icon(Icons.warning_amber_rounded, size: 13, color: Color(0xFFF57C00)),
+            const SizedBox(width: 5),
+            Expanded(child: Text('Deficiency signs: $deficiency',
+                style: TextStyle(fontSize: 11, color: Colors.grey.shade600, height: 1.4))),
+          ]),
+        ],
+        if (organicAlt != null) ...[
+          const SizedBox(height: 5),
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Icon(Icons.eco_rounded, size: 13, color: Color(0xFF2E7D32)),
+            const SizedBox(width: 5),
+            Expanded(child: Text('Organic option: $organicAlt',
+                style: const TextStyle(fontSize: 11, color: Color(0xFF2E7D32),
+                    fontWeight: FontWeight.w600, height: 1.4))),
+          ]),
+        ],
+      ]),
+    );
+  }
 
   Widget _pestDetailRichText(Map<String, dynamic> ins, Color accent) {
     final detail = (ins['detail'] as String?) ?? '';
@@ -4507,7 +4970,7 @@ class FieldDetailScreenState extends State<FieldDetailScreen>
 
     TextSpan takeUntil(String needle, TextStyle styleForNeedle) {
       final idx = remaining.indexOf(needle);
-      if (idx < 0) return TextSpan(text: '', style: base);
+      if (idx < 0) return const TextSpan(text: '', style: base);
       final before = remaining.substring(0, idx);
       remaining = remaining.substring(idx + needle.length);
       return TextSpan(children: [
@@ -4558,6 +5021,7 @@ class FieldDetailScreenState extends State<FieldDetailScreen>
     _animCtrl = AnimationController(vsync: this,
         duration: const Duration(milliseconds: 600))..forward();
     _fadeAnim = CurvedAnimation(parent: _animCtrl, curve: Curves.easeOut);
+    // AI Fertilizer Schedule card removed — no need to fetch/call for it.
   }
   @override void dispose() { _animCtrl.dispose(); super.dispose(); }
 

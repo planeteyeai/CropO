@@ -14,6 +14,9 @@ import '../services/weather_service.dart';
 import '../services/soil_param_api.dart';
 import '../services/water_remain_api.dart';
 import '../services/plot_layer_api.dart';
+import '../services/fertilizer_schedule_service.dart';
+import '../services/diary_service.dart';
+import '../main.dart' show appLocale;
 
 // ═══════════════════════════════════════════════════════════════════════════
 //  ASKO — Floating Farm AI Chatbot
@@ -150,6 +153,7 @@ class _AskOSheetState extends State<AskOSheet>
     'हिं': 'hi-IN',
     'मर': 'mr-IN',
     'ಕನ': 'kn-IN',
+    'தமி': 'ta-IN',
   };
 
   // Gemini TTS voice names are in _geminiVoiceForLang()
@@ -182,6 +186,14 @@ class _AskOSheetState extends State<AskOSheet>
   @override
   void initState() {
     super.initState();
+    // Start AskO in whichever language the farmer has already picked for
+    // the rest of the app, instead of always defaulting to English —
+    // otherwise switching the app's language never actually reaches the
+    // chatbot until the farmer also manually re-picks it in here.
+    const localeToLang = {
+      'hi': 'hi-IN', 'mr': 'mr-IN', 'kn': 'kn-IN', 'ta': 'ta-IN', 'en': 'en-IN',
+    };
+    _selectedLang = localeToLang[appLocale.value.languageCode] ?? 'en-IN';
     _typingCtrl = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 900))
       ..repeat();
@@ -380,6 +392,7 @@ class _AskOSheetState extends State<AskOSheet>
       case 'hi-IN': return 'shubh';   // warm male, Hindi
       case 'mr-IN': return 'manisha'; // natural female, handles Marathi well
       case 'kn-IN': return 'arya';    // clear female, Kannada
+      case 'ta-IN': return 'anushka'; // TODO: verify Sarvam's actual Tamil-specific voice name and swap in
       case 'en-IN': return 'anushka'; // natural Indian-English female
       default:      return 'anushka';
     }
@@ -393,6 +406,7 @@ class _AskOSheetState extends State<AskOSheet>
       case 'hi-IN': return 'Kore';    // warm female, works well for Hindi
       case 'mr-IN': return 'Aoede';   // natural female, handles Devanagari
       case 'kn-IN': return 'Orbit';   // clear, handles Kannada script
+      case 'ta-IN': return 'Orbit';   // Gemini auto-transliterates; reuse a clear voice
       case 'en-IN': return 'Zephyr';  // natural Indian-accent female
       default:      return 'Zephyr';
     }
@@ -671,6 +685,18 @@ Do NOT give generic advice — always connect to the actual numbers from the far
     });
   }
 
+  /// Readable name of the app's currently selected UI language, for the
+  /// Gemini prompt's language instruction (see _send()).
+  String _appLanguageName() {
+    switch (appLocale.value.languageCode) {
+      case 'hi': return 'Hindi';
+      case 'mr': return 'Marathi';
+      case 'kn': return 'Kannada';
+      case 'ta': return 'Tamil';
+      default:   return 'English';
+    }
+  }
+
   /// Detect language from text and auto-set TTS if different
   String _detectLang(String text) {
     // Devanagari (Hindi/Marathi)
@@ -681,6 +707,8 @@ Do NOT give generic advice — always connect to the actual numbers from the far
     }
     // Kannada
     if (RegExp(r'[\u0C80-\u0CFF]').hasMatch(text)) return 'kn-IN';
+    // Tamil
+    if (RegExp(r'[\u0B80-\u0BFF]').hasMatch(text)) return 'ta-IN';
     return 'en-IN';
   }
 
@@ -702,6 +730,11 @@ Do NOT give generic advice — always connect to the actual numbers from the far
       _loading = true;
     });
     _scrollToBottom();
+    DiaryService.log(
+      category: DiaryCategory.chat,
+      title: 'Asked AskO a question',
+      detail: text.trim().isEmpty && hasImg ? '📸 Sent an image' : text.trim(),
+    );
 
     try {
       final apiKey = AppEnv.geminiApiKey;
@@ -709,6 +742,14 @@ Do NOT give generic advice — always connect to the actual numbers from the far
         _addBot('⚠️ Gemini API key not configured. Please add GEMINI_API_KEY to your .env file.');
         return;
       }
+
+      // Authoritative crop-specific micronutrient schedule (148-crop
+      // agronomy database) — grounds Gemini's fertilizer advice in real
+      // dosage/timing data instead of relying purely on its own training
+      // knowledge. Empty string if this crop isn't in the dataset; Gemini
+      // is instructed to fall back to its general knowledge in that case.
+      final scheduleContext = await FertilizerScheduleService
+          .buildPromptContext(widget.field.crop);
 
       final url = AppEnv.geminiGenerateContentUrl(model: 'gemini-2.5-flash');
 
@@ -734,7 +775,7 @@ RAIN PREDICTION from image:
 - Orange/red sunset clouds → possible next 12-18 hours
 
 RULES:
-- CRITICAL: Detect the language of the USER'S EXACT MESSAGE and respond in that SAME language only. If user writes in English → respond in English. If user writes in Hindi (Devanagari script) → respond in Hindi. If user writes in Marathi → respond in Marathi. Never switch language unless the user's message is in that language.
+- CRITICAL: The farmer's app is currently set to "${_appLanguageName()}" — respond in this language by default, including for short taps on preset suggestion buttons (which are always shown in English regardless of app language, so their English text is NOT a signal to answer in English). If the user's typed message is clearly written in a different supported language (English, Hindi/Devanagari, Marathi, Kannada, or Tamil) than the app's current setting, respect that and answer in the language they actually typed in instead — that's a deliberate signal they want to switch for this message. Never mix languages within one answer.
 - ALWAYS use the exact farm data values from the Farm context below — NEVER give generic advice
 - Reference specific numbers e.g. "Your Nitrogen is 42 mg/kg (low for coffee) → apply urea at 2 bags/acre"
 
@@ -748,11 +789,30 @@ RESPONSE STYLE:
 FERTILIZER RECOMMENDATIONS — COMPULSORY, NOT OPTIONAL:
 For EVERY farming/crop/soil/plant-related question — not just when the user explicitly asks about fertilizer — you MUST end your answer with a fertilizer recommendation section. This applies even if the user's question was about something else (pests, irrigation, weather, growth, general crop health) — tie the fertilizer advice back to what's relevant for their crop and current data. Do NOT skip this section.
 The ONLY exception: pure app-navigation questions ("where is the X button", "how do I open Y screen") — those get no fertilizer section.
+
+${scheduleContext.isNotEmpty ? '''
+A REFERENCE DATA block for this exact crop is provided below (CropO's own
+agronomy database — sourced from ICAR/IARI/FAO/IPNI-derived guidance). This
+is authoritative: when it covers the current growth stage, base your
+chemical dose, source, method, and timing on it rather than inventing
+numbers. Still use your own knowledge to: pick which stage is most relevant
+right now (compare the plantation date to each stage's DAS/DAT window),
+explain the reasoning in plain language, connect it to this farm's actual
+soil/NDVI/weather data, and answer anything the reference data doesn't
+cover. Never just recite the table — synthesize it into real advice.
+''' : '''
+This crop is not in CropO's structured agronomy database, so give a
+sensible general-maintenance recommendation from your own knowledge —
+appropriate for the crop and growth stage, still following the
+chemical + organic format below.
+'''}
+
 Always give the farmer BOTH options, never just one path:
 🧪 Chemical option — the exact product and quantity (e.g. "Apply DAP at 50kg/acre" or "Top-dress with Urea 25kg/acre, split into 2 doses").
 🌿 Organic option — a real alternative achieving a similar effect (e.g. "Or use well-rotted FYM/compost at 2-3 tonnes/acre", "vermicompost 1-1.5 tonnes/acre for N", "rock phosphate or bone meal for P", "wood ash or potash-rich compost for K", "neem cake for slow-release N + pest suppression", "Jeevamrut/Panchagavya as a foliar organic booster").
 Briefly note the trade-off where relevant (organic = slower release, improves soil health long-term; chemical = faster correction, no soil-health side benefit). Let the farmer choose — don't push one over the other unless their data clearly demands urgency (severe deficiency → lean chemical for speed, mild deficiency → organic is enough).
 If you don't have a specific nutrient deficiency value for this crop, still give a sensible general-maintenance fertilizer recommendation (both chemical and organic) appropriate for the crop and growth stage — never omit this section just because exact NPK numbers aren't available.
+${scheduleContext.isNotEmpty ? '\n$scheduleContext' : ''}
 
 FOR "Farm Status", "How is my farm", "Full report", "Analyze my farm" questions:
 Write a DETAILED MULTI-PARAGRAPH REPORT with these sections, using ALL data available:

@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import '../config/app_env.dart';
 import '../services/api_response_cache.dart';
 import '../services/api_service.dart';
+import '../services/diary_service.dart';
 
 // ── Data model ────────────────────────────────────────────────────────────────
 class CropPrice {
@@ -332,6 +333,15 @@ class _MarketMarqueeWidgetState extends State<MarketMarqueeWidget>
         );
         if (ok) _savedPricesThisSession = true;
       } catch (_) {}
+
+      final summary = data.take(8)
+          .map((p) => '${p.crop} ₹${p.price.toStringAsFixed(0)}')
+          .join(', ');
+      DiaryService.log(
+        category: DiaryCategory.marketPrice,
+        title: 'Market prices snapshot',
+        detail: summary + (data.length > 8 ? ' +${data.length - 8} more' : ''),
+      );
     }
 
     // Build location label

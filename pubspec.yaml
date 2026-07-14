@@ -54,6 +54,7 @@ flutter:
   assets:
     - assets/app.env
     - assets/app.env.example
+    - assets/data/micronutrient_schedule.json
     - assets/animations/farmer.gif
     - assets/animations/warehouse.gif
     - assets/animations/wholesaler.gif

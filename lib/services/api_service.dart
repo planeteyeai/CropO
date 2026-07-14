@@ -1296,7 +1296,8 @@ class ApiService {
     String          farmerNote    = '',
     String?         cropName,
     double?         quantityTons,
-    int?            durationDays,
+    String?         startDate,   // "yyyy-MM-dd"
+    String?         endDate,     // "yyyy-MM-dd"
     double?         distanceKm,
     bool?           coldStorage,
     double?         estimatedPrice,
@@ -1306,7 +1307,8 @@ class ApiService {
       'farmer_note': farmerNote,
       if (cropName       != null && cropName.isNotEmpty) 'crop_name': cropName,
       if (quantityTons   != null) 'quantity_tons':    quantityTons,
-      if (durationDays   != null) 'duration_days':    durationDays,
+      if (startDate      != null) 'start_date':       startDate,
+      if (endDate        != null) 'end_date':         endDate,
       if (distanceKm     != null) 'distance_km':      distanceKm,
       if (coldStorage    != null) 'cold_storage':     coldStorage,
       if (estimatedPrice != null) 'estimated_price':  estimatedPrice,
@@ -1395,8 +1397,10 @@ class ApiService {
       if (j is List) return j.map((e) => Map<String,dynamic>.from(e as Map)).toList();
       if (j is Map) {
         for (final k in ['data', 'results', 'bookings']) {
-          if (j[k] is List) return (j[k] as List)
+          if (j[k] is List) {
+            return (j[k] as List)
               .map((e) => Map<String,dynamic>.from(e as Map)).toList();
+          }
         }
       }
     } catch (_) {}

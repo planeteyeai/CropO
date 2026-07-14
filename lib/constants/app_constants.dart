@@ -195,6 +195,12 @@ class FieldModel {
   /// Farmer-entered spacing in metres (0 = use crop default)
   final double rowSpacingM;
   final double plantSpacingM;
+  /// Place name captured once at registration time (village/area/district,
+  /// from the map's location search or a one-time reverse-geocode of where
+  /// the plot was drawn) — shown in My Lands instead of re-resolving the
+  /// address from lat/lng on every view. Null for plots registered before
+  /// this field existed; those screens fall back to live reverse-geocoding.
+  final String? location;
 
   FieldModel({
     required this.id,
@@ -211,6 +217,7 @@ class FieldModel {
     required this.polygon,
     this.rowSpacingM   = 0.0,
     this.plantSpacingM = 0.0,
+    this.location,
   });
 
   FieldModel copyWith({String? name, String? plotNameForAnalysis}) =>
@@ -229,6 +236,7 @@ class FieldModel {
     polygon: polygon,
     rowSpacingM:   rowSpacingM,
     plantSpacingM: plantSpacingM,
+    location: location,
   );
 
   FieldModel copyWithSoilData(SoilData newSoilData) => FieldModel(
@@ -246,6 +254,7 @@ class FieldModel {
     polygon: polygon,
     rowSpacingM:   rowSpacingM,
     plantSpacingM: plantSpacingM,
+    location: location,
   );
 }
 

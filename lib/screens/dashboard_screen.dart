@@ -42,6 +42,8 @@ import '../widgets/crop_field_overlay.dart';
 import '../widgets/farm_bubble_popup.dart';
 import '../services/streak_service.dart';
 import '../services/path_log_service.dart';
+import '../services/diary_service.dart';
+import 'diary_screen.dart';
 import '../services/api_service.dart';
 import '../config/app_env.dart';
 import 'alert_feed_screen.dart' show ActionableAlert;
@@ -784,6 +786,12 @@ class _DashboardScreenState extends State<DashboardScreen>
       _fetchWeather(widget.field.center[0], widget.field.center[1]);
       return;
     }
+    DiaryService.log(
+      category: DiaryCategory.weather,
+      title: 'Checked weather',
+      detail: '${_weather!.tempC.round()}°C, ${_weather!.description}, '
+          'humidity ${_weather!.humidity}%',
+    );
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -1165,6 +1173,11 @@ class _DashboardScreenState extends State<DashboardScreen>
         // to reopen the picker and change/switch off the layer.
         _showClusterFabs = true;
       });
+      DiaryService.log(
+        category: DiaryCategory.layer,
+        title: 'Farm Status layer applied',
+        detail: '$layerLabel layer viewed on map',
+      );
       _scheduleLayerTileReveal();
 
       // fitCamera/move emit map events — run after frame to avoid setState-during-build.
@@ -1556,6 +1569,11 @@ class _DashboardScreenState extends State<DashboardScreen>
       final avg = r.avgMoisture;
       final label = avg >= 80 ? '🔵 High' : avg >= 40 ? '🟢 Good' : '🟡 Low';
       results['💧 Soil Moisture'] = '\${avg.toStringAsFixed(1)}%  \$label';
+      DiaryService.logIfChanged(
+        category: DiaryCategory.soilMoisture,
+        title: 'Soil moisture updated',
+        detail: '${avg.toStringAsFixed(1)}% — $label',
+      );
     } catch (_) { results['💧 Soil Moisture'] = 'Unavailable'; }
 
     try {
@@ -1567,6 +1585,11 @@ class _DashboardScreenState extends State<DashboardScreen>
         final exc  = (ps['excellent_pixel_percentage'] as num?)?.toDouble() ?? 0;
         final icon = adq + exc > 50 ? '🟢' : less > 70 ? '🔴' : '🟡';
         results['🌊 Water Uptake'] = '\$icon  Adequate \${adq.toStringAsFixed(0)}%  Low \${less.toStringAsFixed(0)}%';
+        DiaryService.logIfChanged(
+          category: DiaryCategory.waterUptake,
+          title: 'Water uptake updated',
+          detail: 'Adequate ${adq.toStringAsFixed(0)}%, Low ${less.toStringAsFixed(0)}%, Excellent ${exc.toStringAsFixed(0)}%',
+        );
       } else {
         results['🌊 Water Uptake'] = 'No data';
       }
@@ -1757,6 +1780,13 @@ class _DashboardScreenState extends State<DashboardScreen>
       points:     points.map((ll) => [ll.latitude, ll.longitude]).toList(),
       label:      'Recorded Path',
     ));
+    final distLabel = dist >= 1000
+        ? '${(dist / 1000).toStringAsFixed(2)} km' : '${dist.toStringAsFixed(0)} m';
+    await DiaryService.log(
+      category: DiaryCategory.pathRecorded,
+      title: 'Path recorded',
+      detail: '$distLabel walked, ${points.length} points',
+    );
   }
 
   double _calcBearing(
@@ -2959,6 +2989,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                       context,
                       soilData: widget.field.soilData,
                       plotName: widget.field.plotNameForAnalysis,
+                      crop: widget.field.crop,
                       actionableAlerts: widget.actionableAlerts,
                     ),
                     child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -3083,6 +3114,7 @@ class _DashboardScreenState extends State<DashboardScreen>
               onClose: () => setState(() => _showProfile = false),
               onLogout: () async {
                 setState(() => _loggingOut = true);
+                DiaryService.log(category: DiaryCategory.account, title: 'Signed out');
                 await widget.onLogout();
                 if (mounted) setState(() => _loggingOut = false);
               },
@@ -3450,8 +3482,6 @@ class _FloatingChatbot extends StatefulWidget {
   final List<ActionableAlert> alerts;
   const _FloatingChatbot({
     required this.field,
-    this.weather,
-    this.alerts = const [],
   });
   @override State<_FloatingChatbot> createState() => _FloatingChatbotState();
 }
@@ -3979,13 +4009,14 @@ class _ProfilePanelState extends State<_ProfilePanel>
       case 'hi': return 'हिंदी (Hindi)';
       case 'mr': return 'मराठी (Marathi)';
       case 'kn': return 'ಕನ್ನಡ (Kannada)';
+      case 'ta': return 'தமிழ் (Tamil)';
       default:   return 'English';
     }
   }
 
-  // FIX 6: Only 4 supported languages; each maps to a real locale code
-  static const _languages = ['English', 'हिंदी (Hindi)', 'मराठी (Marathi)', 'ಕನ್ನಡ (Kannada)'];
-  static const _localeCodes = ['en', 'hi', 'mr', 'kn'];
+  // 5 supported languages; each maps to a real locale code
+  static const _languages = ['English', 'हिंदी (Hindi)', 'मराठी (Marathi)', 'ಕನ್ನಡ (Kannada)', 'தமிழ் (Tamil)'];
+  static const _localeCodes = ['en', 'hi', 'mr', 'kn', 'ta'];
 
   @override
   void initState() {
@@ -4151,10 +4182,10 @@ class _ProfilePanelState extends State<_ProfilePanel>
                     ),
 
                     // ── Streaks section header ──────────────────
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(20, 12, 20, 8),
                       child: Text('STREAKS',
-                          style: const TextStyle(
+                          style: TextStyle(
                               fontSize: 10,
                               fontWeight: FontWeight.w900,
                               color: AppColors.textLight,
@@ -4286,6 +4317,49 @@ class _ProfilePanelState extends State<_ProfilePanel>
                     // ── TODAY'S PLAN section ─────────────────────
                     _TodaysPlanSection(field: widget.currentField),
 
+                    // ── PERSONAL DIARY section ───────────────────
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(20, 8, 20, 8),
+                      child: Text('PERSONAL DIARY',
+                          style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w900,
+                              color: AppColors.textLight,
+                              letterSpacing: 1.5)),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                      child: GestureDetector(
+                        onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                            builder: (_) => const DiaryScreen())),
+                        child: Container(
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: AppColors.borderLight),
+                          ),
+                          child: Row(children: [
+                            Container(width: 38, height: 38,
+                              decoration: BoxDecoration(
+                                  color: AppColors.primary.withOpacity(0.10),
+                                  borderRadius: BorderRadius.circular(10)),
+                              alignment: Alignment.center,
+                              child: const Text('📔', style: TextStyle(fontSize: 18))),
+                            const SizedBox(width: 12),
+                            const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              Text('Everything, automatically recorded',
+                                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800,
+                                      color: AppColors.textDark)),
+                              Text('Soil readings, paths, recommendations, prices & more',
+                                  style: TextStyle(fontSize: 10.5, color: AppColors.textLight)),
+                            ])),
+                            const Icon(Icons.chevron_right_rounded, color: AppColors.textLight),
+                          ]),
+                        ),
+                      ),
+                    ),
+
                     // ── SETTINGS row (tappable → expands) ───────
                     _settingRow(
                       icon: Icons.settings_outlined,
@@ -4334,6 +4408,11 @@ class _ProfilePanelState extends State<_ProfilePanel>
                                   if (idx >= 0) {
                                     appLocale.value = Locale(_localeCodes[idx]);
                                     saveLocale(_localeCodes[idx]); // persist
+                                    DiaryService.log(
+                                      category: DiaryCategory.language,
+                                      title: 'App language changed',
+                                      detail: 'Switched to $lang',
+                                    );
                                   }
                                   setState(() {
                                     _language = lang;
@@ -4531,6 +4610,7 @@ class _ProfilePanelState extends State<_ProfilePanel>
                 setDlg(() => deleting = true);
                 try {
                   await ApiService.deleteAccount(password: pwCtrl.text.trim());
+                  DiaryService.log(category: DiaryCategory.account, title: 'Account deleted');
                   if (ctx.mounted) Navigator.pop(ctx, true);
                 } catch (e) {
                   setDlg(() { deleting = false; error = e.toString().replaceAll('Exception: ', ''); });
@@ -6354,13 +6434,41 @@ class _TodaysPlanIntroOverlayState extends State<_TodaysPlanIntroOverlay>
   }
 }
 
-class _TodaysPlanSection extends StatelessWidget {
+class _TodaysPlanSection extends StatefulWidget {
   final FieldModel? field;
   const _TodaysPlanSection({this.field});
 
+  @override
+  State<_TodaysPlanSection> createState() => _TodaysPlanSectionState();
+}
+
+class _TodaysPlanSectionState extends State<_TodaysPlanSection> {
+  String get _todayKey {
+    final n = DateTime.now();
+    return '${n.year}-${n.month.toString().padLeft(2,'0')}-${n.day.toString().padLeft(2,'0')}';
+  }
+
+  bool _isDone(String task) => completedRoutineTasks.contains('$_todayKey|$task');
+
+  void _toggleTask(String task) {
+    final key = '$_todayKey|$task';
+    setState(() {
+      if (completedRoutineTasks.contains(key)) {
+        completedRoutineTasks.remove(key);
+      } else {
+        completedRoutineTasks.add(key);
+        DiaryService.log(
+          category: DiaryCategory.routine,
+          title: 'Routine task completed',
+          detail: task,
+        );
+      }
+    });
+  }
+
   // AI-generated tasks derived from field data (deterministic, no network call)
   List<Map<String, dynamic>> _generateTasks() {
-    final crop   = field?.crop ?? 'Your Crop';
+    final crop   = widget.field?.crop ?? 'Your Crop';
     final today  = DateTime.now();
     final dow    = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][today.weekday - 1];
 
@@ -6512,50 +6620,62 @@ class _TodaysPlanSection extends StatelessWidget {
     ]),
   );
 
-  Widget _taskTile(Map<String, dynamic> t, bool isLast) => Padding(
-    padding: EdgeInsets.fromLTRB(14, 7, 14, isLast ? 12 : 0),
-    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Column(children: [
-        Container(
-          width: 28, height: 28,
-          decoration: BoxDecoration(
-              color: (t['color'] as Color).withOpacity(0.10),
-              shape: BoxShape.circle),
-          child: Center(child: Text(t['icon'] as String,
-              style: const TextStyle(fontSize: 13))),
-        ),
-        if (!isLast)
-          Container(width: 1.5, height: 20,
-              color: const Color(0xFFE0E0E0)),
-      ]),
-      const SizedBox(width: 10),
-      Expanded(child: Padding(
-        padding: const EdgeInsets.only(top: 5),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Text(t['time'] as String, style: TextStyle(
-                fontSize: 9.5, fontWeight: FontWeight.w800,
-                color: t['color'] as Color)),
-            const SizedBox(width: 6),
+  Widget _taskTile(Map<String, dynamic> t, bool isLast) {
+    final task = t['task'] as String;
+    final done = _isDone(task);
+    return GestureDetector(
+      onTap: () => _toggleTask(task),
+      behavior: HitTestBehavior.opaque,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(14, 7, 14, isLast ? 12 : 0),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Column(children: [
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+              width: 28, height: 28,
               decoration: BoxDecoration(
-                color: (t['color'] as Color).withOpacity(0.08),
-                borderRadius: BorderRadius.circular(4),
-              ),
-              child: Text(t['cat'] as String, style: TextStyle(
-                  fontSize: 7.5, fontWeight: FontWeight.w800,
-                  color: t['color'] as Color, letterSpacing: 0.4)),
+                  color: done ? const Color(0xFF2E7D32).withOpacity(0.12)
+                      : (t['color'] as Color).withOpacity(0.10),
+                  shape: BoxShape.circle),
+              child: Center(child: done
+                  ? const Icon(Icons.check_rounded, size: 15, color: Color(0xFF2E7D32))
+                  : Text(t['icon'] as String, style: const TextStyle(fontSize: 13))),
             ),
+            if (!isLast)
+              Container(width: 1.5, height: 20,
+                  color: const Color(0xFFE0E0E0)),
           ]),
-          const SizedBox(height: 2),
-          Text(t['task'] as String, style: const TextStyle(
-              fontSize: 11, color: AppColors.textMedium,
-              fontWeight: FontWeight.w500, height: 1.35)),
+          const SizedBox(width: 10),
+          Expanded(child: Padding(
+            padding: const EdgeInsets.only(top: 5),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                Text(t['time'] as String, style: TextStyle(
+                    fontSize: 9.5, fontWeight: FontWeight.w800,
+                    color: t['color'] as Color)),
+                const SizedBox(width: 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                  decoration: BoxDecoration(
+                    color: (t['color'] as Color).withOpacity(0.08),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  child: Text(t['cat'] as String, style: TextStyle(
+                      fontSize: 7.5, fontWeight: FontWeight.w800,
+                      color: t['color'] as Color, letterSpacing: 0.4)),
+                ),
+              ]),
+              const SizedBox(height: 2),
+              Text(task, style: TextStyle(
+                  fontSize: 11, color: done ? AppColors.textLight : AppColors.textMedium,
+                  fontWeight: FontWeight.w500, height: 1.35,
+                  decoration: done ? TextDecoration.lineThrough : null,
+                  decorationColor: const Color(0xFF2E7D32))),
+            ]),
+          )),
         ]),
-      )),
-    ]),
-  );
+      ),
+    );
+  }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

@@ -11,6 +11,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../config/app_env.dart';
 import '../constants/app_constants.dart';
 import '../services/api_service.dart';
+import '../services/diary_service.dart';
 import '../utils/vehicle_helpers.dart';
 import 'farmer_rack_booking_screen.dart' show FarmerRackBookingScreen;
 
@@ -693,8 +694,10 @@ class _WarehouseListPage extends StatelessWidget {
       itemBuilder: (_, i) {
         if (i == 0) return _WarehouseOwnersList(warehouses: warehouses, loading: loading);
         if (i == 1) {
-          if (mapLoading) return const Padding(padding: EdgeInsets.symmetric(vertical: 16),
+          if (mapLoading) {
+            return const Padding(padding: EdgeInsets.symmetric(vertical: 16),
             child: Center(child: CircularProgressIndicator(color: AppColors.primary)));
+          }
           if (mapError != null) return const SizedBox.shrink();
           if (mapResults.isEmpty) return const SizedBox.shrink();
           return const SizedBox.shrink();
@@ -719,8 +722,10 @@ class _WarehouseOwnersList extends StatelessWidget {
       builder: (_) => _WarehouseOwnerDetailSheet(warehouse: w));
   @override
   Widget build(BuildContext context) {
-    if (loading) return const Padding(padding: EdgeInsets.all(24),
+    if (loading) {
+      return const Padding(padding: EdgeInsets.all(24),
       child: Center(child: CircularProgressIndicator(color: AppColors.primary)));
+    }
     if (warehouses.isEmpty) return const SizedBox.shrink();
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Padding(padding: const EdgeInsets.fromLTRB(4, 4, 4, 8),
@@ -927,23 +932,29 @@ class _VehicleListPageState extends State<_VehicleListPage> {
           content: Text('Booking request sent! Check My Bookings tab.'),
           backgroundColor: Color(0xFF2E7D32)));
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text(ApiService.friendlyError(e)), backgroundColor: Colors.red));
+      }
     } finally { if (mounted) setState(() => _bookingAssetId = null); }
   }
   @override
   Widget build(BuildContext context) {
     if (_loadingV) return const Center(child: CircularProgressIndicator(color: _blue));
-    if (_errorV != null) return Center(child: Padding(padding: const EdgeInsets.all(24),
+    if (_errorV != null) {
+      return Center(child: Padding(padding: const EdgeInsets.all(24),
         child: Text(_errorV!, textAlign: TextAlign.center,
             style: const TextStyle(color: Colors.red))));
-    if (_vehicles.isEmpty) return const Center(child: Column(mainAxisSize: MainAxisSize.min,
+    }
+    if (_vehicles.isEmpty) {
+      return const Center(child: Column(mainAxisSize: MainAxisSize.min,
         children: [
           Text('🚛', style: TextStyle(fontSize: 48)),
           SizedBox(height: 12),
           Text('No vehicles available', style: TextStyle(fontSize: 15,
               fontWeight: FontWeight.w700, color: Colors.black54)),
         ]));
+    }
     return RefreshIndicator(onRefresh: _loadVehicles, color: _blue,
       child: ListView.builder(
         padding: const EdgeInsets.all(14),
@@ -1072,8 +1083,10 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
       }
       if (mounted) setState(() { _all = list; _loading = false; });
     } catch (e) {
-      if (mounted) setState(() {
+      if (mounted) {
+        setState(() {
         _error = ApiService.friendlyError(e); _loading = false; });
+      }
     }
   }
 
@@ -1103,8 +1116,10 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
           backgroundColor: _green, behavior: SnackBarBehavior.floating));
       _load();
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text(ApiService.friendlyError(e)), backgroundColor: Colors.red));
+      }
     } finally {
       if (mounted) setState(() => _cancellingIds.remove(id));
     }
@@ -1145,10 +1160,17 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
             : 'Quote declined.'),
         backgroundColor: book ? _green : Colors.red.shade700,
         behavior: SnackBarBehavior.floating));
+      DiaryService.log(
+        category: DiaryCategory.booking,
+        title: book ? 'Booked warehouse quote' : 'Declined warehouse quote',
+        detail: '${b['rack_code'] ?? b['vehicle_number'] ?? ''}',
+      );
       _load();
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text(ApiService.friendlyError(e)), backgroundColor: Colors.red));
+      }
     } finally {
       if (mounted) setState(() => _respondingIds.remove(id));
     }
@@ -1173,7 +1195,8 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
   @override
   Widget build(BuildContext context) {
     if (_loading) return const Center(child: CircularProgressIndicator(color: _purple));
-    if (_error != null) return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+    if (_error != null) {
+      return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
       const Text('⚠️', style: TextStyle(fontSize: 36)),
       const SizedBox(height: 8),
       Text(_error!, textAlign: TextAlign.center,
@@ -1184,6 +1207,7 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
               foregroundColor: Colors.white),
           child: const Text('Retry')),
     ]));
+    }
 
     return Column(children: [
       Container(color: _purple, child: TabBar(
@@ -1205,7 +1229,8 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
   }
 
   Widget _bookingList(List<Map<String,dynamic>> items, {required bool isPending}) {
-    if (items.isEmpty) return RefreshIndicator(onRefresh: _load,
+    if (items.isEmpty) {
+      return RefreshIndicator(onRefresh: _load,
       child: ListView(padding: const EdgeInsets.all(24), children: [
         Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
           const Text('📋', style: TextStyle(fontSize: 40)),
@@ -1215,6 +1240,7 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
                   fontWeight: FontWeight.w700)),
         ])),
       ]));
+    }
     return RefreshIndicator(onRefresh: _load, color: _purple,
       child: ListView.builder(
         padding: const EdgeInsets.all(14),
@@ -1392,10 +1418,10 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
               decoration: BoxDecoration(color: _blue.withOpacity(0.08),
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(color: _blue.withOpacity(0.3))),
-              child: Row(children: [
-                const Icon(Icons.hourglass_top_rounded, size: 16, color: _blue),
-                const SizedBox(width: 8),
-                const Expanded(child: Text(
+              child: const Row(children: [
+                Icon(Icons.hourglass_top_rounded, size: 16, color: _blue),
+                SizedBox(width: 8),
+                Expanded(child: Text(
                     'Waiting for the warehouse to confirm your booking.',
                     style: TextStyle(fontSize: 11, height: 1.4,
                         fontWeight: FontWeight.w700, color: _blue))),
@@ -3101,8 +3127,8 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
   late TabController _tabs;
 
   // Price calculator (INFO tab)
-  double _calcTons = 1.0;
-  int    _calcDays = 7;
+  final double _calcTons = 1.0;
+  final int    _calcDays = 7;
 
   // Racks
   List<Map<String,dynamic>> _racks          = [];
@@ -3248,19 +3274,24 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
   // ── Actions ───────────────────────────────────────────────────────────────
 
   Future<void> _requestRack(Map<String,dynamic> rack,
-      {String? cropName, double? quantityTons, int? durationDays,
+      {String? cropName, double? quantityTons, DateTime? startDate, DateTime? endDate,
        double? distanceKm, bool? coldStorage}) async {
     final id = rack['id'] is int ? rack['id'] as int
         : int.tryParse(rack['id']?.toString() ?? '');
     if (id == null) return;
     setState(() => _pendingBookings.add(id));
     try {
-      final estPrice = (_hasPricing && quantityTons != null && durationDays != null)
+      final durationDays = (startDate != null && endDate != null)
+          ? endDate.difference(startDate).inDays : null;
+      final estPrice = (_hasPricing && quantityTons != null && durationDays != null && durationDays > 0)
           ? _effectiveRate * quantityTons * durationDays : null;
+      String? fmt(DateTime? d) => d == null ? null
+          : '${d.year}-${d.month.toString().padLeft(2,'0')}-${d.day.toString().padLeft(2,'0')}';
       final res = await ApiService.createRackBookingV2(
         rackId: id, farmerNote: '',
         cropName: cropName,
-        quantityTons: quantityTons, durationDays: durationDays,
+        quantityTons: quantityTons,
+        startDate: fmt(startDate), endDate: fmt(endDate),
         distanceKm: distanceKm, coldStorage: coldStorage,
         estimatedPrice: estPrice,
       );
@@ -3269,11 +3300,21 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(ok ? 'Quotation requested! The warehouse will send you a price.' : res['message']?.toString() ?? 'Failed'),
         backgroundColor: ok ? _green : Colors.red));
-      if (ok) { _loadRacks(); _loadBookings(); }
+      if (ok) {
+        _loadRacks(); _loadBookings();
+        DiaryService.log(
+          category: DiaryCategory.booking,
+          title: 'Ask Quotation sent',
+          detail: '${cropName ?? 'Crop'} — ${quantityTons ?? '?'} tons, '
+              '${fmt(startDate) ?? '?'} to ${fmt(endDate) ?? '?'}',
+        );
+      }
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text(ApiService.friendlyError(e)),
           backgroundColor: Colors.red.shade700));
+      }
     } finally {
       if (mounted) setState(() => _pendingBookings.remove(id));
     }
@@ -3296,8 +3337,10 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
           backgroundColor: _green, behavior: SnackBarBehavior.floating));
       _loadBookings();
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text(ApiService.friendlyError(e)), backgroundColor: Colors.red));
+      }
     } finally {
       if (mounted) setState(() => _cancellingIds.remove(id));
     }
@@ -3479,14 +3522,37 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
   // ── Rack booking sheet with qty/duration/price ────────────────────────────
   void _showRackBookingSheet(Map<String,dynamic> rack) {
     double sheetTons = _calcTons;
-    int    sheetDays = _calcDays;
+    DateTime sheetStart = DateTime.now().add(const Duration(days: 1));
+    DateTime sheetEnd   = sheetStart.add(Duration(days: _calcDays));
     final cropCtrl = TextEditingController();
     final distCtrl = TextEditingController();
     showModalBottomSheet(
       context: context, isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (ctx) => StatefulBuilder(builder: (ctx, ss) {
-        final price = _effectiveRate * sheetTons * sheetDays;
+        final days = sheetEnd.difference(sheetStart).inDays.clamp(1, 9999);
+        final price = _effectiveRate * sheetTons * days;
+        String fmtDate(DateTime d) => '${d.day.toString().padLeft(2,'0')}/${d.month.toString().padLeft(2,'0')}/${d.year}';
+
+        Future<void> pickStart() async {
+          final picked = await showDatePicker(
+            context: ctx, initialDate: sheetStart,
+            firstDate: DateTime.now(), lastDate: DateTime.now().add(const Duration(days: 365)));
+          if (picked != null) {
+            ss(() {
+              sheetStart = picked;
+              if (!sheetEnd.isAfter(sheetStart)) sheetEnd = sheetStart.add(const Duration(days: 7));
+            });
+          }
+        }
+        Future<void> pickEnd() async {
+          final picked = await showDatePicker(
+            context: ctx, initialDate: sheetEnd,
+            firstDate: sheetStart.add(const Duration(days: 1)),
+            lastDate: DateTime.now().add(const Duration(days: 365)));
+          if (picked != null) ss(() => sheetEnd = picked);
+        }
+
         return Padding(
           padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
           child: Container(
@@ -3536,17 +3602,49 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
               Slider(value: sheetTons, min: 0.5, max: 50, divisions: 99,
                 activeColor: _green, inactiveColor: _green.withOpacity(0.15),
                 onChanged: (v) => ss(() => sheetTons = double.parse(v.toStringAsFixed(1)))),
-              Row(children: [
-                const Text('Duration', style: TextStyle(fontSize: 12,
-                    fontWeight: FontWeight.w700, color: Colors.black54)),
-                const Spacer(),
-                Text('$sheetDays days',
-                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: _green)),
-              ]),
-              Slider(value: sheetDays.toDouble(), min: 1, max: 90, divisions: 89,
-                activeColor: _green, inactiveColor: _green.withOpacity(0.15),
-                onChanged: (v) => ss(() => sheetDays = v.round())),
               const SizedBox(height: 6),
+              const Text('Storage period', style: TextStyle(fontSize: 12,
+                  fontWeight: FontWeight.w700, color: Colors.black54)),
+              const SizedBox(height: 8),
+              Row(children: [
+                Expanded(child: GestureDetector(
+                  onTap: pickStart,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                    decoration: BoxDecoration(color: const Color(0xFFF5F5F5),
+                        borderRadius: BorderRadius.circular(10)),
+                    child: Row(children: [
+                      const Icon(Icons.calendar_today_rounded, size: 14, color: Colors.black45),
+                      const SizedBox(width: 8),
+                      Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        const Text('Start', style: TextStyle(fontSize: 9, color: Colors.black45)),
+                        Text(fmtDate(sheetStart), style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800)),
+                      ]),
+                    ]),
+                  ),
+                )),
+                const SizedBox(width: 10),
+                Expanded(child: GestureDetector(
+                  onTap: pickEnd,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                    decoration: BoxDecoration(color: const Color(0xFFF5F5F5),
+                        borderRadius: BorderRadius.circular(10)),
+                    child: Row(children: [
+                      const Icon(Icons.event_available_rounded, size: 14, color: Colors.black45),
+                      const SizedBox(width: 8),
+                      Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        const Text('End', style: TextStyle(fontSize: 9, color: Colors.black45)),
+                        Text(fmtDate(sheetEnd), style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800)),
+                      ]),
+                    ]),
+                  ),
+                )),
+              ]),
+              const SizedBox(height: 6),
+              Text('$days day${days == 1 ? '' : 's'} total',
+                  style: TextStyle(fontSize: 10.5, color: Colors.grey.shade500)),
+              const SizedBox(height: 10),
               const Text('Distance from your farm (km)', style: TextStyle(fontSize: 12,
                   fontWeight: FontWeight.w700, color: Colors.black54)),
               const SizedBox(height: 6),
@@ -3581,7 +3679,8 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
                   Navigator.pop(ctx);
                   _requestRack(rack,
                       cropName: cropCtrl.text.trim().isEmpty ? null : cropCtrl.text.trim(),
-                      quantityTons: sheetTons, durationDays: sheetDays,
+                      quantityTons: sheetTons,
+                      startDate: sheetStart, endDate: sheetEnd,
                       distanceKm: double.tryParse(distCtrl.text.trim()),
                       coldStorage: _isCold);
                 },

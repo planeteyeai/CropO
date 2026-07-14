@@ -20,6 +20,7 @@ import 'services/api_service.dart';
 import 'services/soil_param_api.dart';
 import 'services/streak_service.dart';
 import 'services/notification_service.dart';
+import 'services/diary_service.dart';
 
 // Global locale notifier — persisted in SharedPreferences
 final ValueNotifier<Locale> appLocale = ValueNotifier(const Locale('en'));
@@ -36,7 +37,7 @@ Future<void> saveLocale(String languageCode) async {
 Future<Locale> loadLocale() async {
   final prefs = await SharedPreferences.getInstance();
   final code  = prefs.getString(_kLocaleKey) ?? 'en';
-  const supported = ['en', 'hi', 'mr', 'kn'];
+  const supported = ['en', 'hi', 'mr', 'kn', 'ta'];
   return Locale(supported.contains(code) ? code : 'en');
 }
 
@@ -83,6 +84,7 @@ class CropEyeApp extends StatelessWidget {
         Locale('hi'),
         Locale('mr'),
         Locale('kn'),
+        Locale('ta'),
       ],
       localizationsDelegates: const [
         GlobalMaterialLocalizations.delegate,
@@ -775,6 +777,7 @@ class _AppNavigatorState extends State<AppNavigator> {
       stage:          'Sowing (0%)',
       rowSpacingM:    (data['rowSpacingM'] as num?)?.toDouble() ?? 0.0,
       plantSpacingM:  (data['plantSpacingM'] as num?)?.toDouble() ?? 0.0,
+      location:       data['location']?.toString(),
     );
 
     // ── Step 1: Show dashboard IMMEDIATELY with the local field ────
@@ -789,6 +792,11 @@ class _AppNavigatorState extends State<AppNavigator> {
       _loading = false;
     });
     ApiService.saveSelectedFieldId(id);
+    DiaryService.log(
+      category: DiaryCategory.plot,
+      title: 'New plot added',
+      detail: '$displayName — ${newField.crop}, ${newField.area}',
+    );
 
     // ── Step 2: Silently refresh from server in the background ──────
     // If server returns the plot, replace the local copy with the
@@ -824,6 +832,8 @@ class _AppNavigatorState extends State<AppNavigator> {
       return;
     }
 
+    final deletedName = _fields.firstWhere((f) => f.id == id, orElse: () => _fields.first).name;
+
     // Optimistically remove from UI immediately
     final updated = _fields.where((f) => f.id != id).toList();
     setState(() {
@@ -839,6 +849,11 @@ class _AppNavigatorState extends State<AppNavigator> {
     if (!mounted) return;
 
     if (success) {
+      DiaryService.log(
+        category: DiaryCategory.plot,
+        title: 'Plot deleted',
+        detail: deletedName,
+      );
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
           content: Text('Plot deleted successfully.'),
           backgroundColor: AppColors.primary,
@@ -884,11 +899,24 @@ class _AppNavigatorState extends State<AppNavigator> {
           duration: Duration(seconds: 3),
         ),
       );
+    } else if (ok) {
+      DiaryService.log(
+        category: DiaryCategory.plot,
+        title: 'Plot renamed',
+        detail: '$oldName → $name',
+      );
     }
   }
 
-  void _resolveAlert(String id) => setState(() =>
-      _alerts = _alerts.where((a) => a.id != id).toList());
+  void _resolveAlert(String id) {
+    final alert = _alerts.firstWhere((a) => a.id == id, orElse: () => _alerts.first);
+    setState(() => _alerts = _alerts.where((a) => a.id != id).toList());
+    DiaryService.log(
+      category: DiaryCategory.alert,
+      title: 'Alert resolved',
+      detail: alert.message,
+    );
+  }
 
   /// Called when user taps an alert card.
   /// Switches to the field the alert belongs to,

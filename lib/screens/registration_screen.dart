@@ -59,12 +59,20 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
 
   String? req(String? v) => (v == null || v.isEmpty) ? 'Required' : null;
 
-  Future<void> _onMapDone(List<LatLng> polygon) async {
+  Future<void> _onMapDone(List<LatLng> polygon, String? locationLabel) async {
     setState(() { _loading = true; _error = null; });
     if (!await ApiService.hasNetwork()) {
       setState(() { _loading = false; _error = 'No internet connection. Please check your network.'; });
       return;
     }
+    // Prefer the place resolved from the map (searched or reverse-geocoded);
+    // fall back to the village/district the farmer already typed into the
+    // registration form, so the plot is still named after a real place
+    // either way instead of a generic "Main Plot".
+    final formLocation = [_village.text.trim(), _district.text.trim()]
+        .where((s) => s.isNotEmpty).join(', ');
+    final effectiveLocation = (locationLabel != null && locationLabel.isNotEmpty)
+        ? locationLabel : (formLocation.isNotEmpty ? formLocation : null);
     try {
       final dateStr = DateFormat('yyyy-MM-dd').format(_plantDate);
 
@@ -100,7 +108,9 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
       if (farmerId != null) {
         final avgLat = polygon.map((p) => p.latitude).reduce((a, b) => a + b) / polygon.length;
         final avgLng = polygon.map((p) => p.longitude).reduce((a, b) => a + b) / polygon.length;
-        final plotName = '${_cropType.isNotEmpty ? _cropType : "Main"} Plot';
+        final plotName = effectiveLocation != null
+            ? '${_cropType.isNotEmpty ? _cropType : "Main"} — $effectiveLocation'
+            : '${_cropType.isNotEmpty ? _cropType : "Main"} Plot';
         final polygonCoords = polygon.map((p) => [p.latitude, p.longitude]).toList();
 
         final plotResult = await ApiService.addPlot(
@@ -119,13 +129,16 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
       }
 
       final completeData = {
-        'name': '${_cropType.isNotEmpty ? _cropType : "Main"} Plot',
+        'name': effectiveLocation != null
+            ? '${_cropType.isNotEmpty ? _cropType : "Main"} — $effectiveLocation'
+            : '${_cropType.isNotEmpty ? _cropType : "Main"} Plot',
         'cropType': _cropType, 'cropVariety': _cropVariety,
         'plantationDate': dateStr, 'irrigationType': _irrigation,
         'polygon': polygon,
         'firstName': _first.text.trim(), 'lastName': _last.text.trim(),
         'farmer_id': farmerId,
         'area': areaLabel,
+        'location': effectiveLocation,
         'plot_id': serverPlotId ??
             response['plot_id']?.toString() ??
             response['field_id']?.toString(),
@@ -221,7 +234,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
     if (_showMap) {
       return MapPlotScreen(
         title: 'Draw Your First Plot',
-        onComplete: _loading ? (_) {} : _onMapDone,
+        onComplete: _loading ? (_, __) {} : _onMapDone,
         onBack: () => setState(() => _showMap = false),
       );
     }

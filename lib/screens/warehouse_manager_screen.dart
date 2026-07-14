@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import '../config/app_env.dart';
 import '../constants/app_constants.dart';
 import '../services/api_service.dart';
+import '../services/diary_service.dart';
 import '../utils/vehicle_helpers.dart';
 
 enum WMView { roleChoice, register, login, dashboard }
@@ -906,8 +907,10 @@ class _WMDashboardState extends State<_WMDashboard> {
       }
       if (mounted) setState(() { _farmers = list; _loading = false; });
     } catch (e) {
-      if (mounted) setState(() {
+      if (mounted) {
+        setState(() {
         _error = ApiService.friendlyError(e); _loading = false; });
+      }
     }
   }
 
@@ -1171,7 +1174,7 @@ class _WMDashboardState extends State<_WMDashboard> {
                        lastStatus == 'pending' ? Colors.orange.withOpacity(0.10) :
                        Colors.grey.withOpacity(0.10),
                 borderRadius: BorderRadius.circular(6)),
-            child: Text('Last: ${lastStatus!.toUpperCase()}',
+            child: Text('Last: ${lastStatus.toUpperCase()}',
                 style: TextStyle(fontSize: 9, fontWeight: FontWeight.w800,
                     color: lastStatus == 'accepted' ? Colors.green :
                            lastStatus == 'pending' ? Colors.orange : Colors.grey))),
@@ -1320,10 +1323,76 @@ class _WMRacksPanelState extends State<_WMRacksPanel> {
   bool _racksLoading = true;
   String? _racksError;
 
+  // Accepted bookings — cross-referenced against racks to flag ones whose
+  // booking period has ended, so the manager gets prompted to update
+  // availability instead of it silently staying "booked" forever.
+  List<Map<String,dynamic>> _acceptedBookings = [];
+  final Set<int> _updatingAvailability = {};
+
   @override
   void initState() {
     super.initState();
     _loadRacks();
+    _loadAcceptedBookings();
+  }
+
+  Future<void> _loadAcceptedBookings() async {
+    try {
+      final all = await WarehouseManagerService.getAllBookings();
+      if (mounted) {
+        setState(() => _acceptedBookings =
+          all.where((b) => b['status'] == 'accepted' && b['type'] != 'vehicle').toList());
+      }
+    } catch (_) {}
+  }
+
+  /// The accepted booking (if any) whose end_date applies to this rack —
+  /// most recent one, if there happen to be several historically.
+  Map<String,dynamic>? _latestBookingForRack(Map<String,dynamic> rack) {
+    final code = rack['rack_code']?.toString();
+    final id   = rack['id'];
+    final matches = _acceptedBookings.where((b) =>
+        (code != null && b['rack_code']?.toString() == code) ||
+        (id != null && b['rack']?.toString() == id.toString())).toList();
+    if (matches.isEmpty) return null;
+    matches.sort((a, b) => (b['end_date']?.toString() ?? '').compareTo(a['end_date']?.toString() ?? ''));
+    return matches.first;
+  }
+
+  bool _bookingEnded(Map<String,dynamic>? booking) {
+    final endStr = booking?['end_date']?.toString();
+    if (endStr == null || endStr.isEmpty) return false;
+    final end = DateTime.tryParse(endStr);
+    if (end == null) return false;
+    return DateTime.now().isAfter(end.add(const Duration(days: 1)));
+  }
+
+  Future<void> _updateRackAvailability(Map<String,dynamic> rack, String status) async {
+    final id = rack['id'] is num ? (rack['id'] as num).toInt() : int.tryParse(rack['id']?.toString() ?? '');
+    if (id == null) return;
+    setState(() => _updatingAvailability.add(id));
+    try {
+      await WarehouseManagerService.updateRack(rackId: id, status: status);
+      DiaryService.log(
+        category: DiaryCategory.plot,
+        title: status == 'empty' ? 'Rack marked available' : 'Rack marked occupied',
+        detail: 'Rack ${rack['rack_code'] ?? id}',
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(status == 'empty' ? 'Rack marked as available.' : 'Rack marked as occupied.'),
+          backgroundColor: _green, behavior: SnackBarBehavior.floating));
+      }
+      _loadRacks();
+      _loadAcceptedBookings();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(ApiService.friendlyError(e)), backgroundColor: Colors.red));
+      }
+    } finally {
+      if (mounted) setState(() => _updatingAvailability.remove(id));
+    }
   }
 
   Future<void> _loadRacks() async {
@@ -1332,8 +1401,10 @@ class _WMRacksPanelState extends State<_WMRacksPanel> {
       final list = await WarehouseManagerService.getRacks();
       if (mounted) setState(() { _racks = list; _racksLoading = false; });
     } catch (e) {
-      if (mounted) setState(() {
+      if (mounted) {
+        setState(() {
         _racksError = ApiService.friendlyError(e); _racksLoading = false; });
+      }
     }
   }
 
@@ -1474,6 +1545,10 @@ class _WMRacksPanelState extends State<_WMRacksPanel> {
             final code     = r['rack_code']?.toString() ?? '--';
             final capacity = r['capacity_tons']?.toString() ?? '--';
             final status   = r['status']?.toString().toLowerCase() ?? 'empty';
+            final rackId   = r['id'] is num ? (r['id'] as num).toInt() : int.tryParse(r['id']?.toString() ?? '');
+            final updating = rackId != null && _updatingAvailability.contains(rackId);
+            final booking  = _latestBookingForRack(r);
+            final bookingEnded = status == 'filled' && _bookingEnded(booking);
             final label = status == 'filled'   ? 'BOOKED'
                 : status == 'reserved' ? 'QUOTATION IN PROGRESS'
                 : 'AVAILABLE';
@@ -1486,24 +1561,78 @@ class _WMRacksPanelState extends State<_WMRacksPanel> {
               decoration: BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: Colors.grey.shade200),
+                border: Border.all(
+                    color: bookingEnded ? Colors.orange.shade300 : Colors.grey.shade200,
+                    width: bookingEnded ? 1.4 : 1),
               ),
-              child: Row(children: [
-                Container(width: 36, height: 36,
-                  decoration: BoxDecoration(color: color.withOpacity(0.10),
-                      borderRadius: BorderRadius.circular(9)),
-                  child: Icon(Icons.inventory_2_rounded, color: color, size: 18)),
-                const SizedBox(width: 10),
-                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text('Rack $code', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
-                  Text('$capacity tons', style: const TextStyle(fontSize: 11, color: Colors.black45)),
-                ])),
-                Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  decoration: BoxDecoration(color: color.withOpacity(0.10),
-                      borderRadius: BorderRadius.circular(7),
-                      border: Border.all(color: color.withOpacity(0.3))),
-                  child: Text(label, style: TextStyle(fontSize: 8.5,
-                      fontWeight: FontWeight.w900, color: color))),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  Container(width: 36, height: 36,
+                    decoration: BoxDecoration(color: color.withOpacity(0.10),
+                        borderRadius: BorderRadius.circular(9)),
+                    child: Icon(Icons.inventory_2_rounded, color: color, size: 18)),
+                  const SizedBox(width: 10),
+                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('Rack $code', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
+                    Text('$capacity tons', style: const TextStyle(fontSize: 11, color: Colors.black45)),
+                  ])),
+                  Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    decoration: BoxDecoration(color: color.withOpacity(0.10),
+                        borderRadius: BorderRadius.circular(7),
+                        border: Border.all(color: color.withOpacity(0.3))),
+                    child: Text(label, style: TextStyle(fontSize: 8.5,
+                        fontWeight: FontWeight.w900, color: color))),
+                  const SizedBox(width: 6),
+                  // Manual availability control — always available, not
+                  // just when a booking has ended.
+                  updating
+                      ? const SizedBox(width: 16, height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2))
+                      : PopupMenuButton<String>(
+                          icon: const Icon(Icons.more_vert_rounded, size: 18, color: Colors.black45),
+                          onSelected: (v) => _updateRackAvailability(r, v),
+                          itemBuilder: (_) => [
+                            const PopupMenuItem(value: 'empty', child: Text('Mark Available')),
+                            const PopupMenuItem(value: 'filled', child: Text('Mark Occupied')),
+                          ],
+                        ),
+                ]),
+                if (bookingEnded) ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(color: Colors.orange.shade50,
+                        borderRadius: BorderRadius.circular(10)),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Row(children: [
+                        Icon(Icons.notifications_active_rounded, size: 14, color: Colors.orange.shade700),
+                        const SizedBox(width: 6),
+                        Expanded(child: Text(
+                            'Booking ended ${booking?['end_date'] ?? ''} — is this rack free now?',
+                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700,
+                                color: Colors.orange.shade800))),
+                      ]),
+                      const SizedBox(height: 8),
+                      Row(children: [
+                        Expanded(child: OutlinedButton(
+                          onPressed: updating ? null : () => _updateRackAvailability(r, 'filled'),
+                          style: OutlinedButton.styleFrom(
+                              foregroundColor: Colors.orange.shade800,
+                              side: BorderSide(color: Colors.orange.shade300),
+                              padding: const EdgeInsets.symmetric(vertical: 8)),
+                          child: const Text('Still occupied', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800)))),
+                        const SizedBox(width: 8),
+                        Expanded(child: ElevatedButton(
+                          onPressed: updating ? null : () => _updateRackAvailability(r, 'empty'),
+                          style: ElevatedButton.styleFrom(
+                              backgroundColor: _green, foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(vertical: 8)),
+                          child: const Text('Now available', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800)))),
+                      ]),
+                    ]),
+                  ),
+                ],
               ]),
             );
           }),
@@ -2438,7 +2567,7 @@ class _VehicleBookingsSheetState extends State<_VehicleBookingsSheet> {
 
 // ── Rack status list (GET /api/farmers/warehouse/racks/) ─────────────────
 class _WMRackStatusPanel extends StatefulWidget {
-  const _WMRackStatusPanel({super.key});
+  const _WMRackStatusPanel();
 
   @override
   State<_WMRackStatusPanel> createState() => _WMRackStatusPanelState();
@@ -3311,8 +3440,10 @@ class _WMAllBookingsPanelState extends State<_WMAllBookingsPanel>
       final list = await WarehouseManagerService.getAllBookings();
       if (mounted) setState(() { _all = list; _loading = false; });
     } catch (e) {
-      if (mounted) setState(() {
+      if (mounted) {
+        setState(() {
         _error = ApiService.friendlyError(e); _loading = false; });
+      }
     }
   }
 
@@ -3344,12 +3475,19 @@ class _WMAllBookingsPanelState extends State<_WMAllBookingsPanel>
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
             content: Text('Quotation sent to farmer.'),
             backgroundColor: _green, behavior: SnackBarBehavior.floating));
+        DiaryService.log(
+          category: DiaryCategory.booking,
+          title: 'Sent quotation to farmer',
+          detail: '₹${discountedPrice ?? originalPrice} for ${b['rack_code'] ?? b['vehicle_number'] ?? ''}',
+        );
         load();
       }
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text(ApiService.friendlyError(e)),
           backgroundColor: Colors.red));
+      }
     } finally {
       if (mounted) setState(() => _deciding.remove(id));
     }
@@ -3476,12 +3614,19 @@ class _WMAllBookingsPanelState extends State<_WMAllBookingsPanel>
             content: Text(action == 'accept' ? 'Booking accepted!' : 'Booking rejected.'),
             backgroundColor: action == 'accept' ? _green : Colors.red.shade700,
             behavior: SnackBarBehavior.floating));
+        DiaryService.log(
+          category: DiaryCategory.booking,
+          title: action == 'accept' ? 'Booking confirmed' : 'Booking rejected',
+          detail: '${b['farmer_name'] ?? 'Farmer'} — ${b['rack_code'] ?? b['vehicle_number'] ?? ''}',
+        );
         load();
       }
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text(ApiService.friendlyError(e)),
           backgroundColor: Colors.red));
+      }
     } finally {
       if (mounted) setState(() => _deciding.remove(id));
     }
@@ -3490,7 +3635,8 @@ class _WMAllBookingsPanelState extends State<_WMAllBookingsPanel>
   @override
   Widget build(BuildContext context) {
     if (_loading) return const Center(child: CircularProgressIndicator(color: _purple));
-    if (_error != null) return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+    if (_error != null) {
+      return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
       const Text('⚠️', style: TextStyle(fontSize: 36)),
       const SizedBox(height: 8),
       Text(_error!, textAlign: TextAlign.center,
@@ -3501,6 +3647,7 @@ class _WMAllBookingsPanelState extends State<_WMAllBookingsPanel>
               backgroundColor: _purple, foregroundColor: Colors.white),
           child: const Text('Retry')),
     ]));
+    }
 
     return Column(children: [
       Container(color: _purple, child: TabBar(
@@ -3522,12 +3669,14 @@ class _WMAllBookingsPanelState extends State<_WMAllBookingsPanel>
   }
 
   Widget _list(List<Map<String,dynamic>> items, {bool showActions = false}) {
-    if (items.isEmpty) return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+    if (items.isEmpty) {
+      return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
       const Text('📋', style: TextStyle(fontSize: 36)),
       const SizedBox(height: 8),
       Text(showActions ? 'No pending requests' : 'Nothing here',
           style: const TextStyle(fontSize: 13, color: Colors.black45)),
     ]));
+    }
     return RefreshIndicator(onRefresh: load, color: _purple,
       child: ListView.builder(padding: const EdgeInsets.all(14),
         itemCount: items.length,
@@ -3547,7 +3696,9 @@ class _WMAllBookingsPanelState extends State<_WMAllBookingsPanel>
     final note      = b['farmer_note']?.toString() ?? '';
     final cropName  = b['crop_name']?.toString() ?? '';
     final quantityTons = b['quantity_tons'];
-    final durationDays = b['duration_days'];
+    final startDate = b['start_date']?.toString();
+    final endDate   = b['end_date']?.toString();
+    final durationDays = b['duration_days']; // older bookings without start/end
     final distanceKm   = b['distance_km'];
     final date      = b['booking_date']?.toString() ?? '';
     final from      = b['start_time']?.toString()  ?? '';
@@ -3600,14 +3751,16 @@ class _WMAllBookingsPanelState extends State<_WMAllBookingsPanel>
                   style: TextStyle(fontSize: 9, fontWeight: FontWeight.w900,
                       color: statusColor))),
           ]),
-          if (cropName.isNotEmpty || quantityTons != null || durationDays != null || distanceKm != null) ...[
+          if (cropName.isNotEmpty || quantityTons != null || startDate != null || durationDays != null || distanceKm != null) ...[
             const SizedBox(height: 6),
             Wrap(spacing: 10, runSpacing: 2, children: [
               if (cropName.isNotEmpty)
                 Text('🌾 $cropName', style: const TextStyle(fontSize: 11, color: Colors.black54)),
               if (quantityTons != null)
                 Text('$quantityTons tons', style: const TextStyle(fontSize: 11, color: Colors.black54)),
-              if (durationDays != null)
+              if (startDate != null && endDate != null)
+                Text('📅 $startDate → $endDate', style: const TextStyle(fontSize: 11, color: Colors.black54))
+              else if (durationDays != null)
                 Text('$durationDays days', style: const TextStyle(fontSize: 11, color: Colors.black54)),
               if (distanceKm != null)
                 Text('$distanceKm km away', style: const TextStyle(fontSize: 11, color: Colors.black54)),
@@ -3668,10 +3821,10 @@ class _WMAllBookingsPanelState extends State<_WMAllBookingsPanel>
             Container(width: double.infinity, padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(color: _purple.withOpacity(0.06),
                   borderRadius: BorderRadius.circular(10)),
-              child: Row(children: [
-                const Icon(Icons.hourglass_top_rounded, size: 15, color: _purple),
-                const SizedBox(width: 8),
-                const Expanded(child: Text('Waiting for the farmer to respond to your quote.',
+              child: const Row(children: [
+                Icon(Icons.hourglass_top_rounded, size: 15, color: _purple),
+                SizedBox(width: 8),
+                Expanded(child: Text('Waiting for the farmer to respond to your quote.',
                     style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: _purple))),
               ])),
           ],
@@ -3755,7 +3908,9 @@ class _WMPricingPanelState extends State<_WMPricingPanel> {
   void dispose() {
     _baseCtrl.dispose(); _coldCtrl.dispose();
     _minCtrl.dispose();  _maxCtrl.dispose();
-    for (final row in _slabs) { for (final c in row) c.dispose(); }
+    for (final row in _slabs) { for (final c in row) {
+      c.dispose();
+    } }
     super.dispose();
   }
 
@@ -3799,8 +3954,10 @@ class _WMPricingPanelState extends State<_WMPricingPanel> {
       await WarehouseManagerService.savePricing(payload);
       if (mounted) setState(() { _saving = false; _success = 'Pricing saved!'; });
     } catch (e) {
-      if (mounted) setState(() {
+      if (mounted) {
+        setState(() {
         _saving = false; _error = ApiService.friendlyError(e); });
+      }
     }
   }
 
@@ -3848,8 +4005,8 @@ class _WMPricingPanelState extends State<_WMPricingPanel> {
               borderRadius: BorderRadius.circular(12),
               boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 6)]),
           child: Column(children: [
-            Padding(padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
-              child: Row(children: const [
+            const Padding(padding: EdgeInsets.fromLTRB(14, 10, 14, 6),
+              child: Row(children: [
                 Expanded(flex: 2, child: Text('From km',
                     style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800,
                         color: Colors.black45))),

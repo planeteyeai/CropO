@@ -67,13 +67,18 @@ class _AddPlotScreenState extends State<AddPlotScreen> {
     if (d != null) setState(() => _plantDate = d);
   }
 
-  Future<void> _onMapDone(List<LatLng> polygon) async {
+  Future<void> _onMapDone(List<LatLng> polygon, String? locationLabel) async {
     setState(() { _loading = true; _error = null; });
 
     final dateStr = DateFormat('yyyy-MM-dd').format(_plantDate);
+    // Prefer a farmer-entered name; otherwise build one from the crop AND
+    // the resolved place name, so plots are actually identifiable later —
+    // "Wheat — Hirdi, Samudrapur" instead of just "New Plot".
     final name = _plotName.text.trim().isNotEmpty
         ? _plotName.text.trim()
-        : '${_cropType.isNotEmpty ? _cropType : "New"} Plot';
+        : locationLabel != null && locationLabel.isNotEmpty
+            ? '${_cropType.isNotEmpty ? _cropType : "New"} — $locationLabel'
+            : '${_cropType.isNotEmpty ? _cropType : "New"} Plot';
 
     // Compute center and polygon coords from LatLng points
     final avgLat = polygon.map((p) => p.latitude).reduce((a, b) => a + b) /
@@ -137,6 +142,7 @@ class _AddPlotScreenState extends State<AddPlotScreen> {
         'sandPct':         _soilPresets[_soilType]!['sand'],
         'siltPct':         _soilPresets[_soilType]!['silt'],
         'clayPct':         _soilPresets[_soilType]!['clay'],
+        'location':        locationLabel,
       });
     } catch (e) {
       setState(() {
@@ -152,7 +158,7 @@ class _AddPlotScreenState extends State<AddPlotScreen> {
     if (_showMap) {
       return MapPlotScreen(
         title: 'Draw Your Plot',
-        onComplete: _loading ? (_) {} : _onMapDone,
+        onComplete: _loading ? (_, __) {} : _onMapDone,
         onBack: () => setState(() => _showMap = false),
       );
     }

@@ -1,6 +1,7 @@
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
+import 'diary_service.dart';
 
 // ═══════════════════════════════════════════════════════════════════════════
 //  STREAK SERVICE
@@ -78,6 +79,11 @@ class StreakService {
     await prefs.setInt(_kLongest,  _longest);
     await prefs.setString(_kLastDate, today);
     _loaded = true;
+    DiaryService.log(
+      category: DiaryCategory.streak,
+      title: 'App opened — day $_streak streak',
+      detail: _streak > 1 ? 'Longest streak: $_longest days' : 'Streak restarted',
+    );
     _syncToBackend(prefs);
   }
 
