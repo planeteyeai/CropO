@@ -3482,6 +3482,8 @@ class _FloatingChatbot extends StatefulWidget {
   final List<ActionableAlert> alerts;
   const _FloatingChatbot({
     required this.field,
+    this.weather,
+    this.alerts = const [],
   });
   @override State<_FloatingChatbot> createState() => _FloatingChatbotState();
 }
@@ -4182,10 +4184,10 @@ class _ProfilePanelState extends State<_ProfilePanel>
                     ),
 
                     // ── Streaks section header ──────────────────
-                    const Padding(
-                      padding: EdgeInsets.fromLTRB(20, 12, 20, 8),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
                       child: Text('STREAKS',
-                          style: TextStyle(
+                          style: const TextStyle(
                               fontSize: 10,
                               fontWeight: FontWeight.w900,
                               color: AppColors.textLight,
@@ -4318,10 +4320,10 @@ class _ProfilePanelState extends State<_ProfilePanel>
                     _TodaysPlanSection(field: widget.currentField),
 
                     // ── PERSONAL DIARY section ───────────────────
-                    const Padding(
-                      padding: EdgeInsets.fromLTRB(20, 8, 20, 8),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
                       child: Text('PERSONAL DIARY',
-                          style: TextStyle(
+                          style: const TextStyle(
                               fontSize: 10,
                               fontWeight: FontWeight.w900,
                               color: AppColors.textLight,

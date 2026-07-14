@@ -385,7 +385,8 @@ class _BubbleTail extends StatelessWidget {
   final double   offset;
 
   const _BubbleTail({
-    required this.color, required this.side, this.offset = 0.5,
+    required this.color, required this.side,
+    this.offset = 0.5,  // default: center of edge
   });
 
   @override

@@ -1473,7 +1473,7 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
                 // Uniform geometry for all plants
                 const aboveH = 46.0;                  // canopy height (fixed)
                 const rootBand = (chartH - fixedDotY + topPad) * 0.9; // root depth
-                const pTotalH = aboveH + rootBand;
+                final pTotalH = aboveH + rootBand;
                 final colW = n > 1 ? plotW / (n - 1) : plotW;
                 final pW   = (colW * 0.7).clamp(26.0, 54.0);
                 const boxTop = fixedDotY - aboveH;     // canopy top so ground == fixedDotY
@@ -2686,7 +2686,7 @@ class _WeatherPainter extends CustomPainter {
       final rayPaint = Paint()..color = const Color(0xFFFFF176).withOpacity(sunOpacity * 0.6)..strokeWidth = 2..strokeCap = StrokeCap.round..style = PaintingStyle.stroke;
       for (var i = 0; i < 8; i++) {
         final angle = i * pi / 4 + wave * pi * 0.5;
-        const inner = sunR + 4;
+        final inner = sunR + 4;
         final outer = sunR + 12 + sin(wave * pi * 2 + i) * 3;
         canvas.drawLine(
           Offset(sunX + cos(angle) * inner, sunY + sin(angle) * inner),
@@ -3567,13 +3567,13 @@ class _WaterBalanceDetailWidgetState extends State<_WaterBalanceDetailWidget> {
         padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18),
           boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.06), blurRadius: 10)]),
-        child: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Icon(Icons.warning_amber_rounded, color: Color(0xFFF57C00), size: 24),
-          SizedBox(height: 8),
-          Text('Water balance unavailable', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.textDark)),
-          SizedBox(height: 4),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Icon(Icons.warning_amber_rounded, color: Color(0xFFF57C00), size: 24),
+          const SizedBox(height: 8),
+          const Text('Water balance unavailable', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.textDark)),
+          const SizedBox(height: 4),
           Text('Unable to load water balance data. Please try again.',
-              style: TextStyle(fontSize: 11, color: AppColors.textLight)),
+              style: const TextStyle(fontSize: 11, color: AppColors.textLight)),
         ]),
       );
     }
@@ -4711,28 +4711,22 @@ instead of giving an actual recommendation — you have the data, use it.
                 .trim();
           }
         }
-        if (mounted) {
-          setState(() {
+        if (mounted) setState(() {
           _aiFertText = (text != null && text.isNotEmpty) ? text : null;
           _aiFertError = (text == null || text.isEmpty) ? 'The AI didn\'t return a usable answer — tap to retry.' : null;
           _aiFertLoading = false;
         });
-        }
       } else {
-        if (mounted) {
-          setState(() {
+        if (mounted) setState(() {
           _aiFertError = 'Couldn\'t reach the AI right now (${res.statusCode}).';
           _aiFertLoading = false;
         });
-        }
       }
     } catch (e) {
-      if (mounted) {
-        setState(() {
+      if (mounted) setState(() {
         _aiFertError = 'Couldn\'t reach the AI right now.';
         _aiFertLoading = false;
       });
-      }
     }
   }
 
@@ -4970,7 +4964,7 @@ instead of giving an actual recommendation — you have the data, use it.
 
     TextSpan takeUntil(String needle, TextStyle styleForNeedle) {
       final idx = remaining.indexOf(needle);
-      if (idx < 0) return const TextSpan(text: '', style: base);
+      if (idx < 0) return TextSpan(text: '', style: base);
       final before = remaining.substring(0, idx);
       remaining = remaining.substring(idx + needle.length);
       return TextSpan(children: [

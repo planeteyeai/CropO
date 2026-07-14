@@ -1180,20 +1180,20 @@ class PixelStatusResult {
     if (rawSeries is List && rawSeries.isNotEmpty) {
       etoSeries = rawSeries
           .whereType<Map>()
-          .map((m) => Map<String, dynamic>.from(m))
+          .map((m) => Map<String, dynamic>.from(m as Map))
           .toList();
       var sum = 0.0;
       for (final e in etoSeries) {
         final mm = e['eto_mm'];
         // Use explicit num cast — local 'num' helper renamed to 'toNum'
-        final v = (mm is num) ? (mm).toDouble() : double.tryParse('$mm');
+        final v = (mm is num) ? (mm as num).toDouble() : double.tryParse('$mm');
         if (v != null) sum += v;
       }
       eto2hSum = sum;
       final last = etoSeries.isNotEmpty ? etoSeries.last : null;
       if (last != null) {
         final mm = last['eto_mm'];
-        etoLatestHour = (mm is num) ? (mm).toDouble() : double.tryParse('$mm');
+        etoLatestHour = (mm is num) ? (mm as num).toDouble() : double.tryParse('$mm');
       }
     }
 

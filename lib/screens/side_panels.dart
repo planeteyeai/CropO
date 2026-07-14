@@ -3594,7 +3594,7 @@ class _MarketPanelState extends State<MarketPanel> {
     final volatility = _volatility[bestCrop] ?? 0;
     final steady = volatility < 3;
     final reasoning = momentum >= 0
-        ? '$bestCrop shows the strongest 7-day momentum among tracked crops '
+        ? '${bestCrop} shows the strongest 7-day momentum among tracked crops '
           '(${momentum.toStringAsFixed(1)}% over the week)'
           '${steady ? ', with a steady, low-volatility trend' : ', though with some day-to-day swing'}. '
           'Worth prioritising for your next planting or sale decision.'
@@ -3654,10 +3654,10 @@ class _MarketPanelState extends State<MarketPanel> {
         boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 8)],
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Row(children: [
-          Icon(Icons.compare_arrows_rounded, size: 15, color: AppColors.primary),
-          SizedBox(width: 6),
-          Text('COMPARE CROPS', style: TextStyle(
+        Row(children: [
+          const Icon(Icons.compare_arrows_rounded, size: 15, color: AppColors.primary),
+          const SizedBox(width: 6),
+          const Text('COMPARE CROPS', style: TextStyle(
               fontSize: 11, fontWeight: FontWeight.w900, color: AppColors.textDark, letterSpacing: 0.8)),
         ]),
         const SizedBox(height: 3),
@@ -3985,10 +3985,10 @@ class _ScanPanelState extends State<ScanPanel>
         final text = (raw['candidates']?[0]?['content']?['parts']?[0]?['text'] as String? ?? '');
         final parsed = _parseJson(text);
         setState(() { _result = parsed; _step = _ScanStep.result; });
-        final summary = parsed['disease']?.toString()
-            ?? parsed['condition']?.toString()
-            ?? parsed['diagnosis']?.toString()
-            ?? parsed['status']?.toString()
+        final summary = parsed?['disease']?.toString()
+            ?? parsed?['condition']?.toString()
+            ?? parsed?['diagnosis']?.toString()
+            ?? parsed?['status']?.toString()
             ?? 'Scan complete';
         DiaryService.log(
           category: DiaryCategory.scan,
@@ -4035,9 +4035,9 @@ class _ScanPanelState extends State<ScanPanel>
         final text = (raw['candidates']?[0]?['content']?['parts']?[0]?['text'] as String? ?? '');
         final parsed = _parseJson(text);
         setState(() { _result = parsed; _step = _ScanStep.result; });
-        final count = parsed['count']?.toString()
-            ?? parsed['total_fruits']?.toString()
-            ?? parsed['fruit_count']?.toString();
+        final count = parsed?['count']?.toString()
+            ?? parsed?['total_fruits']?.toString()
+            ?? parsed?['fruit_count']?.toString();
         DiaryService.log(
           category: DiaryCategory.scan,
           title: 'AI CAM fruit scan',
@@ -6323,10 +6323,10 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
         _showSnack('Found $_count ${_unitWord(_count)}');
       }
     } catch (e) {
-      final emsg = e.toString().contains('TimeoutException')
+      final _emsg = e.toString().contains('TimeoutException')
           ? 'Server warming up. Please try again in a moment.'
           : ApiService.friendlyError(e);
-      if (mounted) { _showErr(emsg); setState(() => _mode = _GrapeMode.idle); }
+      if (mounted) { _showErr(_emsg); setState(() => _mode = _GrapeMode.idle); }
     }
   }
 
@@ -6689,10 +6689,10 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
       _showSnack('Found $count ${_unitWord(count)} · annotated video ready 🎬');
 
     } catch (e) {
-      final emsg = e.toString().contains('TimeoutException')
+      final _emsg = e.toString().contains('TimeoutException')
           ? 'Server warming up. Please try again in a moment.'
           : ApiService.friendlyError(e);
-      if (mounted) { _showErr(emsg); setState(() => _mode = _GrapeMode.idle); }
+      if (mounted) { _showErr(_emsg); setState(() => _mode = _GrapeMode.idle); }
     }
   }
 
@@ -6907,10 +6907,10 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
       _showSnack('Detected $label · annotated video ready 🍇');
 
     } catch (e) {
-      final emsg = e.toString().contains('TimeoutException')
+      final _emsg = e.toString().contains('TimeoutException')
           ? 'Server warming up. Please try again in a moment.'
           : ApiService.friendlyError(e);
-      if (mounted) { _showErr(emsg); setState(() => _mode = _GrapeMode.idle); }
+      if (mounted) { _showErr(_emsg); setState(() => _mode = _GrapeMode.idle); }
     }
   }
 

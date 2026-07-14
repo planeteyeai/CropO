@@ -694,10 +694,8 @@ class _WarehouseListPage extends StatelessWidget {
       itemBuilder: (_, i) {
         if (i == 0) return _WarehouseOwnersList(warehouses: warehouses, loading: loading);
         if (i == 1) {
-          if (mapLoading) {
-            return const Padding(padding: EdgeInsets.symmetric(vertical: 16),
+          if (mapLoading) return const Padding(padding: EdgeInsets.symmetric(vertical: 16),
             child: Center(child: CircularProgressIndicator(color: AppColors.primary)));
-          }
           if (mapError != null) return const SizedBox.shrink();
           if (mapResults.isEmpty) return const SizedBox.shrink();
           return const SizedBox.shrink();
@@ -722,10 +720,8 @@ class _WarehouseOwnersList extends StatelessWidget {
       builder: (_) => _WarehouseOwnerDetailSheet(warehouse: w));
   @override
   Widget build(BuildContext context) {
-    if (loading) {
-      return const Padding(padding: EdgeInsets.all(24),
+    if (loading) return const Padding(padding: EdgeInsets.all(24),
       child: Center(child: CircularProgressIndicator(color: AppColors.primary)));
-    }
     if (warehouses.isEmpty) return const SizedBox.shrink();
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Padding(padding: const EdgeInsets.fromLTRB(4, 4, 4, 8),
@@ -932,29 +928,23 @@ class _VehicleListPageState extends State<_VehicleListPage> {
           content: Text('Booking request sent! Check My Bookings tab.'),
           backgroundColor: Color(0xFF2E7D32)));
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text(ApiService.friendlyError(e)), backgroundColor: Colors.red));
-      }
     } finally { if (mounted) setState(() => _bookingAssetId = null); }
   }
   @override
   Widget build(BuildContext context) {
     if (_loadingV) return const Center(child: CircularProgressIndicator(color: _blue));
-    if (_errorV != null) {
-      return Center(child: Padding(padding: const EdgeInsets.all(24),
+    if (_errorV != null) return Center(child: Padding(padding: const EdgeInsets.all(24),
         child: Text(_errorV!, textAlign: TextAlign.center,
             style: const TextStyle(color: Colors.red))));
-    }
-    if (_vehicles.isEmpty) {
-      return const Center(child: Column(mainAxisSize: MainAxisSize.min,
+    if (_vehicles.isEmpty) return const Center(child: Column(mainAxisSize: MainAxisSize.min,
         children: [
           Text('🚛', style: TextStyle(fontSize: 48)),
           SizedBox(height: 12),
           Text('No vehicles available', style: TextStyle(fontSize: 15,
               fontWeight: FontWeight.w700, color: Colors.black54)),
         ]));
-    }
     return RefreshIndicator(onRefresh: _loadVehicles, color: _blue,
       child: ListView.builder(
         padding: const EdgeInsets.all(14),
@@ -1083,10 +1073,8 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
       }
       if (mounted) setState(() { _all = list; _loading = false; });
     } catch (e) {
-      if (mounted) {
-        setState(() {
+      if (mounted) setState(() {
         _error = ApiService.friendlyError(e); _loading = false; });
-      }
     }
   }
 
@@ -1116,10 +1104,8 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
           backgroundColor: _green, behavior: SnackBarBehavior.floating));
       _load();
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text(ApiService.friendlyError(e)), backgroundColor: Colors.red));
-      }
     } finally {
       if (mounted) setState(() => _cancellingIds.remove(id));
     }
@@ -1167,10 +1153,8 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
       );
       _load();
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text(ApiService.friendlyError(e)), backgroundColor: Colors.red));
-      }
     } finally {
       if (mounted) setState(() => _respondingIds.remove(id));
     }
@@ -1195,8 +1179,7 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
   @override
   Widget build(BuildContext context) {
     if (_loading) return const Center(child: CircularProgressIndicator(color: _purple));
-    if (_error != null) {
-      return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+    if (_error != null) return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
       const Text('⚠️', style: TextStyle(fontSize: 36)),
       const SizedBox(height: 8),
       Text(_error!, textAlign: TextAlign.center,
@@ -1207,7 +1190,6 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
               foregroundColor: Colors.white),
           child: const Text('Retry')),
     ]));
-    }
 
     return Column(children: [
       Container(color: _purple, child: TabBar(
@@ -1229,8 +1211,7 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
   }
 
   Widget _bookingList(List<Map<String,dynamic>> items, {required bool isPending}) {
-    if (items.isEmpty) {
-      return RefreshIndicator(onRefresh: _load,
+    if (items.isEmpty) return RefreshIndicator(onRefresh: _load,
       child: ListView(padding: const EdgeInsets.all(24), children: [
         Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
           const Text('📋', style: TextStyle(fontSize: 40)),
@@ -1240,7 +1221,6 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
                   fontWeight: FontWeight.w700)),
         ])),
       ]));
-    }
     return RefreshIndicator(onRefresh: _load, color: _purple,
       child: ListView.builder(
         padding: const EdgeInsets.all(14),
@@ -1418,10 +1398,10 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
               decoration: BoxDecoration(color: _blue.withOpacity(0.08),
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(color: _blue.withOpacity(0.3))),
-              child: const Row(children: [
-                Icon(Icons.hourglass_top_rounded, size: 16, color: _blue),
-                SizedBox(width: 8),
-                Expanded(child: Text(
+              child: Row(children: [
+                const Icon(Icons.hourglass_top_rounded, size: 16, color: _blue),
+                const SizedBox(width: 8),
+                const Expanded(child: Text(
                     'Waiting for the warehouse to confirm your booking.',
                     style: TextStyle(fontSize: 11, height: 1.4,
                         fontWeight: FontWeight.w700, color: _blue))),
@@ -3127,8 +3107,8 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
   late TabController _tabs;
 
   // Price calculator (INFO tab)
-  final double _calcTons = 1.0;
-  final int    _calcDays = 7;
+  double _calcTons = 1.0;
+  int    _calcDays = 7;
 
   // Racks
   List<Map<String,dynamic>> _racks          = [];
@@ -3310,11 +3290,9 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
         );
       }
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text(ApiService.friendlyError(e)),
           backgroundColor: Colors.red.shade700));
-      }
     } finally {
       if (mounted) setState(() => _pendingBookings.remove(id));
     }
@@ -3337,10 +3315,8 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
           backgroundColor: _green, behavior: SnackBarBehavior.floating));
       _loadBookings();
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text(ApiService.friendlyError(e)), backgroundColor: Colors.red));
-      }
     } finally {
       if (mounted) setState(() => _cancellingIds.remove(id));
     }
