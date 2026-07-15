@@ -804,7 +804,7 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
                               fontSize: 22, fontWeight: FontWeight.w900,
                               color: Colors.white, height: 1.1)),
                           Text(AppStrings.of(context).aiPoweredIntel,
-                              style: const TextStyle(fontSize: 11,
+                              style: const TextStyle(fontSize: 13,
                                   color: Colors.white60, fontWeight: FontWeight.w600)),
                         ],
                       )),
@@ -924,7 +924,7 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
                   style: const TextStyle(fontSize: 16,
                       fontWeight: FontWeight.w900, color: Colors.white)),
               const Text('Warehouses, cold storage & mandis near your field',
-                  style: TextStyle(fontSize: 11,
+                  style: TextStyle(fontSize: 13,
                       color: Colors.white60, fontWeight: FontWeight.w500)),
             ])),
             Container(
@@ -935,7 +935,7 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
                 borderRadius: BorderRadius.circular(10),
               ),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Text(AppStrings.of(context).search, style: const TextStyle(fontSize: 11,
+                Text(AppStrings.of(context).search, style: const TextStyle(fontSize: 13,
                     fontWeight: FontWeight.w800,
                     color: Colors.white)),
                 const SizedBox(width: 4),
@@ -957,10 +957,10 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
                 border: Border.all(color: Colors.white24),
               ),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Text(icons[i], style: const TextStyle(fontSize: 11)),
+                Text(icons[i], style: const TextStyle(fontSize: 13)),
                 const SizedBox(width: 4),
                 Text(cats[i], style: const TextStyle(
-                    fontSize: 9.5, fontWeight: FontWeight.w700,
+                    fontSize: 12, fontWeight: FontWeight.w700,
                     color: Colors.white)),
               ]),
             ),
@@ -988,7 +988,7 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
                 color: AppColors.greenLight,
                 borderRadius: BorderRadius.circular(10),
               ),
-              child: Text(sub, style: const TextStyle(fontSize: 9,
+              child: Text(sub, style: const TextStyle(fontSize: 12,
                   fontWeight: FontWeight.w700, color: AppColors.primary,
                   letterSpacing: 0.3)),
             ),
@@ -1040,11 +1040,11 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
               const SizedBox(width: 12),
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(rec['title'] as String, style: const TextStyle(
-                    fontSize: 13, fontWeight: FontWeight.w800,
+                    fontSize: 14, fontWeight: FontWeight.w800,
                     color: AppColors.textDark)),
                 const SizedBox(height: 3),
                 Text(rec['text'] as String, style: const TextStyle(
-                    fontSize: 11, fontWeight: FontWeight.w500,
+                    fontSize: 13, fontWeight: FontWeight.w500,
                     color: AppColors.textMedium, height: 1.4),
                     maxLines: 2, overflow: TextOverflow.ellipsis),
               ])),
@@ -1057,7 +1057,7 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Text((rec['priority'] as String).toUpperCase(),
-                      style: TextStyle(fontSize: 8, fontWeight: FontWeight.w900,
+                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900,
                           color: color, letterSpacing: 0.5)),
                 ),
                 const SizedBox(height: 4),
@@ -1090,7 +1090,7 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
                 child: CircularProgressIndicator(strokeWidth: 2.5, color: Color(0xFF0288D1))),
             SizedBox(height: 12),
             Text('Fetching soil moisture data…',
-                style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Color(0xFF555555))),
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF555555))),
           ])),
         ),
       );
@@ -1191,7 +1191,7 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
                 scrollDirection: Axis.horizontal,
                 child: Row(children: [
                 Text(AppStrings.of(context).optimal,
-                    style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: Color(0xFF888888))),
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF888888))),
                 if (isLive) ...[
                   const SizedBox(width: 8),
                   // Pulsing LIVE badge
@@ -1209,7 +1209,7 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
                             shape: BoxShape.circle,
                             color: const Color(0xFF2E7D32).withOpacity(0.4 + _pulseAnim.value * 0.5))),
                         const SizedBox(width: 4),
-                        Text(AppStrings.of(context).live, style: const TextStyle(fontSize: 8,
+                        Text(AppStrings.of(context).live, style: const TextStyle(fontSize: 11,
                             fontWeight: FontWeight.w900, color: Color(0xFF2E7D32), letterSpacing: 0.8)),
                       ]),
                     ),
@@ -1222,13 +1222,14 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
                       borderRadius: BorderRadius.circular(8),
                       border: Border.all(color: statusColor.withOpacity(0.30))),
                     child: Text('Now ${latest.toStringAsFixed(1)}%',
-                        style: TextStyle(fontSize: 8, fontWeight: FontWeight.w900,
+                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900,
                             color: statusColor, letterSpacing: 0.2)),
                   ),
                 ],
               ]),
               ),
             ])),
+            const SizedBox(width: 10),
             // GOOD/LOW/HIGH badge — pulsing glow only, no scale (no overflow)
             Flexible(
               flex: 0,
@@ -1245,7 +1246,7 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
                       blurRadius: 8 + _pulseAnim.value * 8,
                       spreadRadius: 1)],
                   ),
-                  child: Text(statusLabel, style: TextStyle(fontSize: 12,
+                  child: Text(statusLabel, style: TextStyle(fontSize: 14,
                       fontWeight: FontWeight.w900, color: statusColor, letterSpacing: 0.5)),
                 ),
               ),
@@ -1334,7 +1335,7 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
                             tooltipPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                             getTooltipItems: (spots) => spots.map((s) =>
                               LineTooltipItem('${s.y.toStringAsFixed(1)}%',
-                                const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 12),
+                                const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 14),
                               )).toList(),
                           ),
                         ),
@@ -1353,7 +1354,7 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
                               if (v < minY || v > maxY) return const SizedBox.shrink();
                               return Padding(padding: const EdgeInsets.only(right: 4),
                                 child: Text('${v.toInt()}%', style: const TextStyle(
-                                    fontSize: 9, fontWeight: FontWeight.w600, color: Color(0xFF999999))));
+                                    fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF999999))));
                             },
                           )),
                           bottomTitles: AxisTitles(sideTitles: SideTitles(
@@ -1366,7 +1367,7 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
                               if (i % skip != 0 && i != n - 1) return const SizedBox.shrink();
                               return Padding(padding: const EdgeInsets.only(top: 6),
                                 child: Text(dateLabels[i], style: const TextStyle(
-                                    fontSize: 9, fontWeight: FontWeight.w700, color: Color(0xFF666666))));
+                                    fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF666666))));
                             },
                           )),
                         ),
@@ -1383,7 +1384,7 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
                               label: HorizontalLineLabel(
                                 show: true,
                                 alignment: Alignment.topRight,
-                                style: const TextStyle(fontSize: 7.5, fontWeight: FontWeight.w700,
+                                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700,
                                     color: Color(0xFFEF5350)),
                                 labelResolver: (_) => 'Low threshold',
                               )),
@@ -1511,7 +1512,7 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
                     left: cx - 18, top: boxTop - 15, width: 36,
                     child: Text('${val.toStringAsFixed(0)}%',
                       textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900,
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900,
                           color: val < 40
                               ? const Color(0xFFEF5350)
                               : val > 80 ? const Color(0xFF0288D1) : const Color(0xFF1565C0)))),
@@ -1545,7 +1546,7 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
           child: Row(children: [
             const Spacer(),
             Text('Avg: ${avg.toStringAsFixed(1)}%',
-                style: const TextStyle(fontSize: 9, fontWeight: FontWeight.w800, color: Color(0xFF2E7D32))),
+                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Color(0xFF2E7D32))),
           ]),
         ),
 
@@ -1562,7 +1563,7 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
                       borderRadius: BorderRadius.circular(8),
                       border: Border.all(color: const Color(0xFF7B1FA2).withOpacity(0.25))),
                     child: Text('${dateLabels[i]}  ${rainfallData[i].toStringAsFixed(1)}mm',
-                        style: const TextStyle(fontSize: 8.5, fontWeight: FontWeight.w700,
+                        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700,
                             color: Color(0xFF7B1FA2)))),
             ]),
           ),
@@ -1584,7 +1585,7 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
       ),
       const SizedBox(width: 5),
       Text(label,
-          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: color.withOpacity(0.85))),
+          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: color.withOpacity(0.85))),
     ],
   );
 }
@@ -1659,7 +1660,7 @@ class _RecommendationDetailSheet extends StatelessWidget {
                   ),
                   child: Text(
                     _priorityLabel[priority] ?? priority.toUpperCase(),
-                    style: TextStyle(fontSize: 9, fontWeight: FontWeight.w900,
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900,
                         color: color, letterSpacing: 0.4),
                   ),
                 ),
@@ -1700,7 +1701,7 @@ class _RecommendationDetailSheet extends StatelessWidget {
                     border: Border.all(color: color.withOpacity(0.15)),
                   ),
                   child: Text(detail,
-                      style: const TextStyle(fontSize: 13,
+                      style: const TextStyle(fontSize: 14,
                           fontWeight: FontWeight.w500,
                           color: AppColors.textDark, height: 1.6)),
                 ),
@@ -1722,7 +1723,7 @@ class _RecommendationDetailSheet extends StatelessWidget {
                     border: Border.all(color: color.withOpacity(0.20)),
                   ),
                   child: Text(action,
-                      style: const TextStyle(fontSize: 13,
+                      style: const TextStyle(fontSize: 14,
                           fontWeight: FontWeight.w600,
                           color: AppColors.textDark, height: 1.55)),
                 ),
@@ -1743,7 +1744,7 @@ class _RecommendationDetailSheet extends StatelessWidget {
                         borderRadius: BorderRadius.circular(14)),
                   ),
                   child: Text(AppStrings.of(context).gotIt,
-                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
                 ),
               ),
             ],
@@ -1754,7 +1755,7 @@ class _RecommendationDetailSheet extends StatelessWidget {
   }
 
   Widget _sectionTitle(String text, Color color) => Row(children: [
-    Text(text, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900,
+    Text(text, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900,
         color: color)),
   ]);
 }
@@ -2014,12 +2015,12 @@ class _SummaryPoints extends StatelessWidget {
             decoration: const BoxDecoration(
               color: Color(0x22000000), shape: BoxShape.circle),
             child: Center(child: Text('${e.key + 1}',
-                style: const TextStyle(fontSize: 7.5, fontWeight: FontWeight.w900,
+                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w900,
                     color: Colors.black54))),
           ),
           Expanded(child: Text(e.value,
               maxLines: 2, overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600,
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600,
                   color: Color(0xCC000000), height: 1.3))),
         ]),
       )).toList(),
@@ -2135,7 +2136,7 @@ class _PremiumFieldCardState extends State<_PremiumFieldCard>
                     ),
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                       Text(d['label'] as String, style: TextStyle(
-                          fontSize: 9.5, fontWeight: FontWeight.w700,
+                          fontSize: 12, fontWeight: FontWeight.w700,
                           color: color, letterSpacing: 0.8)),
                       const SizedBox(height: 2),
                       Text(d['title'] as String, style: const TextStyle(
@@ -2169,12 +2170,12 @@ class _PremiumFieldCardState extends State<_PremiumFieldCard>
                               border: Border.all(color: statusColor.withOpacity(0.3)),
                             ),
                             child: Text(status, style: TextStyle(
-                                fontSize: 9, fontWeight: FontWeight.w900,
+                                fontSize: 12, fontWeight: FontWeight.w900,
                                 color: statusColor, letterSpacing: 0.6)),
                           ),
                         const SizedBox(height: 4),
                         Row(children: [
-                          Text('Deep dive', style: TextStyle(fontSize: 9.5, color: color, fontWeight: FontWeight.w700)),
+                          Text('Deep dive', style: TextStyle(fontSize: 12, color: color, fontWeight: FontWeight.w700)),
                           const SizedBox(width: 2),
                           Icon(Icons.arrow_forward_ios_rounded, size: 9, color: color),
                         ]),
@@ -2264,13 +2265,13 @@ class _InlineRecommendationBannerState extends State<_InlineRecommendationBanner
           width: 28, height: 28,
           decoration: BoxDecoration(color: color.withOpacity(0.12), shape: BoxShape.circle),
           child: Center(child: Text(widget.rec['icon'] as String,
-              style: const TextStyle(fontSize: 14))),
+              style: const TextStyle(fontSize: 15))),
         ),
         const SizedBox(width: 10),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
             Text(widget.rec['title'] as String, style: TextStyle(
-                fontSize: 11.5, fontWeight: FontWeight.w800,
+                fontSize: 14, fontWeight: FontWeight.w800,
                 color: applied ? const Color(0xFF2E7D32) : color,
                 decoration: applied ? TextDecoration.lineThrough : null)),
             const Spacer(),
@@ -2281,7 +2282,7 @@ class _InlineRecommendationBannerState extends State<_InlineRecommendationBanner
                     color: const Color(0xFF2E7D32).withOpacity(0.12),
                     borderRadius: BorderRadius.circular(5)),
                 child: const Text('APPLIED', style: TextStyle(
-                    fontSize: 8, fontWeight: FontWeight.w900,
+                    fontSize: 11, fontWeight: FontWeight.w900,
                     color: Color(0xFF2E7D32), letterSpacing: 0.5)),
               )
             else
@@ -2290,12 +2291,12 @@ class _InlineRecommendationBannerState extends State<_InlineRecommendationBanner
                 decoration: BoxDecoration(
                     color: color.withOpacity(0.12), borderRadius: BorderRadius.circular(5)),
                 child: Text(priority, style: TextStyle(
-                    fontSize: 8, fontWeight: FontWeight.w900, color: color, letterSpacing: 0.5)),
+                    fontSize: 11, fontWeight: FontWeight.w900, color: color, letterSpacing: 0.5)),
               ),
           ]),
           const SizedBox(height: 3),
           Text(widget.rec['text'] as String, style: TextStyle(
-              fontSize: 11, fontWeight: FontWeight.w500,
+              fontSize: 13, fontWeight: FontWeight.w500,
               color: applied ? AppColors.textLight : AppColors.textMedium,
               height: 1.4),
               maxLines: 2, overflow: TextOverflow.ellipsis),
@@ -2919,12 +2920,12 @@ class _WeatherTempChartState extends State<_WeatherTempChart>
                     size: 14, color: Color(0xFF2E7D32)),
                 const SizedBox(width: 4),
                 const Text('Farm',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700,
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700,
                         color: Color(0xFF2E7D32))),
                 const Spacer(),
                 Text(
                   _dateLabel(),
-                  style: const TextStyle(fontSize: 12,
+                  style: const TextStyle(fontSize: 14,
                       color: Color(0xFF9E9E9E), fontWeight: FontWeight.w500),
                 ),
               ]),
@@ -2956,7 +2957,7 @@ class _WeatherTempChartState extends State<_WeatherTempChart>
               child: Text(
                 _condLabel(w),
                 style: const TextStyle(
-                  fontSize: 12, fontWeight: FontWeight.w800,
+                  fontSize: 14, fontWeight: FontWeight.w800,
                   color: Color(0xFF2E7D32), letterSpacing: 2.0,
                 ),
               ),
@@ -2967,7 +2968,7 @@ class _WeatherTempChartState extends State<_WeatherTempChart>
               Center(
                 child: Text(
                   'Real feel ${w.feelsLikeC.round()}°C',
-                  style: const TextStyle(fontSize: 12,
+                  style: const TextStyle(fontSize: 14,
                       color: Color(0xFF9E9E9E), fontWeight: FontWeight.w400),
                 ),
               ),
@@ -3028,7 +3029,7 @@ class _WeatherTempChartState extends State<_WeatherTempChart>
                     const SizedBox(width: 12),
                     Expanded(
                       child: Text(_farmTip(w),
-                          style: const TextStyle(fontSize: 12,
+                          style: const TextStyle(fontSize: 14,
                               fontWeight: FontWeight.w500,
                               color: Color(0xFF424242), height: 1.5)),
                     ),
@@ -3072,7 +3073,7 @@ class _WeatherTempChartState extends State<_WeatherTempChart>
                         ),
                         child: Text(_tabs[i],
                             style: TextStyle(
-                              fontSize: 11, fontWeight: FontWeight.w700,
+                              fontSize: 13, fontWeight: FontWeight.w700,
                               color: sel ? Colors.white
                                   : const Color(0xFF9E9E9E),
                             )),
@@ -3137,12 +3138,12 @@ class _WeatherTempChartState extends State<_WeatherTempChart>
             Text(emoji, style: const TextStyle(fontSize: 26)),
             const SizedBox(height: 6),
             Text(value,
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800,
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800,
                     color: accent),
                 maxLines: 1, overflow: TextOverflow.ellipsis),
             const SizedBox(height: 2),
             Text(label,
-                style: const TextStyle(fontSize: 10,
+                style: const TextStyle(fontSize: 12,
                     color: Color(0xFF9E9E9E), fontWeight: FontWeight.w600)),
           ]),
         ),
@@ -3174,7 +3175,7 @@ class _WeatherTempChartState extends State<_WeatherTempChart>
             ),
             child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
               Text(_hourLabel(h.time),
-                  style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700,
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700,
                       color: _weatherCardTextColor(h.rainPct.toDouble()))),
               const SizedBox(height: 6),
               _WeatherAnimIcon(rainPct: h.rainPct.toDouble(), tempC: h.tempC.toDouble()),
@@ -3213,7 +3214,7 @@ class _WeatherTempChartState extends State<_WeatherTempChart>
             ),
             child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
               Text(isToday ? 'Today' : d.dayLabel,
-                  style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700,
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700,
                       color: isToday ? Colors.white70 : _weatherCardTextColor(d.avgRainPct))),
               const SizedBox(height: 5),
               _WeatherAnimIcon(rainPct: d.avgRainPct, tempC: d.avgTempC),
@@ -3256,13 +3257,13 @@ class _WeatherTempChartState extends State<_WeatherTempChart>
             ),
             child: Row(children: [
               Text('Week ${w+1}',
-                  style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700,
+                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700,
                       color: Color(0xFF1A1A1A))),
               const Spacer(),
               _WeatherAnimIcon(rainPct: totalRain / weekDays.length, tempC: avgTemp, size: 24),
               const SizedBox(width: 10),
               Text('${avgTemp.round()}°C',
-                  style: const TextStyle(fontSize: 14,
+                  style: const TextStyle(fontSize: 15,
                       fontWeight: FontWeight.w800, color: Color(0xFF1A1A1A))),
             ]),
           );
@@ -3273,7 +3274,7 @@ class _WeatherTempChartState extends State<_WeatherTempChart>
 
   Widget _noData(String msg) => Padding(
     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-    child: Text(msg, style: const TextStyle(fontSize: 12,
+    child: Text(msg, style: const TextStyle(fontSize: 14,
         color: Color(0xFF9E9E9E))),
   );
 
@@ -3484,7 +3485,7 @@ class _WaterBalanceDetailWidgetState extends State<_WaterBalanceDetailWidget> {
             color: active ? const Color(0xFF1565C0) : Colors.grey.shade100,
             borderRadius: BorderRadius.circular(20)),
           child: Text(label, style: TextStyle(
-              fontSize: 11, fontWeight: FontWeight.w700,
+              fontSize: 13, fontWeight: FontWeight.w700,
               color: active ? Colors.white : Colors.grey.shade600)),
         ),
       );
@@ -3528,8 +3529,8 @@ class _WaterBalanceDetailWidgetState extends State<_WaterBalanceDetailWidget> {
       borderRadius: BorderRadius.circular(8),
       border: Border.all(color: c.withOpacity(0.35))),
     child: Column(children: [
-      Text(range, style: TextStyle(fontSize: 9, fontWeight: FontWeight.w700, color: c)),
-      Text(label, style: TextStyle(fontSize: 8, color: c.withOpacity(0.7))),
+      Text(range, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: c)),
+      Text(label, style: TextStyle(fontSize: 11, color: c.withOpacity(0.7))),
     ]),
   );
 
@@ -3541,9 +3542,9 @@ class _WaterBalanceDetailWidgetState extends State<_WaterBalanceDetailWidget> {
       border: Border.all(color: c.withOpacity(0.35))),
     child: Column(crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisAlignment: MainAxisAlignment.center, children: [
-      Text(label, style: TextStyle(fontSize: 9, color: c.withOpacity(0.75), fontWeight: FontWeight.w700)),
+      Text(label, style: TextStyle(fontSize: 12, color: c.withOpacity(0.75), fontWeight: FontWeight.w700)),
       const SizedBox(height: 4),
-      Text(value, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900, color: c, height: 1.2)),
+      Text(value, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: c, height: 1.2)),
     ]),
   );
 
@@ -3557,8 +3558,8 @@ class _WaterBalanceDetailWidgetState extends State<_WaterBalanceDetailWidget> {
         child: Column(children: [
           const CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF1565C0)),
           const SizedBox(height: 12),
-          Text('Loading water balance data…', style: TextStyle(fontSize: 12, color: Colors.grey.shade500)),
-          Text('This may take up to 30 seconds', style: TextStyle(fontSize: 10, color: Colors.grey.shade400)),
+          Text('Loading water balance data…', style: TextStyle(fontSize: 14, color: Colors.grey.shade500)),
+          Text('This may take up to 30 seconds', style: TextStyle(fontSize: 12, color: Colors.grey.shade400)),
         ]),
       );
     }
@@ -3570,10 +3571,10 @@ class _WaterBalanceDetailWidgetState extends State<_WaterBalanceDetailWidget> {
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           const Icon(Icons.warning_amber_rounded, color: Color(0xFFF57C00), size: 24),
           const SizedBox(height: 8),
-          const Text('Water balance unavailable', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.textDark)),
+          const Text('Water balance unavailable', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.textDark)),
           const SizedBox(height: 4),
           Text('Unable to load water balance data. Please try again.',
-              style: const TextStyle(fontSize: 11, color: AppColors.textLight)),
+              style: const TextStyle(fontSize: 13, color: AppColors.textLight)),
         ]),
       );
     }
@@ -3616,7 +3617,7 @@ class _WaterBalanceDetailWidgetState extends State<_WaterBalanceDetailWidget> {
               const Icon(Icons.water_drop_outlined, color: Colors.white70, size: 14),
               const SizedBox(width: 6),
               const Text('WATER BALANCE · CROP',
-                  style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800,
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800,
                       color: Colors.white70, letterSpacing: 0.5)),
               const Spacer(),
               Container(
@@ -3626,7 +3627,7 @@ class _WaterBalanceDetailWidgetState extends State<_WaterBalanceDetailWidget> {
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(color: _ndmiColor(ndmi).withOpacity(0.55))),
                 child: Text('NDMI ${ndmi.toStringAsFixed(3)}',
-                    style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: Colors.white)),
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: Colors.white)),
               ),
             ]),
           ),
@@ -3646,7 +3647,7 @@ class _WaterBalanceDetailWidgetState extends State<_WaterBalanceDetailWidget> {
                         color: currentRemain < 0 ? const Color(0xFFD32F2F) : const Color(0xFF0288D1)),
                     const SizedBox(width: 3),
                     Text('Irrigation needed',
-                        style: TextStyle(fontSize: 9, color: Colors.grey.shade600, fontWeight: FontWeight.w600)),
+                        style: TextStyle(fontSize: 12, color: Colors.grey.shade600, fontWeight: FontWeight.w600)),
                   ]),
                   const SizedBox(height: 2),
                   Text(
@@ -3663,7 +3664,7 @@ class _WaterBalanceDetailWidgetState extends State<_WaterBalanceDetailWidget> {
                   Row(children: [
                     const Icon(Icons.wb_sunny_outlined, size: 11, color: Color(0xFFF57C00)),
                     const SizedBox(width: 3),
-                    Text('ETo loss', style: TextStyle(fontSize: 9, color: Colors.grey.shade600, fontWeight: FontWeight.w600)),
+                    Text('ETo loss', style: TextStyle(fontSize: 12, color: Colors.grey.shade600, fontWeight: FontWeight.w600)),
                   ]),
                   const SizedBox(height: 2),
                   Text('${(currentEtoL / 1000).toStringAsFixed(1)} kL',
@@ -3676,13 +3677,13 @@ class _WaterBalanceDetailWidgetState extends State<_WaterBalanceDetailWidget> {
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
             child: Text('ETo today: ${currentEtoMm.toStringAsFixed(1)} mm/day',
-                style: TextStyle(fontSize: 10, color: Colors.grey.shade600, fontWeight: FontWeight.w600)),
+                style: TextStyle(fontSize: 12, color: Colors.grey.shade600, fontWeight: FontWeight.w600)),
           ),
 
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 2),
             child: Text('Tap a day for hourly detail',
-                style: TextStyle(fontSize: 10, color: Colors.grey.shade500)),
+                style: TextStyle(fontSize: 12, color: Colors.grey.shade500)),
           ),
 
           // Daily candle chart (scrollable)
@@ -3725,7 +3726,7 @@ class _WaterBalanceDetailWidgetState extends State<_WaterBalanceDetailWidget> {
                       ),
                       const SizedBox(height: 4),
                       Text(day.shortDate,
-                          style: TextStyle(fontSize: 7.5,
+                          style: TextStyle(fontSize: 11,
                               color: isSel ? barColor : Colors.grey.shade500,
                               fontWeight: isSel ? FontWeight.w800 : FontWeight.normal),
                           textAlign: TextAlign.center),
@@ -3743,7 +3744,7 @@ class _WaterBalanceDetailWidgetState extends State<_WaterBalanceDetailWidget> {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
                 Text(selDay.shortDate,
-                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w900, color: Color(0xFF1A237E))),
+                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: Color(0xFF1A237E))),
                 const SizedBox(width: 8),
                 if (selDay.ndmi != null) Container(
                   padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
@@ -3752,7 +3753,7 @@ class _WaterBalanceDetailWidgetState extends State<_WaterBalanceDetailWidget> {
                     borderRadius: BorderRadius.circular(8),
                     border: Border.all(color: _ndmiColor(selDay.ndmi!).withOpacity(0.4))),
                   child: Text('NDMI ${selDay.ndmi!.toStringAsFixed(3)}',
-                      style: TextStyle(fontSize: 9, fontWeight: FontWeight.w800,
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800,
                           color: _ndmiColor(selDay.ndmi!))),
                 ),
                 const Spacer(),
@@ -3760,11 +3761,11 @@ class _WaterBalanceDetailWidgetState extends State<_WaterBalanceDetailWidget> {
                     color: selDay.waterRemainLiters < 0 ? Colors.red : const Color(0xFF0288D1)),
                 const SizedBox(width: 2),
                 Text('${(selDay.waterRemainLiters / 1000).toStringAsFixed(1)} kL remain',
-                    style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700,
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700,
                         color: selDay.waterRemainLiters < 0 ? Colors.red : const Color(0xFF0288D1))),
                 const SizedBox(width: 6),
                 Text('ETo ${selDay.etoSumMm.toStringAsFixed(1)} mm',
-                    style: TextStyle(fontSize: 9, color: Colors.grey.shade600)),
+                    style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
               ]),
               // Extra daily stats row
               const SizedBox(height: 6),
@@ -3788,10 +3789,10 @@ class _WaterBalanceDetailWidgetState extends State<_WaterBalanceDetailWidget> {
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
                 child: Row(children: [
                   Text('Hourly water volume',
-                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Colors.grey.shade600)),
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Colors.grey.shade600)),
                   const Spacer(),
                   Text('${selDay.hourlySteps.length} readings',
-                      style: TextStyle(fontSize: 9, color: Colors.grey.shade400)),
+                      style: TextStyle(fontSize: 12, color: Colors.grey.shade400)),
                 ]),
               ),
               SizedBox(
@@ -3808,7 +3809,7 @@ class _WaterBalanceDetailWidgetState extends State<_WaterBalanceDetailWidget> {
                 padding: const EdgeInsets.fromLTRB(16, 2, 16, 0),
                 child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: ['0h','4h','8h','12h','16h','20h','24h'].map((t) =>
-                      Text(t, style: TextStyle(fontSize: 8, color: Colors.grey.shade400))).toList()),
+                      Text(t, style: TextStyle(fontSize: 11, color: Colors.grey.shade400))).toList()),
               ),
               const SizedBox(height: 10),
             ] else if (!_showHourly && ts.isNotEmpty) ...[
@@ -3817,10 +3818,10 @@ class _WaterBalanceDetailWidgetState extends State<_WaterBalanceDetailWidget> {
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
                 child: Row(children: [
                   Text('Daily ETo trend',
-                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Colors.grey.shade600)),
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Colors.grey.shade600)),
                   const Spacer(),
                   Text('${ts.length} days',
-                      style: TextStyle(fontSize: 9, color: Colors.grey.shade400)),
+                      style: TextStyle(fontSize: 12, color: Colors.grey.shade400)),
                 ]),
               ),
               SizedBox(
@@ -3836,10 +3837,10 @@ class _WaterBalanceDetailWidgetState extends State<_WaterBalanceDetailWidget> {
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 2, 16, 0),
                 child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                  Text(ts.first.shortDate, style: TextStyle(fontSize: 8, color: Colors.grey.shade400)),
+                  Text(ts.first.shortDate, style: TextStyle(fontSize: 11, color: Colors.grey.shade400)),
                   if (ts.length > 2)
-                    Text(ts[ts.length ~/ 2].shortDate, style: TextStyle(fontSize: 8, color: Colors.grey.shade400)),
-                  Text(ts.last.shortDate, style: TextStyle(fontSize: 8, color: Colors.grey.shade400)),
+                    Text(ts[ts.length ~/ 2].shortDate, style: TextStyle(fontSize: 11, color: Colors.grey.shade400)),
+                  Text(ts.last.shortDate, style: TextStyle(fontSize: 11, color: Colors.grey.shade400)),
                 ]),
               ),
               const SizedBox(height: 10),
@@ -3871,16 +3872,16 @@ class _WaterBalanceDetailWidgetState extends State<_WaterBalanceDetailWidget> {
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
             child: Row(children: [
               _legendDot(const Color(0xFF29B6F6)), const SizedBox(width: 4),
-              Text('≥50kL ok', style: TextStyle(fontSize: 8, color: Colors.grey.shade500)),
+              Text('≥50kL ok', style: TextStyle(fontSize: 11, color: Colors.grey.shade500)),
               const SizedBox(width: 8),
               _legendDot(const Color(0xFFFFB300)), const SizedBox(width: 4),
-              Text('<50kL low', style: TextStyle(fontSize: 8, color: Colors.grey.shade500)),
+              Text('<50kL low', style: TextStyle(fontSize: 11, color: Colors.grey.shade500)),
               const SizedBox(width: 8),
               _legendDot(const Color(0xFFEF5350)), const SizedBox(width: 4),
-              Text('Deficit', style: TextStyle(fontSize: 8, color: Colors.grey.shade500)),
+              Text('Deficit', style: TextStyle(fontSize: 11, color: Colors.grey.shade500)),
               const SizedBox(width: 8),
               _legendDot(const Color(0xFF7E57C2)), const SizedBox(width: 4),
-              Text('NDMI sat', style: TextStyle(fontSize: 8, color: Colors.grey.shade500)),
+              Text('NDMI sat', style: TextStyle(fontSize: 11, color: Colors.grey.shade500)),
             ]),
           ),
         ]),
@@ -3962,7 +3963,7 @@ class _HourlyWaterLinePainter extends CustomPainter {
 
     // Y axis label (max value)
     final tp = TextPainter(
-      text: TextSpan(text: '${maxEto.toStringAsFixed(2)}mm', style: TextStyle(fontSize: 7, color: Colors.grey.shade400)),
+      text: TextSpan(text: '${maxEto.toStringAsFixed(2)}mm', style: TextStyle(fontSize: 11, color: Colors.grey.shade400)),
       textDirection: TextDirection.ltr,
     )..layout();
     tp.paint(canvas, Offset(pad.left + 2, pad.top + 1));
@@ -4043,7 +4044,7 @@ class _DailyWaterLinePainter extends CustomPainter {
 
     // Y axis label (max value)
     final tp = TextPainter(
-      text: TextSpan(text: '${maxEto.toStringAsFixed(2)}mm', style: TextStyle(fontSize: 7, color: Colors.grey.shade400)),
+      text: TextSpan(text: '${maxEto.toStringAsFixed(2)}mm', style: TextStyle(fontSize: 11, color: Colors.grey.shade400)),
       textDirection: TextDirection.ltr,
     )..layout();
     tp.paint(canvas, Offset(pad.left + 2, pad.top + 1));
@@ -4093,7 +4094,7 @@ class _NdmiZonePainter extends CustomPainter {
     // Zone labels on right
     final labelPaint = TextPainter(textDirection: TextDirection.ltr);
     void zoneLabel(String txt, double midV, Color c) {
-      labelPaint.text = TextSpan(text: txt, style: TextStyle(fontSize: 7.5, color: c, fontWeight: FontWeight.w700));
+      labelPaint.text = TextSpan(text: txt, style: TextStyle(fontSize: 11, color: c, fontWeight: FontWeight.w700));
       labelPaint.layout();
       labelPaint.paint(canvas, Offset(pad.left + w - labelPaint.width - 2, ty(midV) - labelPaint.height / 2));
     }
@@ -4248,8 +4249,8 @@ class _NdmiTrendPainter extends CustomPainter {
 }
 
 Widget _npkRangeLabel(String label, String range, Color c) => Column(children: [
-  Text(label, style: TextStyle(fontSize: 8, color: c, fontWeight: FontWeight.w700)),
-  Text(range, style: TextStyle(fontSize: 8, color: Colors.grey.shade500)),
+  Text(label, style: TextStyle(fontSize: 11, color: c, fontWeight: FontWeight.w700)),
+  Text(range, style: TextStyle(fontSize: 11, color: Colors.grey.shade500)),
 ]);
 
 class _NpkGaugePainter extends CustomPainter {
@@ -4387,7 +4388,7 @@ class _AiActionPlanCardState extends State<_AiActionPlanCard>
               child: const Icon(Icons.auto_awesome, color: Colors.white, size: 13),
             ),
             const SizedBox(width: 8),
-            const Text('AI ACTION PLAN', style: TextStyle(fontSize: 10,
+            const Text('AI ACTION PLAN', style: TextStyle(fontSize: 12,
                 fontWeight: FontWeight.w900, color: AppColors.textDark,
                 letterSpacing: 1)),
           ])),
@@ -4402,7 +4403,7 @@ class _AiActionPlanCardState extends State<_AiActionPlanCard>
                   const Padding(
                     padding: EdgeInsets.only(right: 6),
                     child: Text('Applied',
-                        style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700,
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700,
                             color: Color(0xFF2E7D32))),
                   ),
                 Stack(alignment: Alignment.center, children: [
@@ -4434,7 +4435,7 @@ class _AiActionPlanCardState extends State<_AiActionPlanCard>
         const SizedBox(height: 12),
         if (!applied) Text(action,
             style: const TextStyle(
-                fontSize: 13, fontWeight: FontWeight.w600,
+                fontSize: 14, fontWeight: FontWeight.w600,
                 color: AppColors.textDark, height: 1.55)),
         if (applied) ...[
           // Celebration message instead of strikethrough
@@ -4449,10 +4450,10 @@ class _AiActionPlanCardState extends State<_AiActionPlanCard>
               SizedBox(width: 10),
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text('Great work! Recommendation applied.',
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Color(0xFF1B5E20))),
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: Color(0xFF1B5E20))),
                 SizedBox(height: 2),
                 Text('Your farm will see the benefit soon. Keep monitoring and stay ahead of any changes.',
-                    style: TextStyle(fontSize: 11, color: Color(0xFF2E7D32), height: 1.4)),
+                    style: TextStyle(fontSize: 13, color: Color(0xFF2E7D32), height: 1.4)),
               ])),
             ]),
           ),
@@ -4461,7 +4462,7 @@ class _AiActionPlanCardState extends State<_AiActionPlanCard>
             const Icon(Icons.check_circle_rounded, color: Color(0xFF2E7D32), size: 14),
             const SizedBox(width: 6),
             Text('Marked as applied · ${appliedRecommendations[widget.insight['title']] ?? ''}',
-                style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700,
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700,
                     color: Color(0xFF2E7D32))),
           ]),
         ],
@@ -4762,7 +4763,7 @@ instead of giving an actual recommendation — you have the data, use it.
         header: _cardHeader(Icons.science_rounded, 'AI FERTILIZER SCHEDULE', gradColors),
         child: const Text(
           'Set a crop for this field to see its full micronutrient schedule.',
-          style: TextStyle(fontSize: 12.5, color: AppColors.textLight),
+          style: TextStyle(fontSize: 14, color: AppColors.textLight),
         ),
       );
     }
@@ -4780,14 +4781,14 @@ instead of giving an actual recommendation — you have the data, use it.
         Row(children: [
           Text('$display${category.isNotEmpty ? " · $category" : ""}'
                   '${duration.isNotEmpty ? " · $duration days" : ""}',
-              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700,
+              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700,
                   color: color.withOpacity(0.75))),
           const Spacer(),
           if (_fertEntry == null)
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
               decoration: BoxDecoration(color: Colors.grey.shade100, borderRadius: BorderRadius.circular(6)),
-              child: Text('AI knowledge', style: TextStyle(fontSize: 8.5,
+              child: Text('AI knowledge', style: TextStyle(fontSize: 11,
                   fontWeight: FontWeight.w800, color: Colors.grey.shade500))),
         ]),
         const SizedBox(height: 12),
@@ -4801,7 +4802,7 @@ instead of giving an actual recommendation — you have the data, use it.
                   child: CircularProgressIndicator(strokeWidth: 2)),
               const SizedBox(width: 10),
               Text('Analyzing your NPK trend and building a schedule…',
-                  style: TextStyle(fontSize: 11.5, color: Colors.grey.shade500)),
+                  style: TextStyle(fontSize: 14, color: Colors.grey.shade500)),
             ]),
           )
         else if (_aiFertError != null)
@@ -4812,7 +4813,7 @@ instead of giving an actual recommendation — you have the data, use it.
               Icon(Icons.error_outline_rounded, size: 14, color: Colors.red.shade400),
               const SizedBox(width: 8),
               Expanded(child: Text(_aiFertError!,
-                  style: TextStyle(fontSize: 11.5, color: Colors.red.shade600))),
+                  style: TextStyle(fontSize: 14, color: Colors.red.shade600))),
               GestureDetector(
                 onTap: () { setState(() => _aiFertAttempted = false); _loadAiFertSchedule(); },
                 child: Icon(Icons.refresh_rounded, size: 16, color: Colors.red.shade400)),
@@ -4828,14 +4829,14 @@ instead of giving an actual recommendation — you have the data, use it.
               border: Border.all(color: color.withOpacity(0.15)),
             ),
             child: Text(_aiFertText!,
-                style: const TextStyle(fontSize: 12.5, color: AppColors.textDark, height: 1.6)),
+                style: const TextStyle(fontSize: 14, color: AppColors.textDark, height: 1.6)),
           ),
         const SizedBox(height: 14),
 
         // ── Supporting reference: exact-match dataset rows, when available ──
         if (_fertEntry != null) ...[
           Text('REFERENCE DATA USED ABOVE', style: TextStyle(
-              fontSize: 9.5, fontWeight: FontWeight.w900, color: Colors.grey.shade400, letterSpacing: 0.8)),
+              fontSize: 12, fontWeight: FontWeight.w900, color: Colors.grey.shade400, letterSpacing: 0.8)),
           const SizedBox(height: 8),
           for (int i = 0; i < schedule.length; i++)
             _fertStageRow(schedule[i] as Map<String, dynamic>, isCurrent: i == currentIdx, color: color),
@@ -4843,11 +4844,11 @@ instead of giving an actual recommendation — you have the data, use it.
           Text('Source: CropO agronomy database (ICAR/IARI/FAO/IPNI-derived guidance), '
               'combined with AI analysis of this field\'s live data above. '
               'Validate against your local soil test and state package-of-practices.',
-              style: TextStyle(fontSize: 9.5, color: Colors.grey.shade400, height: 1.4)),
+              style: TextStyle(fontSize: 12, color: Colors.grey.shade400, height: 1.4)),
         ] else if (_aiFertText != null)
           Text('This crop isn\'t in CropO\'s structured database — the plan above is from '
               'AI general agronomy knowledge combined with this field\'s live NPK data.',
-              style: TextStyle(fontSize: 9.5, color: Colors.grey.shade400, height: 1.4)),
+              style: TextStyle(fontSize: 12, color: Colors.grey.shade400, height: 1.4)),
       ]),
     );
   }
@@ -4882,28 +4883,28 @@ instead of giving an actual recommendation — you have the data, use it.
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
           Expanded(child: Text('$stage${das.isNotEmpty ? " ($das)" : ""}',
-              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w900,
+              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900,
                   color: AppColors.textDark))),
           if (isCurrent)
             Container(margin: const EdgeInsets.only(left: 6),
               padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
               decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(6)),
               child: const Text('CURRENT STAGE', style: TextStyle(
-                  fontSize: 8.5, fontWeight: FontWeight.w900, color: Colors.white))),
+                  fontSize: 11, fontWeight: FontWeight.w900, color: Colors.white))),
           Container(margin: const EdgeInsets.only(left: 6),
             padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
             decoration: BoxDecoration(
                 color: (isPreventive ? Colors.blueGrey : const Color(0xFFD32F2F)).withOpacity(0.10),
                 borderRadius: BorderRadius.circular(6)),
-            child: Text(type, style: TextStyle(fontSize: 8.5, fontWeight: FontWeight.w800,
+            child: Text(type, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800,
                 color: isPreventive ? Colors.blueGrey.shade700 : const Color(0xFFD32F2F)))),
         ]),
         const SizedBox(height: 6),
         Text('$nutrient — ${dose ?? "?"} $unit',
-            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900, color: color)),
+            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: color)),
         const SizedBox(height: 2),
         Text('$method${source.isNotEmpty ? " · $source" : ""}',
-            style: const TextStyle(fontSize: 11.5, color: AppColors.textMedium)),
+            style: const TextStyle(fontSize: 14, color: AppColors.textMedium)),
         if (apps != null || interval != null || foliarPct != null) ...[
           const SizedBox(height: 3),
           Text([
@@ -4911,7 +4912,7 @@ instead of giving an actual recommendation — you have the data, use it.
             if (interval != null) 'every $interval',
             if (foliarPct != null) '$foliarPct% conc.${sprayL != null ? " in $sprayL L water/acre" : ""}',
             if (timing != null) timing,
-          ].join(' · '), style: TextStyle(fontSize: 11, color: Colors.grey.shade600)),
+          ].join(' · '), style: TextStyle(fontSize: 13, color: Colors.grey.shade600)),
         ],
         if (deficiency != null) ...[
           const SizedBox(height: 6),
@@ -4919,7 +4920,7 @@ instead of giving an actual recommendation — you have the data, use it.
             const Icon(Icons.warning_amber_rounded, size: 13, color: Color(0xFFF57C00)),
             const SizedBox(width: 5),
             Expanded(child: Text('Deficiency signs: $deficiency',
-                style: TextStyle(fontSize: 11, color: Colors.grey.shade600, height: 1.4))),
+                style: TextStyle(fontSize: 13, color: Colors.grey.shade600, height: 1.4))),
           ]),
         ],
         if (organicAlt != null) ...[
@@ -4928,7 +4929,7 @@ instead of giving an actual recommendation — you have the data, use it.
             const Icon(Icons.eco_rounded, size: 13, color: Color(0xFF2E7D32)),
             const SizedBox(width: 5),
             Expanded(child: Text('Organic option: $organicAlt',
-                style: const TextStyle(fontSize: 11, color: Color(0xFF2E7D32),
+                style: const TextStyle(fontSize: 13, color: Color(0xFF2E7D32),
                     fontWeight: FontWeight.w600, height: 1.4))),
           ]),
         ],
@@ -4942,7 +4943,7 @@ instead of giving an actual recommendation — you have the data, use it.
     final heatC = ins['heatC'] as int?;
 
     const base = TextStyle(
-      fontSize: 13,
+      fontSize: 14,
       fontWeight: FontWeight.w500,
       color: AppColors.textDark,
       height: 1.6,
@@ -5275,7 +5276,7 @@ instead of giving an actual recommendation — you have the data, use it.
                 ),
                 const SizedBox(width: 12),
                 Text(ins['label'] as String,
-                    style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900,
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900,
                         color: Colors.white.withOpacity(0.65), letterSpacing: 1.2)),
                 const Spacer(),
                 Container(
@@ -5283,7 +5284,7 @@ instead of giving an actual recommendation — you have the data, use it.
                   decoration: BoxDecoration(color: Colors.white.withOpacity(0.18),
                       borderRadius: BorderRadius.circular(8)),
                   child: Text(ins['status'] as String,
-                      style: const TextStyle(fontSize: 9, fontWeight: FontWeight.w900,
+                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w900,
                           color: Colors.white, letterSpacing: 0.5)),
                 ),
               ]),
@@ -5301,7 +5302,7 @@ instead of giving an actual recommendation — you have the data, use it.
                     apiType == 'pest'    ? 'Live data · Pest Detection API' :
                     apiType == 'weather' ? 'Live data · Real-time climate' :
                                            'Analysis · Soil nutrient data',
-                    style: TextStyle(fontSize: 11,
+                    style: TextStyle(fontSize: 13,
                         color: Colors.white.withOpacity(0.65),
                         fontWeight: FontWeight.w600),
                   ),
@@ -5324,7 +5325,7 @@ instead of giving an actual recommendation — you have the data, use it.
                       ? _pestDetailRichText(ins, color)
                       : Text(ins['detail'] as String,
                           style: const TextStyle(
-                            fontSize: 13,
+                            fontSize: 14,
                             fontWeight: FontWeight.w500,
                             color: AppColors.textDark,
                             height: 1.6,
@@ -5362,11 +5363,11 @@ instead of giving an actual recommendation — you have the data, use it.
                           const Text('🌿', style: TextStyle(fontSize: 32)),
                           const SizedBox(height: 8),
                           const Text('No active pest alerts',
-                              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: Color(0xFF2E7D32))),
+                              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: Color(0xFF2E7D32))),
                           const SizedBox(height: 4),
                           Text('Field is within safe thresholds${plotName.isNotEmpty ? " · $plotName" : ""}',
                               textAlign: TextAlign.center,
-                              style: TextStyle(fontSize: 11, color: Colors.grey.shade500)),
+                              style: TextStyle(fontSize: 13, color: Colors.grey.shade500)),
                         ]),
                       );
                     }
@@ -5424,18 +5425,18 @@ instead of giving an actual recommendation — you have the data, use it.
                                 const SizedBox(width: 12),
                                 Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                                   Text(alert.title,
-                                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900, color: textC)),
+                                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: textC)),
                                   const SizedBox(height: 2),
                                   Text(alert.message,
                                       maxLines: 2, overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(fontSize: 10.5, color: textC.withOpacity(0.75), height: 1.3)),
+                                      style: TextStyle(fontSize: 13, color: textC.withOpacity(0.75), height: 1.3)),
                                 ])),
                                 Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                                   decoration: BoxDecoration(
                                     color: borderC, borderRadius: BorderRadius.circular(8)),
                                   child: Text(sev.toUpperCase(),
-                                      style: const TextStyle(fontSize: 9, fontWeight: FontWeight.w900, color: Colors.white)),
+                                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: Colors.white)),
                                 ),
                               ]),
                             ),
@@ -5451,11 +5452,11 @@ instead of giving an actual recommendation — you have the data, use it.
                                   Icon(Icons.task_alt_rounded, size: 13, color: borderC),
                                   const SizedBox(width: 5),
                                   Text('Recommended Actions',
-                                      style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: borderC, letterSpacing: 0.3)),
+                                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: borderC, letterSpacing: 0.3)),
                                 ]),
                                 const SizedBox(height: 5),
                                 Text(pestAction(alert),
-                                    style: TextStyle(fontSize: 11, color: Colors.grey.shade700, height: 1.6)),
+                                    style: TextStyle(fontSize: 13, color: Colors.grey.shade700, height: 1.6)),
                               ]),
                             ),
                           ]),
@@ -5482,7 +5483,7 @@ instead of giving an actual recommendation — you have the data, use it.
                 // Current NPK levels — circular gauge design
                 _sectionCard(
                   header: Text('Current NPK Levels',
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: color)),
+                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: color)),
                   child: Builder(builder: (ctx) {
                     final npk = widget.npkData;
                     final soilN = npk?.soilN ?? widget.soilData.nitrogen;
@@ -5503,14 +5504,14 @@ instead of giving an actual recommendation — you have the data, use it.
                         const SizedBox(height: 4),
                         Text(el, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: c)),
                         Text('${val.toStringAsFixed(0)} kg/ha',
-                            style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: Colors.grey.shade700)),
+                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Colors.grey.shade700)),
                         Container(
                           margin: const EdgeInsets.only(top: 2),
                           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                           decoration: BoxDecoration(
                             color: labelC.withOpacity(0.12),
                             borderRadius: BorderRadius.circular(6)),
-                          child: Text(label, style: TextStyle(fontSize: 9, fontWeight: FontWeight.w800, color: labelC)),
+                          child: Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: labelC)),
                         ),
                       ]);
                     }
@@ -5539,7 +5540,7 @@ instead of giving an actual recommendation — you have the data, use it.
                 // Historical NPK trend — grouped bar chart
                 _sectionCard(
                   header: Text('NPK Trend (Historical)',
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: color)),
+                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: color)),
                   child: !hasChartData
                       ? Container(
                           height: 80, alignment: Alignment.center,
@@ -5547,10 +5548,10 @@ instead of giving an actual recommendation — you have the data, use it.
                             Icon(Icons.bar_chart_rounded, color: color.withOpacity(0.4), size: 26),
                             const SizedBox(height: 6),
                             Text('No historical trend data yet',
-                                style: TextStyle(fontSize: 12, color: color.withOpacity(0.6),
+                                style: TextStyle(fontSize: 14, color: color.withOpacity(0.6),
                                     fontWeight: FontWeight.w600)),
                             Text('Data accumulates over time as readings are taken',
-                                style: TextStyle(fontSize: 10, color: Colors.grey.shade400)),
+                                style: TextStyle(fontSize: 12, color: Colors.grey.shade400)),
                           ]),
                         )
                       : SizedBox(
@@ -5567,7 +5568,7 @@ instead of giving an actual recommendation — you have the data, use it.
                                   final colors = [const Color(0xFF2E7D32), const Color(0xFF1565C0), const Color(0xFFF57C00)];
                                   return BarTooltipItem(
                                     '${labels[ri]}: ${rod.toY.toStringAsFixed(1)}',
-                                    TextStyle(color: colors[ri], fontWeight: FontWeight.w700, fontSize: 11),
+                                    TextStyle(color: colors[ri], fontWeight: FontWeight.w700, fontSize: 13),
                                   );
                                 },
                               ),
@@ -5576,11 +5577,11 @@ instead of giving an actual recommendation — you have the data, use it.
                               bottomTitles: AxisTitles(sideTitles: SideTitles(
                                 showTitles: true, reservedSize: 22,
                                 getTitlesWidget: (v, _) => Text('R${v.toInt() + 1}',
-                                    style: const TextStyle(fontSize: 9, color: AppColors.textLight)))),
+                                    style: const TextStyle(fontSize: 12, color: AppColors.textLight)))),
                               leftTitles: AxisTitles(sideTitles: SideTitles(
                                 showTitles: true, reservedSize: 34,
                                 getTitlesWidget: (v, _) => Text('${v.toInt()}',
-                                    style: const TextStyle(fontSize: 9, color: AppColors.textLight)))),
+                                    style: const TextStyle(fontSize: 12, color: AppColors.textLight)))),
                               topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
                               rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
                             ),
@@ -5627,15 +5628,15 @@ instead of giving an actual recommendation — you have the data, use it.
                 Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                   Container(width: 10, height: 10, decoration: const BoxDecoration(color: Color(0xFF2E7D32), shape: BoxShape.circle)),
                   const SizedBox(width: 4),
-                  const Text('N', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700)),
+                  const Text('N', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
                   const SizedBox(width: 12),
                   Container(width: 10, height: 10, decoration: const BoxDecoration(color: Color(0xFF1565C0), shape: BoxShape.circle)),
                   const SizedBox(width: 4),
-                  const Text('P', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700)),
+                  const Text('P', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
                   const SizedBox(width: 12),
                   Container(width: 10, height: 10, decoration: const BoxDecoration(color: Color(0xFFF57C00), shape: BoxShape.circle)),
                   const SizedBox(width: 4),
-                  const Text('K', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700)),
+                  const Text('K', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
                 ]),
                 const SizedBox(height: 14),
               ],
@@ -5684,7 +5685,7 @@ instead of giving an actual recommendation — you have the data, use it.
           child: Icon(icon, color: Colors.white, size: 13),
         ),
         const SizedBox(width: 8),
-        Text(label, style: const TextStyle(fontSize: 10,
+        Text(label, style: const TextStyle(fontSize: 12,
             fontWeight: FontWeight.w900, color: AppColors.textDark,
             letterSpacing: 1)),
       ]);
@@ -5780,9 +5781,9 @@ class _SummaryChip extends StatelessWidget {
     decoration: BoxDecoration(color: Colors.white.withOpacity(0.12), borderRadius: BorderRadius.circular(10)),
     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [Icon(icon, color: color, size: 12), const SizedBox(width: 4),
-        Text(label, style: const TextStyle(color: Colors.white60, fontSize: 9, fontWeight: FontWeight.w600))]),
+        Text(label, style: const TextStyle(color: Colors.white60, fontSize: 12, fontWeight: FontWeight.w600))]),
       const SizedBox(height: 3),
-      Text(value, style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w900)),
+      Text(value, style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w900)),
     ]));
 }
 
@@ -5813,7 +5814,7 @@ class _HourlyChart extends StatelessWidget {
           topTitles:    const AxisTitles(sideTitles: SideTitles(showTitles: false)),
           bottomTitles: AxisTitles(sideTitles: SideTitles(showTitles: true, interval: 6,
             getTitlesWidget: (v, _) { final h = v.toInt(); if (h % 6 != 0 || h >= 24) return const SizedBox.shrink();
-              return Text('${h}h', style: const TextStyle(fontSize: 9, color: Color(0xFF90A4AE))); })),
+              return Text('${h}h', style: const TextStyle(fontSize: 12, color: Color(0xFF90A4AE))); })),
         ),
         lineBarsData: [LineChartBarData(
           spots: spots, isCurved: true, color: lineColor, barWidth: 2,
@@ -5834,7 +5835,7 @@ class _LegendDot extends StatelessWidget {
   Widget build(BuildContext context) => Row(mainAxisSize: MainAxisSize.min, children: [
     Container(width: 8, height: 8, decoration: BoxDecoration(shape: BoxShape.circle, color: color)),
     const SizedBox(width: 4),
-    Text(label, style: const TextStyle(fontSize: 10, color: Color(0xFF78909C))),
+    Text(label, style: const TextStyle(fontSize: 12, color: Color(0xFF78909C))),
   ]);
 }
 

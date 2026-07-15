@@ -146,7 +146,7 @@ class _FarmerGreetingBubbleState extends State<FarmerGreetingBubble>
                       blurRadius: 10, offset: const Offset(0, 4))],
                 ),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(_msg, style: const TextStyle(color: Colors.white, fontSize: 13,
+                  Text(_msg, style: const TextStyle(color: Colors.white, fontSize: 14,
                       fontWeight: FontWeight.w700, height: 1.4)),
                   const SizedBox(height: 5),
                   Container(
@@ -154,7 +154,7 @@ class _FarmerGreetingBubbleState extends State<FarmerGreetingBubble>
                     decoration: BoxDecoration(color: Colors.white.withOpacity(0.15),
                         borderRadius: BorderRadius.circular(8)),
                     child: const Text('Tap to dismiss',
-                        style: TextStyle(color: Colors.white60, fontSize: 9)),
+                        style: TextStyle(color: Colors.white60, fontSize: 12)),
                   ),
                 ]),
               ),
@@ -351,19 +351,6 @@ List<_Step> _buildSteps() => [
     keyOf: (k) => k.droneView,
     shape: _SpotShape.roundedRect,
     mood: _Mood.point,
-    padding: 8,
-    gesture: _Gesture.none,
-    allowNext: true,
-  ),
-  // ── 6b: Wind (single button, no cluster) ──────────────────────────
-  _Step(
-    id: 'wind',
-    title: '💨 Wind Layer',
-    description: 'This button toggles the live wind layer — see real-time wind direction and speed flowing across your field. Tap it any time to turn the wind overlay on or off.',
-    actionHint: 'Tap Next to finish →',
-    keyOf: (k) => k.leftFab,
-    shape: _SpotShape.circle,
-    mood: _Mood.explain,
     padding: 8,
     gesture: _Gesture.none,
     allowNext: true,
@@ -620,7 +607,7 @@ class _TourWrapperState extends State<TourWrapper> with TickerProviderStateMixin
                       border: Border.all(color: Colors.white38),
                     ),
                     child: const Text('Skip tour',
-                        style: TextStyle(color: Colors.white, fontSize: 12,
+                        style: TextStyle(color: Colors.white, fontSize: 14,
                             fontWeight: FontWeight.w700)),
                   ),
                 ),
@@ -692,7 +679,7 @@ class _TourWrapperState extends State<TourWrapper> with TickerProviderStateMixin
         Padding(
           padding: const EdgeInsets.fromLTRB(14, 11, 14, 4),
           child: Text(_step.description, style: const TextStyle(
-              color: Color(0xFF2C2C2C), fontSize: 12.5, height: 1.55)),
+              color: Color(0xFF2C2C2C), fontSize: 14, height: 1.55)),
         ),
         if (_step.actionHint.isNotEmpty)
           Padding(
@@ -702,7 +689,7 @@ class _TourWrapperState extends State<TourWrapper> with TickerProviderStateMixin
                   decoration: BoxDecoration(shape: BoxShape.circle, color: color)),
               const SizedBox(width: 6),
               Expanded(child: Text(_step.actionHint, style: TextStyle(
-                  color: color, fontSize: 11, fontWeight: FontWeight.w700))),
+                  color: color, fontSize: 13, fontWeight: FontWeight.w700))),
             ]),
           ),
         // Nav buttons
@@ -735,7 +722,7 @@ class _TourWrapperState extends State<TourWrapper> with TickerProviderStateMixin
                   child: Center(child: Text(
                     _isLast ? '🎉  Let\'s Farm!' : 'Next →',
                     style: const TextStyle(color: Colors.white,
-                        fontSize: 13, fontWeight: FontWeight.w800),
+                        fontSize: 14, fontWeight: FontWeight.w800),
                   )),
                 ),
               ),

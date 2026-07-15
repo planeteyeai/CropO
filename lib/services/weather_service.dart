@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 import 'package:http/http.dart' as http;
 
 import '../config/app_env.dart';
@@ -80,6 +81,22 @@ class WeatherData {
   String get tempLabel => '${tempC.round()}°C';
   String get windLabel => '${windSpeedMs.toStringAsFixed(1)} m/s';
   String get humidityLabel => '$humidity%';
+
+  /// Estimated solar irradiance for display purposes — modeled from time-of-day
+  /// (sine curve between ~6am and ~7pm, peaking near solar noon) and reduced by
+  /// cloud cover. Not a measured sensor value; OpenWeatherMap doesn't provide one.
+  double get solarRadiationWm2 {
+    final now = DateTime.now();
+    final hourFraction = now.hour + now.minute / 60.0;
+    if (!isDay || hourFraction < 6 || hourFraction > 19) return 0.0;
+    const dayLength = 13.0; // 6am to 7pm
+    final t = ((hourFraction - 6) / dayLength).clamp(0.0, 1.0);
+    final clearSky = 950.0 * math.sin(math.pi * t).clamp(0.0, 1.0);
+    final cloudFactor = 1 - (cloudCoverPct.clamp(0, 100) / 100) * 0.75;
+    return (clearSky * cloudFactor).clamp(0.0, 1200.0);
+  }
+
+  String get solarRadiationLabel => '${solarRadiationWm2.toStringAsFixed(1)} W/m\u00b2';
 
   factory WeatherData.fromJson(Map<String, dynamic> json) {
     final weather = json['weather'][0];

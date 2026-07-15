@@ -380,7 +380,7 @@ class _ClusterChild extends StatelessWidget {
             child: Text(
               item.label,
               style: const TextStyle(
-                fontSize: 7,
+                fontSize: 11,
                 fontWeight: FontWeight.w900,
                 color: Colors.white,
                 letterSpacing: 0.5,
@@ -416,7 +416,7 @@ class _ClusterLabel extends StatelessWidget {
           child: Text(
             text,
             style: TextStyle(
-              fontSize: 7,
+              fontSize: 11,
               fontWeight: FontWeight.w900,
               color: Colors.white.withOpacity(0.90),
               letterSpacing: 0.8,
@@ -617,7 +617,7 @@ class _MapLayersClusterState extends State<MapLayersCluster>
         alignment: Alignment.bottomRight,
         children: [
           ...List.generate(n, (i) {
-            const startAngle = 185.0 * (pi / 180.0);  // GROWTH fully visible, arc stays within SizedBox
+            const startAngle = 172.0 * (pi / 180.0);  // widened slightly so GROWTH clears WATER's label
             const endAngle   = 272.0 * (pi / 180.0);
             final angle = startAngle +
                 (endAngle - startAngle) * i / (n - 1);
@@ -706,7 +706,7 @@ class _MapLayersClusterState extends State<MapLayersCluster>
                       child: Text(
                         layer.label,
                         style: const TextStyle(
-                          fontSize: 7,
+                          fontSize: 11,
                           fontWeight: FontWeight.w900,
                           color: Colors.white,
                           letterSpacing: 0.3,

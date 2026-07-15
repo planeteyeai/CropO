@@ -35,6 +35,10 @@ enum DiaryCategory {
   layer,
   streak,
   weather,
+  pesticide,
+  fertilizer,
+  spraying,
+  irrigation,
   other,
 }
 
@@ -61,6 +65,10 @@ extension DiaryCategoryX on DiaryCategory {
       case DiaryCategory.layer:          return '🗂️';
       case DiaryCategory.streak:         return '🔥';
       case DiaryCategory.weather:        return '☁️';
+      case DiaryCategory.pesticide:      return '🐛';
+      case DiaryCategory.fertilizer:     return '🌾';
+      case DiaryCategory.spraying:       return '🧴';
+      case DiaryCategory.irrigation:     return '🚿';
       case DiaryCategory.other:          return '📝';
     }
   }
@@ -86,7 +94,54 @@ extension DiaryCategoryX on DiaryCategory {
       case DiaryCategory.layer:          return const Color(0xFF00838F);
       case DiaryCategory.streak:         return const Color(0xFFEF6C00);
       case DiaryCategory.weather:        return const Color(0xFF546E7A);
+      case DiaryCategory.pesticide:      return const Color(0xFFC62828);
+      case DiaryCategory.fertilizer:     return const Color(0xFF8D6E63);
+      case DiaryCategory.spraying:       return const Color(0xFF7CB342);
+      case DiaryCategory.irrigation:     return const Color(0xFF0277BD);
       case DiaryCategory.other:          return const Color(0xFF616161);
+    }
+  }
+
+  /// Human-readable label used in the diary calendar's manual entry form.
+  String get label {
+    switch (this) {
+      case DiaryCategory.soilNpk:        return 'Soil NPK';
+      case DiaryCategory.pathRecorded:   return 'Path Recorded';
+      case DiaryCategory.soilMoisture:   return 'Soil Moisture';
+      case DiaryCategory.waterUptake:    return 'Water Uptake';
+      case DiaryCategory.waterBalance:   return 'Water Balance';
+      case DiaryCategory.language:       return 'Settings';
+      case DiaryCategory.recommendation: return 'Recommendation';
+      case DiaryCategory.routine:        return 'Routine Task';
+      case DiaryCategory.cropStage:      return 'Crop Stage';
+      case DiaryCategory.marketPrice:    return 'Market Price';
+      case DiaryCategory.plot:           return 'Plot';
+      case DiaryCategory.alert:          return 'Alert';
+      case DiaryCategory.scan:           return 'Scan';
+      case DiaryCategory.booking:        return 'Booking';
+      case DiaryCategory.chat:           return 'AskO Chat';
+      case DiaryCategory.account:        return 'Account';
+      case DiaryCategory.layer:          return 'Map Layer';
+      case DiaryCategory.streak:         return 'Streak';
+      case DiaryCategory.weather:        return 'Weather';
+      case DiaryCategory.pesticide:      return 'Pesticide';
+      case DiaryCategory.fertilizer:     return 'Fertilizer';
+      case DiaryCategory.spraying:       return 'Spraying';
+      case DiaryCategory.irrigation:     return 'Irrigation';
+      case DiaryCategory.other:          return 'Other';
+    }
+  }
+
+  /// The default unit shown in the manual-entry form for this category
+  /// (farmer can still overwrite it before saving).
+  String get defaultUnit {
+    switch (this) {
+      case DiaryCategory.pesticide:   return 'ml/acre';
+      case DiaryCategory.fertilizer: return 'kg/acre';
+      case DiaryCategory.spraying:   return 'L';
+      case DiaryCategory.irrigation: return 'mm';
+      case DiaryCategory.soilNpk:    return 'kg/ha';
+      default:                       return '';
     }
   }
 
@@ -102,7 +157,10 @@ class DiaryEntry {
   final DateTime timestamp;
   final DiaryCategory category;
   final String title;   // short headline, e.g. "Soil NPK updated"
-  final String detail;  // the actual value/description, e.g. "N: 67, P: 22, K: 45 kg/ha"
+  final String detail;  // free-text note, e.g. "Applied along the eastern bund"
+  final num? value;     // structured numeric amount, e.g. 250
+  final String? unit;   // unit for value, e.g. "ml/acre"
+  final bool manual;    // true if the farmer typed/edited this entry themselves
 
   const DiaryEntry({
     required this.id,
@@ -110,7 +168,37 @@ class DiaryEntry {
     required this.category,
     required this.title,
     this.detail = '',
+    this.value,
+    this.unit,
+    this.manual = false,
   });
+
+  /// Value + unit combined for display, e.g. "250 ml/acre". Empty if no value set.
+  String get valueLabel {
+    if (value == null) return '';
+    final v = value == value!.roundToDouble() ? value!.toInt().toString() : value.toString();
+    return unit == null || unit!.isEmpty ? v : '$v $unit';
+  }
+
+  DiaryEntry copyWith({
+    DateTime? timestamp,
+    DiaryCategory? category,
+    String? title,
+    String? detail,
+    num? value,
+    bool clearValue = false,
+    String? unit,
+    bool? manual,
+  }) => DiaryEntry(
+    id: id,
+    timestamp: timestamp ?? this.timestamp,
+    category: category ?? this.category,
+    title: title ?? this.title,
+    detail: detail ?? this.detail,
+    value: clearValue ? null : (value ?? this.value),
+    unit: unit ?? this.unit,
+    manual: manual ?? this.manual,
+  );
 
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -118,6 +206,9 @@ class DiaryEntry {
     'category': category.storageKey,
     'title': title,
     'detail': detail,
+    if (value != null) 'value': value,
+    if (unit != null) 'unit': unit,
+    'manual': manual,
   };
 
   factory DiaryEntry.fromJson(Map<String, dynamic> j) => DiaryEntry(
@@ -126,6 +217,9 @@ class DiaryEntry {
     category: DiaryCategoryX.fromStorageKey(j['category'] as String? ?? 'other'),
     title: j['title'] as String? ?? '',
     detail: j['detail'] as String? ?? '',
+    value: j['value'] as num?,
+    unit: j['unit'] as String?,
+    manual: j['manual'] as bool? ?? false,
   );
 
   String get formattedTime {
@@ -140,6 +234,23 @@ class DiaryService {
   static const _kDiary = 'farm_diary_v1';
   static const _maxEntries = 500;
 
+  /// Categories the farmer sees in the diary calendar. Live market prices
+  /// and alert notifications are recorded elsewhere in the app already —
+  /// they're deliberately excluded from the personal diary view.
+  static const excludedFromDiary = {DiaryCategory.marketPrice, DiaryCategory.alert};
+
+  /// Categories a farmer can pick from when adding a manual diary entry.
+  static const manualCategories = [
+    DiaryCategory.pesticide,
+    DiaryCategory.fertilizer,
+    DiaryCategory.spraying,
+    DiaryCategory.irrigation,
+    DiaryCategory.recommendation,
+    DiaryCategory.routine,
+    DiaryCategory.cropStage,
+    DiaryCategory.other,
+  ];
+
   /// Writes one entry to the diary. Call this from wherever the real event
   /// already happens in the app — the diary never prompts the farmer for
   /// input, it just observes.
@@ -147,6 +258,8 @@ class DiaryService {
     required DiaryCategory category,
     required String title,
     String detail = '',
+    num? value,
+    String? unit,
   }) async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -157,6 +270,8 @@ class DiaryService {
         category: category,
         title: title,
         detail: detail,
+        value: value,
+        unit: unit,
       );
       final updated = [entry, ...existing].take(_maxEntries).toList();
       final json = updated.map((e) => jsonEncode(e.toJson())).toList();
@@ -181,6 +296,53 @@ class DiaryService {
     await log(category: category, title: title, detail: detail);
   }
 
+  /// Farmer manually adds an entry from the diary calendar (e.g. "sprayed
+  /// pesticide, 250 ml/acre") for a specific date/time they choose.
+  static Future<void> addManualEntry({
+    required DateTime timestamp,
+    required DiaryCategory category,
+    required String title,
+    String detail = '',
+    num? value,
+    String? unit,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    final existing = await getEntries();
+    final entry = DiaryEntry(
+      id: '${DateTime.now().microsecondsSinceEpoch}',
+      timestamp: timestamp,
+      category: category,
+      title: title,
+      detail: detail,
+      value: value,
+      unit: unit,
+      manual: true,
+    );
+    final updated = [entry, ...existing]
+      ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
+    final json = updated.take(_maxEntries).map((e) => jsonEncode(e.toJson())).toList();
+    await prefs.setStringList(_kDiary, json);
+  }
+
+  /// Farmer edits an existing entry (any field). Used by the diary calendar's
+  /// edit sheet — every diary entry is editable.
+  static Future<void> updateEntry(DiaryEntry updated) async {
+    final prefs = await SharedPreferences.getInstance();
+    final existing = await getEntries();
+    final replaced = existing.map((e) => e.id == updated.id ? updated : e).toList()
+      ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
+    final json = replaced.map((e) => jsonEncode(e.toJson())).toList();
+    await prefs.setStringList(_kDiary, json);
+  }
+
+  static Future<void> deleteEntry(String id) async {
+    final prefs = await SharedPreferences.getInstance();
+    final existing = await getEntries();
+    final remaining = existing.where((e) => e.id != id).toList();
+    final json = remaining.map((e) => jsonEncode(e.toJson())).toList();
+    await prefs.setStringList(_kDiary, json);
+  }
+
   /// All entries, newest first. Optionally filtered to one category.
   static Future<List<DiaryEntry>> getEntries({DiaryCategory? filter}) async {
     final prefs = await SharedPreferences.getInstance();
@@ -194,6 +356,48 @@ class DiaryService {
     }).whereType<DiaryEntry>().toList();
     if (filter == null) return all;
     return all.where((e) => e.category == filter).toList();
+  }
+
+  /// Entries visible in the diary calendar/day view — excludes live market
+  /// prices and alert notifications.
+  static Future<List<DiaryEntry>> getDiaryVisibleEntries() async {
+    final all = await getEntries();
+    return all.where((e) => !excludedFromDiary.contains(e.category)).toList();
+  }
+
+  static bool _isSameDay(DateTime a, DateTime b) =>
+      a.year == b.year && a.month == b.month && a.day == b.day;
+
+  /// Diary-visible entries for one calendar day, oldest first (reads like a log).
+  static Future<List<DiaryEntry>> getEntriesForDay(DateTime day) async {
+    final all = await getDiaryVisibleEntries();
+    final matches = all.where((e) => _isSameDay(e.timestamp, day)).toList()
+      ..sort((a, b) => a.timestamp.compareTo(b.timestamp));
+    return matches;
+  }
+
+  /// Diary-visible entries within [start, end] inclusive, oldest first.
+  static Future<List<DiaryEntry>> getEntriesInRange(DateTime start, DateTime end) async {
+    final all = await getDiaryVisibleEntries();
+    final s = DateTime(start.year, start.month, start.day);
+    final e = DateTime(end.year, end.month, end.day, 23, 59, 59);
+    final matches = all.where((entry) =>
+        !entry.timestamp.isBefore(s) && !entry.timestamp.isAfter(e)).toList()
+      ..sort((a, b) => a.timestamp.compareTo(b.timestamp));
+    return matches;
+  }
+
+  /// Set of day-numbers (1-31) that have at least one diary-visible entry in
+  /// the given month — used to draw the dot markers on the calendar grid.
+  static Future<Map<int, Set<DiaryCategory>>> categoriesByDayInMonth(DateTime month) async {
+    final all = await getDiaryVisibleEntries();
+    final result = <int, Set<DiaryCategory>>{};
+    for (final e in all) {
+      if (e.timestamp.year == month.year && e.timestamp.month == month.month) {
+        result.putIfAbsent(e.timestamp.day, () => {}).add(e.category);
+      }
+    }
+    return result;
   }
 
   static Future<void> clearAll() async {

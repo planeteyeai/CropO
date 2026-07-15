@@ -82,7 +82,7 @@ class _RoleChoiceView extends StatelessWidget {
         const SizedBox(height: 8),
         Text(AppStrings.of(context).storeManageCrops,
             textAlign: TextAlign.center,
-            style: const TextStyle(fontSize: 13, color: Color(0xFF7E8A9A), height: 1.5)),
+            style: const TextStyle(fontSize: 14, color: Color(0xFF7E8A9A), height: 1.5)),
         const Spacer(),
         SizedBox(width: double.infinity,
           child: ElevatedButton(onPressed: onRegister,
@@ -360,7 +360,7 @@ class _WMRegisterViewState extends State<_WMRegisterView> {
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               Text(rec.$3, style: const TextStyle(fontSize: 28)),
               const SizedBox(height: 6),
-              Text(rec.$2, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700,
+              Text(rec.$2, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700,
                   color: _storageType == rec.$1
                       ? const Color(0xFF7B1FA2) : Colors.grey.shade600)),
             ])))),
@@ -405,13 +405,13 @@ class _WMRegisterViewState extends State<_WMRegisterView> {
                       : _uploading
                           ? 'Uploading…'
                           : 'Upload License / Certification',
-                  style: const TextStyle(fontSize: 14,
+                  style: const TextStyle(fontSize: 15,
                       fontWeight: FontWeight.w700, color: Color(0xFF4A148C))),
                 const SizedBox(height: 2),
                 Text(
                   _docFileName ?? 'PDF or image (JPG / PNG)',
                   maxLines: 1, overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 11.5, color: Colors.grey.shade600)),
+                  style: TextStyle(fontSize: 14, color: Colors.grey.shade600)),
               ])),
               if (_uploading)
                 const SizedBox(width: 18, height: 18,
@@ -422,7 +422,7 @@ class _WMRegisterViewState extends State<_WMRegisterView> {
                   onPressed: _pickAndUploadDoc,
                   child: const Text('Change',
                       style: TextStyle(color: Color(0xFF7B1FA2),
-                          fontWeight: FontWeight.w700, fontSize: 12)))
+                          fontWeight: FontWeight.w700, fontSize: 14)))
               else
                 const Icon(Icons.chevron_right_rounded, color: Colors.grey),
             ]),
@@ -431,14 +431,14 @@ class _WMRegisterViewState extends State<_WMRegisterView> {
         if (_uploadError != null) ...[
           const SizedBox(height: 6),
           Text(_uploadError!,
-              style: TextStyle(color: Colors.red.shade700, fontSize: 12)),
+              style: TextStyle(color: Colors.red.shade700, fontSize: 14)),
         ],
       ]),
     );
   }
 
   Widget _sec(String t) => Padding(padding: const EdgeInsets.symmetric(vertical: 12),
-    child: Text(t, style: const TextStyle(fontSize: 14,
+    child: Text(t, style: const TextStyle(fontSize: 15,
         fontWeight: FontWeight.w900, color: Color(0xFF4A148C))));
 
   Widget _f(TextEditingController ctrl, String label, IconData icon,
@@ -456,7 +456,7 @@ class _WMRegisterViewState extends State<_WMRegisterView> {
               borderSide: BorderSide(color: Colors.grey.shade200)),
           focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12),
               borderSide: const BorderSide(color: Color(0xFF7B1FA2), width: 2)),
-          labelStyle: const TextStyle(fontSize: 13),
+          labelStyle: const TextStyle(fontSize: 14),
           contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14))));
 }
 
@@ -566,7 +566,7 @@ class _VehicleEntrySheetState extends State<_VehicleEntrySheet> {
           if (_error != null) ...[
             Align(alignment: Alignment.centerLeft,
               child: Text(_error!,
-                  style: TextStyle(color: Colors.red.shade700, fontSize: 12))),
+                  style: TextStyle(color: Colors.red.shade700, fontSize: 14))),
             const SizedBox(height: 8),
           ],
           SizedBox(width: double.infinity,
@@ -625,7 +625,7 @@ class _VehicleEntrySheetState extends State<_VehicleEntrySheet> {
             focusedBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
                 borderSide: const BorderSide(color: _accent, width: 2)),
-            labelStyle: const TextStyle(fontSize: 13),
+            labelStyle: const TextStyle(fontSize: 14),
             contentPadding:
                 const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
           ),
@@ -648,7 +648,7 @@ class _VehicleEntrySheetState extends State<_VehicleEntrySheet> {
             focusedBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
                 borderSide: const BorderSide(color: _accent, width: 2)),
-            labelStyle: const TextStyle(fontSize: 13),
+            labelStyle: const TextStyle(fontSize: 14),
             contentPadding:
                 const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           ),
@@ -722,7 +722,7 @@ class _WMLoginViewState extends State<_WMLoginView> {
                     onPressed: () => setState(() => _obscure = !_obscure)))),
         if (_error != null) ...[
           const SizedBox(height: 12),
-          Text(_error!, style: TextStyle(color: Colors.red.shade600, fontSize: 13)),
+          Text(_error!, style: TextStyle(color: Colors.red.shade600, fontSize: 14)),
         ],
         const SizedBox(height: 24),
         SizedBox(width: double.infinity,
@@ -866,7 +866,7 @@ class _WMDashboardState extends State<_WMDashboard> {
               label,
               textAlign: TextAlign.center,
               style: TextStyle(
-                fontSize: 13,
+                fontSize: 14,
                 fontWeight: FontWeight.w800,
                 color: active ? Colors.white : Colors.white60,
               ),
@@ -969,7 +969,7 @@ class _WMDashboardState extends State<_WMDashboard> {
                       const Text(
                         'Warehouse Manager',
                         style: TextStyle(
-                            fontSize: 11, color: Colors.white70),
+                            fontSize: 13, color: Colors.white70),
                       ),
                     ],
                   ),
@@ -1018,7 +1018,7 @@ class _WMDashboardState extends State<_WMDashboard> {
                           color: Colors.red, shape: BoxShape.circle),
                         child: Center(child: Text(
                           _pendingBookingCount > 9 ? '9+' : '$_pendingBookingCount',
-                          style: const TextStyle(fontSize: 9,
+                          style: const TextStyle(fontSize: 12,
                               fontWeight: FontWeight.w900, color: Colors.white))),
                       ),
                     ),
@@ -1058,10 +1058,10 @@ class _WMDashboardState extends State<_WMDashboard> {
                         color: Colors.black.withOpacity(0.06), blurRadius: 8)]),
                 child: TextField(
                   onChanged: (v) => setState(() => _search = v),
-                  style: const TextStyle(fontSize: 13),
+                  style: const TextStyle(fontSize: 14),
                   decoration: InputDecoration(
                       hintText: 'Search farmers…',
-                      hintStyle: TextStyle(color: Colors.grey.shade400, fontSize: 13),
+                      hintStyle: TextStyle(color: Colors.grey.shade400, fontSize: 14),
                       prefixIcon: Icon(Icons.search_rounded,
                           color: Colors.grey.shade400, size: 18),
                       border: InputBorder.none,
@@ -1072,7 +1072,7 @@ class _WMDashboardState extends State<_WMDashboard> {
                   const Icon(Icons.people_rounded, size: 16, color: _purple),
                   const SizedBox(width: 6),
                   Text('${filtered.length} farmer${filtered.length == 1 ? "" : "s"}',
-                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700,
+                      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700,
                           color: _purple)),
                 ])),
               Expanded(child: _loading
@@ -1153,14 +1153,14 @@ class _WMDashboardState extends State<_WMDashboard> {
                 fontWeight: FontWeight.w800, color: Color(0xFF1A1A2E))),
             if (location.isNotEmpty)
               Text(location, style: const TextStyle(
-                  fontSize: 11, color: Colors.black45)),
+                  fontSize: 13, color: Colors.black45)),
           ])),
           Container(padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
             decoration: BoxDecoration(
                 color: _purple.withOpacity(0.10),
                 borderRadius: BorderRadius.circular(8)),
             child: Text(badgeLabel,
-                style: const TextStyle(fontSize: 10,
+                style: const TextStyle(fontSize: 12,
                     fontWeight: FontWeight.w800, color: _purple))),
         ]),
         // Last booking status badge (from /warehouse/farmers/ endpoint)
@@ -1173,7 +1173,7 @@ class _WMDashboardState extends State<_WMDashboard> {
                        Colors.grey.withOpacity(0.10),
                 borderRadius: BorderRadius.circular(6)),
             child: Text('Last: ${lastStatus!.toUpperCase()}',
-                style: TextStyle(fontSize: 9, fontWeight: FontWeight.w800,
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800,
                     color: lastStatus == 'accepted' ? Colors.green :
                            lastStatus == 'pending' ? Colors.orange : Colors.grey))),
         ],
@@ -1198,7 +1198,7 @@ class _WMDashboardState extends State<_WMDashboard> {
               const Icon(Icons.phone_rounded, size: 14,
                   color: _purple),
               const SizedBox(width: 5),
-              Text(phone, style: const TextStyle(fontSize: 12,
+              Text(phone, style: const TextStyle(fontSize: 14,
                   fontWeight: FontWeight.w700, color: _purple)),
             ])),
         ],
@@ -1225,13 +1225,13 @@ class _WMDashboardState extends State<_WMDashboard> {
           const Text('🌾', style: TextStyle(fontSize: 16)),
           const SizedBox(width: 8),
           Expanded(child: Text(cropName, style: const TextStyle(
-              fontSize: 13, fontWeight: FontWeight.w800,
+              fontSize: 14, fontWeight: FontWeight.w800,
               color: _purpleDark))),
           if (variety.isNotEmpty)
             Container(padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
               decoration: BoxDecoration(color: _purple.withOpacity(0.12),
                   borderRadius: BorderRadius.circular(6)),
-              child: Text(variety, style: const TextStyle(fontSize: 10,
+              child: Text(variety, style: const TextStyle(fontSize: 12,
                   fontWeight: FontWeight.w700, color: _purple))),
         ]),
         const SizedBox(height: 8),
@@ -1253,9 +1253,9 @@ class _WMDashboardState extends State<_WMDashboard> {
         borderRadius: BorderRadius.circular(8),
         border: Border.all(color: _purple.withOpacity(0.25))),
     child: Row(mainAxisSize: MainAxisSize.min, children: [
-      Text(emoji, style: const TextStyle(fontSize: 11)),
+      Text(emoji, style: const TextStyle(fontSize: 13)),
       const SizedBox(width: 4),
-      Text(text, style: const TextStyle(fontSize: 10,
+      Text(text, style: const TextStyle(fontSize: 12,
           fontWeight: FontWeight.w700, color: _purple)),
     ]));
 
@@ -1268,7 +1268,7 @@ class _WMDashboardState extends State<_WMDashboard> {
           fontSize: 16, fontWeight: FontWeight.w700)),
       const SizedBox(height: 6),
       Text(_error ?? '', textAlign: TextAlign.center,
-          style: const TextStyle(fontSize: 12, color: Colors.black45)),
+          style: const TextStyle(fontSize: 14, color: Colors.black45)),
       const SizedBox(height: 16),
       ElevatedButton.icon(onPressed: _load,
           icon: const Icon(Icons.refresh_rounded, size: 16),
@@ -1283,7 +1283,7 @@ class _WMDashboardState extends State<_WMDashboard> {
     const SizedBox(height: 12),
     Text(AppStrings.of(context).noFarmersFound, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: Colors.black54)),
     const SizedBox(height: 6),
-    Text(AppStrings.of(context).pullToRefresh, style: const TextStyle(fontSize: 12, color: Colors.black38)),
+    Text(AppStrings.of(context).pullToRefresh, style: const TextStyle(fontSize: 14, color: Colors.black38)),
   ]));
 }
 
@@ -1499,7 +1499,7 @@ class _WMRacksPanelState extends State<_WMRacksPanel> {
                     style: const TextStyle(
                         fontSize: 16, fontWeight: FontWeight.w800, color: Colors.white)),
                 Text(widget.profile['warehouse_name']?.toString() ?? 'Add storage racks',
-                    style: const TextStyle(fontSize: 11, color: Colors.white70)),
+                    style: const TextStyle(fontSize: 13, color: Colors.white70)),
               ],
             )),
           ]),
@@ -1509,7 +1509,7 @@ class _WMRacksPanelState extends State<_WMRacksPanel> {
         // ── Your Racks — existing racks with live status ──────────────
         Row(children: [
           const Text('YOUR RACKS', style: TextStyle(
-              fontSize: 11, fontWeight: FontWeight.w900, color: Color(0xFF7E8A9A),
+              fontSize: 13, fontWeight: FontWeight.w900, color: Color(0xFF7E8A9A),
               letterSpacing: 1.0)),
           const Spacer(),
           GestureDetector(
@@ -1525,13 +1525,13 @@ class _WMRacksPanelState extends State<_WMRacksPanel> {
           Container(padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(color: Colors.red.shade50,
                 borderRadius: BorderRadius.circular(10)),
-            child: Text(_racksError!, style: TextStyle(color: Colors.red.shade700, fontSize: 12)))
+            child: Text(_racksError!, style: TextStyle(color: Colors.red.shade700, fontSize: 14)))
         else if (_racks.isEmpty)
           Container(padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(color: Colors.grey.shade100,
                 borderRadius: BorderRadius.circular(12)),
             child: const Text('No racks yet — add your first one below.',
-                style: TextStyle(fontSize: 12, color: Colors.black45)))
+                style: TextStyle(fontSize: 14, color: Colors.black45)))
         else
           ..._racks.map((r) {
             final code     = r['rack_code']?.toString() ?? '--';
@@ -1565,14 +1565,14 @@ class _WMRacksPanelState extends State<_WMRacksPanel> {
                     child: Icon(Icons.inventory_2_rounded, color: color, size: 18)),
                   const SizedBox(width: 10),
                   Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text('Rack $code', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800)),
-                    Text('$capacity tons', style: const TextStyle(fontSize: 11, color: Colors.black45)),
+                    Text('Rack $code', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+                    Text('$capacity tons', style: const TextStyle(fontSize: 13, color: Colors.black45)),
                   ])),
                   Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                     decoration: BoxDecoration(color: color.withOpacity(0.10),
                         borderRadius: BorderRadius.circular(7),
                         border: Border.all(color: color.withOpacity(0.3))),
-                    child: Text(label, style: TextStyle(fontSize: 8.5,
+                    child: Text(label, style: TextStyle(fontSize: 11,
                         fontWeight: FontWeight.w900, color: color))),
                   const SizedBox(width: 6),
                   // Manual availability control — always available, not
@@ -1602,7 +1602,7 @@ class _WMRacksPanelState extends State<_WMRacksPanel> {
                         const SizedBox(width: 6),
                         Expanded(child: Text(
                             'Booking ended ${booking?['end_date'] ?? ''} — is this rack free now?',
-                            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700,
+                            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700,
                                 color: Colors.orange.shade800))),
                       ]),
                       const SizedBox(height: 8),
@@ -1613,14 +1613,14 @@ class _WMRacksPanelState extends State<_WMRacksPanel> {
                               foregroundColor: Colors.orange.shade800,
                               side: BorderSide(color: Colors.orange.shade300),
                               padding: const EdgeInsets.symmetric(vertical: 8)),
-                          child: const Text('Still occupied', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800)))),
+                          child: const Text('Still occupied', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800)))),
                         const SizedBox(width: 8),
                         Expanded(child: ElevatedButton(
                           onPressed: updating ? null : () => _updateRackAvailability(r, 'empty'),
                           style: ElevatedButton.styleFrom(
                               backgroundColor: _green, foregroundColor: Colors.white,
                               padding: const EdgeInsets.symmetric(vertical: 8)),
-                          child: const Text('Now available', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800)))),
+                          child: const Text('Now available', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800)))),
                       ]),
                     ]),
                   ),
@@ -1633,7 +1633,7 @@ class _WMRacksPanelState extends State<_WMRacksPanel> {
         const Divider(),
         const SizedBox(height: 8),
         Text(AppStrings.of(context).addRacks,
-            style: const TextStyle(fontSize: 13, color: Color(0xFF7E8A9A), height: 1.4)),
+            style: const TextStyle(fontSize: 14, color: Color(0xFF7E8A9A), height: 1.4)),
         const SizedBox(height: 16),
         ...List.generate(_entries.length, (i) => _rackRow(i)),
         const SizedBox(height: 8),
@@ -1665,7 +1665,7 @@ class _WMRacksPanelState extends State<_WMRacksPanel> {
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(color: Colors.red.shade200)),
             child: Text(_error!,
-                style: TextStyle(color: Colors.red.shade700, fontSize: 13)),
+                style: TextStyle(color: Colors.red.shade700, fontSize: 14)),
           ),
         ],
         if (_success != null) ...[
@@ -1677,7 +1677,7 @@ class _WMRacksPanelState extends State<_WMRacksPanel> {
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(color: Colors.green.shade200)),
             child: Text(_success!,
-                style: TextStyle(color: Colors.green.shade800, fontSize: 13)),
+                style: TextStyle(color: Colors.green.shade800, fontSize: 14)),
           ),
         ],
         const SizedBox(height: 24),
@@ -1729,11 +1729,11 @@ class _WMRacksPanelState extends State<_WMRacksPanel> {
                 color: _purple.withOpacity(0.12), shape: BoxShape.circle),
             child: Center(child: Text('${index + 1}',
                 style: const TextStyle(
-                    fontSize: 12, fontWeight: FontWeight.w800, color: _purple))),
+                    fontSize: 14, fontWeight: FontWeight.w800, color: _purple))),
           ),
           const SizedBox(width: 8),
           Text('Rack ${index + 1}',
-              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: _purple)),
+              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: _purple)),
           const Spacer(),
           if (_entries.length > 1)
             IconButton(
@@ -1772,7 +1772,7 @@ class _WMRacksPanelState extends State<_WMRacksPanel> {
     focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
         borderSide: const BorderSide(color: _purple, width: 2)),
-    labelStyle: const TextStyle(fontSize: 13),
+    labelStyle: const TextStyle(fontSize: 14),
     contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
   );
 }
@@ -1860,7 +1860,7 @@ class _WMTransportPanelState extends State<_WMTransportPanel> {
                         color: Colors.white)),
                 const SizedBox(height: 2),
                 Text('${vehicles.length} vehicle${vehicles.length == 1 ? "" : "s"}',
-                    style: const TextStyle(fontSize: 12, color: Colors.white70)),
+                    style: const TextStyle(fontSize: 14, color: Colors.white70)),
               ])),
               InkWell(
                 onTap: _openEditor,
@@ -1874,7 +1874,7 @@ class _WMTransportPanelState extends State<_WMTransportPanel> {
                     Icon(Icons.edit_rounded, color: Colors.white, size: 14),
                     SizedBox(width: 5),
                     Text('Edit', style: TextStyle(color: Colors.white,
-                        fontWeight: FontWeight.w700, fontSize: 12)),
+                        fontWeight: FontWeight.w700, fontSize: 14)),
                   ])),
               ),
             ]),
@@ -1926,7 +1926,7 @@ class _WMTransportPanelState extends State<_WMTransportPanel> {
                             color: Color(0xFF1F2937), letterSpacing: 0.5)),
                     const SizedBox(height: 2),
                     Text(vehicleCategoryLabel(cat),
-                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600,
+                        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600,
                             color: Colors.grey.shade600)),
                   ])),
                 ]),
@@ -2081,7 +2081,7 @@ class _TransportEditSheetState extends State<_TransportEditSheet> {
         ])),
         if (_error != null) ...[
           Align(alignment: Alignment.centerLeft, child: Text(_error!,
-              style: TextStyle(color: Colors.red.shade700, fontSize: 12))),
+              style: TextStyle(color: Colors.red.shade700, fontSize: 14))),
           const SizedBox(height: 8),
         ],
         SizedBox(width: double.infinity, child: ElevatedButton(
@@ -2243,12 +2243,12 @@ class _VehicleAvailabilitySheetState extends State<_VehicleAvailabilitySheet> {
             _to.format(context), () => _pickTime(false)),
         if (_error != null) ...[
           const SizedBox(height: 8),
-          Text(_error!, style: TextStyle(color: Colors.red.shade700, fontSize: 12)),
+          Text(_error!, style: TextStyle(color: Colors.red.shade700, fontSize: 14)),
         ],
         if (_success != null) ...[
           const SizedBox(height: 8),
           Text(_success!, style: TextStyle(color: Colors.green.shade700,
-              fontSize: 12, fontWeight: FontWeight.w700)),
+              fontSize: 14, fontWeight: FontWeight.w700)),
         ],
         const SizedBox(height: 16),
         SizedBox(width: double.infinity, child: ElevatedButton(
@@ -2468,7 +2468,7 @@ class _VehicleBookingsSheetState extends State<_VehicleBookingsSheet> {
               decoration: BoxDecoration(color: Colors.orange.withOpacity(0.12),
                   borderRadius: BorderRadius.circular(8)),
               child: const Text('PENDING',
-                  style: TextStyle(color: Colors.orange, fontWeight: FontWeight.w800, fontSize: 10))),
+                  style: TextStyle(color: Colors.orange, fontWeight: FontWeight.w800, fontSize: 12))),
           ]),
           const SizedBox(height: 8),
           _row(Icons.person_rounded, b['farmer_name']?.toString() ?? 'Farmer'),
@@ -2487,7 +2487,7 @@ class _VehicleBookingsSheetState extends State<_VehicleBookingsSheet> {
               const SizedBox(width: 6),
               const Expanded(child: Text(
                 'Booking ID not yet resolved. Tap ↻ to refresh — the Accept/Reject buttons will appear once the booking loads.',
-                style: TextStyle(fontSize: 11, color: Colors.blueAccent, height: 1.4))),
+                style: TextStyle(fontSize: 13, color: Colors.blueAccent, height: 1.4))),
             ]),
           ),
         ]),
@@ -2515,7 +2515,7 @@ class _VehicleBookingsSheetState extends State<_VehicleBookingsSheet> {
                 borderRadius: BorderRadius.circular(8)),
             child: Text(status.toUpperCase(),
                 style: TextStyle(color: statusColor(),
-                    fontWeight: FontWeight.w800, fontSize: 10))),
+                    fontWeight: FontWeight.w800, fontSize: 12))),
         ]),
         const SizedBox(height: 8),
         _row(Icons.person_rounded, b['farmer_name']?.toString() ?? 'Farmer'),
@@ -2552,7 +2552,7 @@ class _VehicleBookingsSheetState extends State<_VehicleBookingsSheet> {
     child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Icon(icon, size: 14, color: Colors.grey.shade500),
       const SizedBox(width: 8),
-      Expanded(child: Text(text, style: TextStyle(fontSize: 12.5,
+      Expanded(child: Text(text, style: TextStyle(fontSize: 14,
           color: Colors.grey.shade700))),
     ]));
 }
@@ -2637,7 +2637,7 @@ class _WMRackStatusPanelState extends State<_WMRackStatusPanel> {
               label,
               textAlign: TextAlign.center,
               style: TextStyle(
-                fontSize: 12,
+                fontSize: 14,
                 fontWeight: FontWeight.w800,
                 color: active ? Colors.white : _purple,
               ),
@@ -2670,13 +2670,13 @@ class _WMRackStatusPanelState extends State<_WMRackStatusPanel> {
             Text(
               '${booking['farmer_name'] ?? 'Farmer'} · Rack ${booking['rack_code'] ?? ''}',
               style: const TextStyle(
-                  fontSize: 13, fontWeight: FontWeight.w700),
+                  fontSize: 14, fontWeight: FontWeight.w700),
             ),
             if (booking['farmer_note']?.toString().isNotEmpty == true) ...[
               const SizedBox(height: 8),
               Text('Farmer note: ${booking['farmer_note']}',
                   style: const TextStyle(
-                      fontSize: 12, color: Colors.black54)),
+                      fontSize: 14, color: Colors.black54)),
             ],
             const SizedBox(height: 12),
             TextField(
@@ -2781,11 +2781,11 @@ class _WMRackStatusPanelState extends State<_WMRackStatusPanel> {
             children: [
               Text('Rack $code',
                   style: const TextStyle(
-                      fontSize: 13, fontWeight: FontWeight.w700)),
+                      fontSize: 14, fontWeight: FontWeight.w700)),
               const SizedBox(height: 12),
               Text(AppStrings.of(context).statusLabel,
                   style: const TextStyle(
-                      fontSize: 12, fontWeight: FontWeight.w700)),
+                      fontSize: 14, fontWeight: FontWeight.w700)),
               const SizedBox(height: 8),
               Row(children: [
                 Expanded(
@@ -2910,7 +2910,7 @@ class _WMRackStatusPanelState extends State<_WMRackStatusPanel> {
                           Text(_error!,
                               textAlign: TextAlign.center,
                               style: const TextStyle(
-                                  fontSize: 12, color: Colors.black45)),
+                                  fontSize: 14, color: Colors.black45)),
                           const SizedBox(height: 16),
                           ElevatedButton.icon(
                             onPressed: load,
@@ -2945,7 +2945,7 @@ class _WMRackStatusPanelState extends State<_WMRackStatusPanel> {
                     fontSize: 16, fontWeight: FontWeight.w700)),
             const SizedBox(height: 6),
             const Text('Add racks from the Racks tab',
-                style: TextStyle(fontSize: 12, color: Colors.black38)),
+                style: TextStyle(fontSize: 14, color: Colors.black38)),
           ],
         ),
       );
@@ -2966,7 +2966,7 @@ class _WMRackStatusPanelState extends State<_WMRackStatusPanel> {
                 const SizedBox(width: 6),
                 Text('${_racks.length} rack${_racks.length == 1 ? '' : 's'}',
                     style: const TextStyle(
-                        fontSize: 13,
+                        fontSize: 14,
                         fontWeight: FontWeight.w700,
                         color: _purple)),
               ]),
@@ -2991,7 +2991,7 @@ class _WMRackStatusPanelState extends State<_WMRackStatusPanel> {
                     fontSize: 16, fontWeight: FontWeight.w700)),
             const SizedBox(height: 6),
             const Text('Farmer requests will appear here',
-                style: TextStyle(fontSize: 12, color: Colors.black38)),
+                style: TextStyle(fontSize: 14, color: Colors.black38)),
           ],
         ),
       );
@@ -3019,7 +3019,7 @@ class _WMRackStatusPanelState extends State<_WMRackStatusPanel> {
                   '${_bookings.length} booking${_bookings.length == 1 ? '' : 's'}'
                   '${pending > 0 ? ' · $pending pending' : ''}',
                   style: const TextStyle(
-                      fontSize: 13,
+                      fontSize: 14,
                       fontWeight: FontWeight.w700,
                       color: _purple),
                 ),
@@ -3096,12 +3096,12 @@ class _WMRackStatusPanelState extends State<_WMRackStatusPanel> {
                 children: [
                   Text(farmer,
                       style: const TextStyle(
-                          fontSize: 14,
+                          fontSize: 15,
                           fontWeight: FontWeight.w800,
                           color: Color(0xFF1A1A2E))),
                   Text('Rack $rackCode',
                       style: const TextStyle(
-                          fontSize: 11, color: Colors.black45)),
+                          fontSize: 13, color: Colors.black45)),
                 ],
               ),
             ),
@@ -3115,7 +3115,7 @@ class _WMRackStatusPanelState extends State<_WMRackStatusPanel> {
               child: Text(
                 status.toUpperCase(),
                 style: TextStyle(
-                  fontSize: 9,
+                  fontSize: 12,
                   fontWeight: FontWeight.w800,
                   color: statusFg,
                 ),
@@ -3130,7 +3130,7 @@ class _WMRackStatusPanelState extends State<_WMRackStatusPanel> {
               const SizedBox(width: 6),
               Text(phone,
                   style: const TextStyle(
-                      fontSize: 12,
+                      fontSize: 14,
                       fontWeight: FontWeight.w700,
                       color: Color(0xFF2E7D32))),
             ]),
@@ -3146,7 +3146,7 @@ class _WMRackStatusPanelState extends State<_WMRackStatusPanel> {
               ),
               child: Text('"$farmerNote"',
                   style: const TextStyle(
-                      fontSize: 11,
+                      fontSize: 13,
                       fontStyle: FontStyle.italic,
                       color: Colors.black54)),
             ),
@@ -3155,7 +3155,7 @@ class _WMRackStatusPanelState extends State<_WMRackStatusPanel> {
             const SizedBox(height: 8),
             Text('Owner: $ownerNote',
                 style: TextStyle(
-                    fontSize: 11,
+                    fontSize: 13,
                     color: Colors.grey.shade600,
                     fontWeight: FontWeight.w600)),
           ],
@@ -3262,7 +3262,7 @@ class _WMRackStatusPanelState extends State<_WMRackStatusPanel> {
                       color: Color(0xFF1A1A2E))),
               const SizedBox(height: 4),
               Text('$capacity tons',
-                  style: const TextStyle(fontSize: 12, color: Colors.black54)),
+                  style: const TextStyle(fontSize: 14, color: Colors.black54)),
             ],
           ),
         ),
@@ -3283,7 +3283,7 @@ class _WMRackStatusPanelState extends State<_WMRackStatusPanel> {
           child: Text(
             _rackStatusLabel(status),
             style: TextStyle(
-              fontSize: 10,
+              fontSize: 12,
               fontWeight: FontWeight.w800,
               color: statusColor,
               letterSpacing: 0.5,
@@ -3294,11 +3294,11 @@ class _WMRackStatusPanelState extends State<_WMRackStatusPanel> {
       if (notes.isNotEmpty) ...[
         const SizedBox(height: 8),
         Text(notes,
-            style: const TextStyle(fontSize: 11, color: Colors.black45)),
+            style: const TextStyle(fontSize: 13, color: Colors.black45)),
       ],
       const SizedBox(height: 6),
       Text('Tap to update status',
-          style: TextStyle(fontSize: 10, color: Colors.grey.shade500)),
+          style: TextStyle(fontSize: 12, color: Colors.grey.shade500)),
         ],
       ),
     ),
@@ -3366,7 +3366,7 @@ class _PlacesLocationFieldState extends State<_PlacesLocationField> {
               borderSide: BorderSide(color: Colors.grey.shade200)),
           focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12),
               borderSide: BorderSide(color: widget.accentColor, width: 2)),
-          labelStyle: const TextStyle(fontSize: 13),
+          labelStyle: const TextStyle(fontSize: 14),
           contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14))),
       if (_sugg.isNotEmpty)
         Container(margin: const EdgeInsets.only(top: 4),
@@ -3386,10 +3386,10 @@ class _PlacesLocationFieldState extends State<_PlacesLocationField> {
               return ListTile(dense: true,
                 leading: Icon(Icons.location_on_rounded, color: widget.accentColor, size: 18),
                 title: Text(main.toString(),
-                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
                 subtitle: sub.toString().isNotEmpty
                     ? Text(sub.toString(),
-                        style: const TextStyle(fontSize: 11, color: Color(0xFF78909C))) : null,
+                        style: const TextStyle(fontSize: 13, color: Color(0xFF78909C))) : null,
                 onTap: () {
                   widget.controller.text = p['description']?.toString() ?? main.toString();
                   setState(() => _sugg = []);
@@ -3510,7 +3510,7 @@ class _WMAllBookingsPanelState extends State<_WMAllBookingsPanel>
                     onPressed: () => Navigator.pop(ctx)),
               ]),
               const SizedBox(height: 12),
-              const Text('Original price (₹)', style: TextStyle(fontSize: 12,
+              const Text('Original price (₹)', style: TextStyle(fontSize: 14,
                   fontWeight: FontWeight.w700, color: Colors.black54)),
               const SizedBox(height: 6),
               TextField(
@@ -3526,7 +3526,7 @@ class _WMAllBookingsPanelState extends State<_WMAllBookingsPanel>
                 ),
               ),
               const SizedBox(height: 12),
-              const Text('Discounted price (₹) — optional', style: TextStyle(fontSize: 12,
+              const Text('Discounted price (₹) — optional', style: TextStyle(fontSize: 14,
                   fontWeight: FontWeight.w700, color: Colors.black54)),
               const SizedBox(height: 6),
               TextField(
@@ -3542,7 +3542,7 @@ class _WMAllBookingsPanelState extends State<_WMAllBookingsPanel>
                 ),
               ),
               const SizedBox(height: 12),
-              const Text('Note to farmer — optional', style: TextStyle(fontSize: 12,
+              const Text('Note to farmer — optional', style: TextStyle(fontSize: 14,
                   fontWeight: FontWeight.w700, color: Colors.black54)),
               const SizedBox(height: 6),
               TextField(
@@ -3576,7 +3576,7 @@ class _WMAllBookingsPanelState extends State<_WMAllBookingsPanel>
                     padding: const EdgeInsets.symmetric(vertical: 14),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
                 child: const Text('Send Quotation',
-                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900)))),
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900)))),
             ]),
           ),
         ),
@@ -3591,8 +3591,15 @@ class _WMAllBookingsPanelState extends State<_WMAllBookingsPanel>
     try {
       final type = b['type']?.toString() ?? 'rack';
       if (type == 'vehicle') {
+        // The vehicle-booking decision endpoint expects "accepted"/"rejected"
+        // (unlike the rack endpoint's "accept"/"reject" — different API).
+        final vehicleStatus = action == 'accept' ? 'accepted' : 'rejected';
         await WarehouseManagerService.decideVehicleBooking(
-            bookingId: id, status: action);
+            bookingId: id,
+            status: vehicleStatus,
+            providerNote: action == 'accept'
+                ? 'Approved! The vehicle will arrive on time.'
+                : 'Not available');
       } else {
         await WarehouseManagerService.decideRackBookingEnhanced(
             bookingId: id, action: action);
@@ -3625,7 +3632,7 @@ class _WMAllBookingsPanelState extends State<_WMAllBookingsPanel>
       const Text('⚠️', style: TextStyle(fontSize: 36)),
       const SizedBox(height: 8),
       Text(_error!, textAlign: TextAlign.center,
-          style: const TextStyle(fontSize: 12, color: Colors.black45)),
+          style: const TextStyle(fontSize: 14, color: Colors.black45)),
       const SizedBox(height: 12),
       ElevatedButton(onPressed: load,
           style: ElevatedButton.styleFrom(
@@ -3638,7 +3645,7 @@ class _WMAllBookingsPanelState extends State<_WMAllBookingsPanel>
         controller: _tabs,
         indicatorColor: Colors.white, labelColor: Colors.white,
         unselectedLabelColor: Colors.white54,
-        labelStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+        labelStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
         tabs: [
           Tab(text: 'PENDING (${_pending.length})'),
           const Tab(text: 'ACCEPTED'),
@@ -3657,7 +3664,7 @@ class _WMAllBookingsPanelState extends State<_WMAllBookingsPanel>
       const Text('📋', style: TextStyle(fontSize: 36)),
       const SizedBox(height: 8),
       Text(showActions ? 'No pending requests' : 'Nothing here',
-          style: const TextStyle(fontSize: 13, color: Colors.black45)),
+          style: const TextStyle(fontSize: 14, color: Colors.black45)),
     ]));
     return RefreshIndicator(onRefresh: load, color: _purple,
       child: ListView.builder(padding: const EdgeInsets.all(14),
@@ -3716,13 +3723,13 @@ class _WMAllBookingsPanelState extends State<_WMAllBookingsPanel>
                     color: (isVehicle ? Colors.blue : _green).withOpacity(0.10),
                     borderRadius: BorderRadius.circular(5)),
                   child: Text(isVehicle ? 'VEHICLE' : 'RACK',
-                      style: TextStyle(fontSize: 8, fontWeight: FontWeight.w900,
+                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900,
                           color: isVehicle ? Colors.blue : _green))),
                 const SizedBox(width: 6),
                 Text(title, style: const TextStyle(
-                    fontSize: 14, fontWeight: FontWeight.w900)),
+                    fontSize: 15, fontWeight: FontWeight.w900)),
               ]),
-              Text(farmer, style: const TextStyle(fontSize: 11, color: Colors.black54)),
+              Text(farmer, style: const TextStyle(fontSize: 13, color: Colors.black54)),
             ])),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -3730,34 +3737,34 @@ class _WMAllBookingsPanelState extends State<_WMAllBookingsPanel>
                   borderRadius: BorderRadius.circular(7),
                   border: Border.all(color: statusColor.withOpacity(0.3))),
               child: Text(statusLabel,
-                  style: TextStyle(fontSize: 9, fontWeight: FontWeight.w900,
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900,
                       color: statusColor))),
           ]),
           if (cropName.isNotEmpty || quantityTons != null || startDate != null || durationDays != null || distanceKm != null) ...[
             const SizedBox(height: 6),
             Wrap(spacing: 10, runSpacing: 2, children: [
               if (cropName.isNotEmpty)
-                Text('🌾 $cropName', style: const TextStyle(fontSize: 11, color: Colors.black54)),
+                Text('🌾 $cropName', style: const TextStyle(fontSize: 13, color: Colors.black54)),
               if (quantityTons != null)
-                Text('$quantityTons tons', style: const TextStyle(fontSize: 11, color: Colors.black54)),
+                Text('$quantityTons tons', style: const TextStyle(fontSize: 13, color: Colors.black54)),
               if (startDate != null && endDate != null)
-                Text('📅 $startDate → $endDate', style: const TextStyle(fontSize: 11, color: Colors.black54))
+                Text('📅 $startDate → $endDate', style: const TextStyle(fontSize: 13, color: Colors.black54))
               else if (durationDays != null)
-                Text('$durationDays days', style: const TextStyle(fontSize: 11, color: Colors.black54)),
+                Text('$durationDays days', style: const TextStyle(fontSize: 13, color: Colors.black54)),
               if (distanceKm != null)
-                Text('$distanceKm km away', style: const TextStyle(fontSize: 11, color: Colors.black54)),
+                Text('$distanceKm km away', style: const TextStyle(fontSize: 13, color: Colors.black54)),
             ]),
           ],
           if (date.isNotEmpty || from.isNotEmpty) ...[
             const SizedBox(height: 6),
             Text([if (date.isNotEmpty) date,
                   if (from.isNotEmpty) '$from – $to'].join('  ·  '),
-                style: const TextStyle(fontSize: 11, color: Colors.black45)),
+                style: const TextStyle(fontSize: 13, color: Colors.black45)),
           ],
           if (note.isNotEmpty) ...[
             const SizedBox(height: 4),
             Text('Note: $note',
-                style: const TextStyle(fontSize: 11, color: Colors.black45)),
+                style: const TextStyle(fontSize: 13, color: Colors.black45)),
           ],
           if (originalPrice != null) ...[
             const SizedBox(height: 8),
@@ -3768,18 +3775,18 @@ class _WMAllBookingsPanelState extends State<_WMAllBookingsPanel>
                 const Icon(Icons.currency_rupee_rounded, size: 13, color: _purple),
                 const SizedBox(width: 6),
                 if (discountedPrice != null) ...[
-                  Text('₹$originalPrice', style: const TextStyle(fontSize: 11,
+                  Text('₹$originalPrice', style: const TextStyle(fontSize: 13,
                       color: Colors.black38, decoration: TextDecoration.lineThrough)),
                   const SizedBox(width: 6),
                   Text('₹$discountedPrice quoted', style: const TextStyle(
-                      fontSize: 12, fontWeight: FontWeight.w900, color: _purple)),
+                      fontSize: 14, fontWeight: FontWeight.w900, color: _purple)),
                 ] else
                   Text('₹$originalPrice quoted', style: const TextStyle(
-                      fontSize: 12, fontWeight: FontWeight.w900, color: _purple)),
+                      fontSize: 14, fontWeight: FontWeight.w900, color: _purple)),
                 if (finalPrice != null && status == 'awaiting_confirmation') ...[
                   const SizedBox(width: 8),
                   Text('· farmer booked at ₹$finalPrice', style: TextStyle(
-                      fontSize: 10.5, fontWeight: FontWeight.w700, color: Colors.blue.shade700)),
+                      fontSize: 13, fontWeight: FontWeight.w700, color: Colors.blue.shade700)),
                 ],
               ])),
           ],
@@ -3790,7 +3797,7 @@ class _WMAllBookingsPanelState extends State<_WMAllBookingsPanel>
               onPressed: deciding ? null : () => _showQuoteSheet(b),
               icon: const Icon(Icons.request_quote_rounded, size: 16),
               label: const Text('Send Quotation',
-                  style: TextStyle(fontWeight: FontWeight.w900, fontSize: 13)),
+                  style: TextStyle(fontWeight: FontWeight.w900, fontSize: 14)),
               style: ElevatedButton.styleFrom(
                   backgroundColor: _purple, foregroundColor: Colors.white,
                   padding: const EdgeInsets.symmetric(vertical: 10),
@@ -3807,7 +3814,7 @@ class _WMAllBookingsPanelState extends State<_WMAllBookingsPanel>
                 const Icon(Icons.hourglass_top_rounded, size: 15, color: _purple),
                 const SizedBox(width: 8),
                 const Expanded(child: Text('Waiting for the farmer to respond to your quote.',
-                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: _purple))),
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: _purple))),
               ])),
           ],
           // Step 4 — final accept/reject, once the farmer has said "book"
@@ -3823,7 +3830,7 @@ class _WMAllBookingsPanelState extends State<_WMAllBookingsPanel>
                     shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(10))),
                 child: const Text('Reject',
-                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13)))),
+                    style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14)))),
               const SizedBox(width: 10),
               Expanded(flex: 2, child: ElevatedButton(
                 onPressed: deciding ? null : () => _decide(b, 'accept'),
@@ -3837,7 +3844,7 @@ class _WMAllBookingsPanelState extends State<_WMAllBookingsPanel>
                         child: CircularProgressIndicator(
                             strokeWidth: 2, color: Colors.white))
                     : const Text('Confirm Booking',
-                        style: TextStyle(fontWeight: FontWeight.w900, fontSize: 13)))),
+                        style: TextStyle(fontWeight: FontWeight.w900, fontSize: 14)))),
             ]),
           ],
         ])),
@@ -3956,7 +3963,7 @@ class _WMPricingPanelState extends State<_WMPricingPanel> {
         ]),
         const SizedBox(height: 4),
         const Text('Farmers see a price estimate before booking.',
-            style: TextStyle(fontSize: 12, color: Colors.black45)),
+            style: TextStyle(fontSize: 14, color: Colors.black45)),
         const SizedBox(height: 20),
         _label('Base Rate (₹ per ton per day)'),
         _field(_baseCtrl, 'e.g. 5.00', Icons.warehouse_rounded),
@@ -3972,11 +3979,11 @@ class _WMPricingPanelState extends State<_WMPricingPanel> {
         _field(_maxCtrl, 'e.g. 75', Icons.social_distance_rounded,
             type: TextInputType.number),
         const SizedBox(height: 20),
-        const Text('Distance Surcharges', style: TextStyle(fontSize: 14,
+        const Text('Distance Surcharges', style: TextStyle(fontSize: 15,
             fontWeight: FontWeight.w900, color: Color(0xFF1A1A2E))),
         const SizedBox(height: 4),
         const Text('Extra ₹ per ton per day by distance.',
-            style: TextStyle(fontSize: 11, color: Colors.black45)),
+            style: TextStyle(fontSize: 13, color: Colors.black45)),
         const SizedBox(height: 10),
         Container(
           decoration: BoxDecoration(color: Colors.white,
@@ -3986,13 +3993,13 @@ class _WMPricingPanelState extends State<_WMPricingPanel> {
             Padding(padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
               child: Row(children: const [
                 Expanded(flex: 2, child: Text('From km',
-                    style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800,
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800,
                         color: Colors.black45))),
                 Expanded(flex: 2, child: Text('To km',
-                    style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800,
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800,
                         color: Colors.black45))),
                 Expanded(flex: 3, child: Text('Surcharge ₹',
-                    style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800,
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800,
                         color: Colors.black45))),
               ])),
             const Divider(height: 1),
@@ -4014,7 +4021,7 @@ class _WMPricingPanelState extends State<_WMPricingPanel> {
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(color: Colors.red.shade200)),
             child: Text(_error!,
-                style: TextStyle(fontSize: 12, color: Colors.red.shade800))),
+                style: TextStyle(fontSize: 14, color: Colors.red.shade800))),
         if (_success != null)
           Container(margin: const EdgeInsets.only(bottom: 12), padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(color: Colors.green.shade50,
@@ -4023,7 +4030,7 @@ class _WMPricingPanelState extends State<_WMPricingPanel> {
             child: Row(children: [
               Icon(Icons.check_circle_rounded, color: Colors.green.shade700, size: 16),
               const SizedBox(width: 8),
-              Text(_success!, style: TextStyle(fontSize: 12,
+              Text(_success!, style: TextStyle(fontSize: 14,
                   color: Colors.green.shade800, fontWeight: FontWeight.w700)),
             ])),
         SizedBox(width: double.infinity, child: ElevatedButton(
@@ -4043,7 +4050,7 @@ class _WMPricingPanelState extends State<_WMPricingPanel> {
   }
 
   Widget _label(String t) => Padding(padding: const EdgeInsets.only(bottom: 6),
-      child: Text(t, style: const TextStyle(fontSize: 13,
+      child: Text(t, style: const TextStyle(fontSize: 14,
           fontWeight: FontWeight.w800, color: Color(0xFF1A1A2E))));
 
   Widget _field(TextEditingController c, String hint, IconData icon,
@@ -4058,9 +4065,9 @@ class _WMPricingPanelState extends State<_WMPricingPanel> {
   Widget _slabField(TextEditingController c, {String? hint}) =>
     TextField(controller: c,
       keyboardType: const TextInputType.numberWithOptions(decimal: true),
-      style: const TextStyle(fontSize: 13),
+      style: const TextStyle(fontSize: 14),
       decoration: InputDecoration(hintText: hint ?? '',
-          hintStyle: const TextStyle(fontSize: 11),
+          hintStyle: const TextStyle(fontSize: 13),
           border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
           filled: true, fillColor: Colors.grey.shade50, isDense: true,
           contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10)));

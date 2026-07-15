@@ -1,8 +1,11 @@
+import 'dart:developer' as dev;
 import 'dart:math' show Random, min, max;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
 import 'package:intl/intl.dart';
+import 'package:latlong2/latlong.dart';
 
 import '../constants/app_constants.dart';
 import '../services/api_service.dart';
@@ -583,6 +586,7 @@ class AlertFeedScreen extends StatefulWidget {
   final VoidCallback onSkip;
   final Future<void> Function()? onRefreshAlerts;
   final String? activeFieldId;   // when set, only this field's alerts are shown
+  final FieldModel? currentField; // used to show satellite map as background
 
   const AlertFeedScreen({
     super.key,
@@ -591,6 +595,7 @@ class AlertFeedScreen extends StatefulWidget {
     required this.onSkip,
     this.onRefreshAlerts,
     this.activeFieldId,
+    this.currentField,
   });
 
   @override
@@ -682,42 +687,69 @@ class _AlertFeedScreenState extends State<AlertFeedScreen>
   Widget build(BuildContext context) {
     final filtered = _filtered;
 
+    // Build satellite map background from current field if available
+    final field = widget.currentField;
+    final hasField = field != null && field.polygon.isNotEmpty;
+    final fieldCenter = hasField
+        ? LatLng(field.center[0], field.center[1])
+        : const LatLng(20.5937, 78.9629); // India centre fallback
+    final polygonPoints = hasField
+        ? field.polygon.map((p) => LatLng(p[0], p[1])).toList()
+        : <LatLng>[];
+
     return Scaffold(
-      backgroundColor: const Color(0xFFF6FBF5),
+      backgroundColor: Colors.transparent,
       body: Stack(children: [
-        // ── Soft blurred farm wallpaper (very low opacity) ──────────
+        // ── Satellite map showing the actual plot ───────────────────
         Positioned.fill(
-          child: Opacity(
-            opacity: 0.08,
-            child: Image.asset('assets/images/farmstatus.png',
-                fit: BoxFit.cover),
-          ),
-        ),
-        // ── Light green gradient wash ───────────────────────────────
-        const Positioned.fill(
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter, end: Alignment.bottomCenter,
-                colors: [Color(0xFFF8FCF7), Color(0xFFEEF7EE), Color(0xFFEAF5EA)],
-                stops: [0.0, 0.5, 1.0],
+          child: FlutterMap(
+            options: MapOptions(
+              initialCenter: fieldCenter,
+              initialZoom: hasField ? 17.0 : 12.0,
+              interactionOptions: const InteractionOptions(
+                flags: InteractiveFlag.none, // frozen — background only
               ),
             ),
+            children: [
+              TileLayer(
+                urlTemplate: 'https://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}',
+                userAgentPackageName: 'com.cropo.app',
+                maxZoom: 22,
+              ),
+              if (polygonPoints.length >= 3)
+                PolygonLayer(polygons: [
+                  Polygon(
+                    points: polygonPoints,
+                    color: const Color(0xFF4CAF50).withOpacity(0.15),
+                    borderColor: const Color(0xFF4CAF50),
+                    borderStrokeWidth: 2.0,
+                    isFilled: true,
+                  ),
+                ]),
+            ],
           ),
         ),
-        // ── Soft sunlight blobs ─────────────────────────────────────
-        Positioned(top: -60, right: -40, child: _softBlob(220, const Color(0xFFDDEFD9))),
-        Positioned(bottom: 40, left: -50, child: _softBlob(180, const Color(0xFFEAF5EA))),
 
-        // ── Content ─────────────────────────────────────────────────
+
+        // ── Content — white panel over the satellite map ─────────────
+        // Top ~75% is a solid white sheet (light theme, black text).
+        // Bottom 25% stays transparent so the satellite map peeks through.
         FadeTransition(
           opacity: _fade,
           child: SafeArea(child: Column(children: [
-            _buildHeader(filtered.length),
-            const SizedBox(height: 6),
-            _buildFilterPills(),
-            const SizedBox(height: 8),
-            Expanded(child: filtered.isEmpty
+            // Header band — transparent, floats over the plot map
+            Container(
+              color: Colors.transparent,
+              child: Column(children: [
+                _buildHeader(filtered.length),
+                const SizedBox(height: 6),
+                _buildFilterPills(),
+                const SizedBox(height: 8),
+              ]),
+            ),
+            Expanded(child: Container(
+              color: Colors.transparent, // map stays visible behind the list
+              child: filtered.isEmpty
               ? _buildEmpty()
               : RefreshIndicator(
                   onRefresh: _refresh,
@@ -755,21 +787,15 @@ class _AlertFeedScreenState extends State<AlertFeedScreen>
                       );
                     },
                   ),
-                )),
-          ])),
+                ),
+              ),
+            ),
+          ]),
         ),
+      ),
       ]),
     );
   }
-
-  Widget _softBlob(double size, Color color) => IgnorePointer(
-    child: ImageFiltered(
-      imageFilter: ui.ImageFilter.blur(sigmaX: 60, sigmaY: 60),
-      child: Container(width: size, height: size,
-          decoration: BoxDecoration(color: color.withOpacity(0.5),
-              shape: BoxShape.circle)),
-    ),
-  );
 
   // ── Notification-Center style header ──────────────────────────────────────
   Widget _buildHeader(int count) {
@@ -778,24 +804,28 @@ class _AlertFeedScreenState extends State<AlertFeedScreen>
       child: Row(children: [
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-          const Text('Farm Intelligence',
+          Text('Farm Intelligence',
               style: TextStyle(fontSize: 28, fontWeight: FontWeight.w700,
-                  color: Color(0xFF1F2937), letterSpacing: -0.5)),
+                  color: Colors.white, letterSpacing: -0.5,
+                  shadows: [Shadow(color: Colors.black.withOpacity(0.35),
+                      blurRadius: 8, offset: const Offset(0, 1))])),
           const SizedBox(height: 2),
           Text('$count Active Alert${count == 1 ? "" : "s"}',
-              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500,
-                  color: Color(0xFF6B7280))),
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500,
+                  color: Colors.white.withOpacity(0.92),
+                  shadows: [Shadow(color: Colors.black.withOpacity(0.35),
+                      blurRadius: 6, offset: const Offset(0, 1))])),
         ])),
         _glassIconButton(
           _refreshing
               ? const SizedBox(width: 16, height: 16,
                   child: CircularProgressIndicator(strokeWidth: 2,
                       color: Color(0xFF4CAF50)))
-              : const Icon(Icons.refresh_rounded, size: 19, color: Color(0xFF374151)),
+              : const Icon(Icons.refresh_rounded, size: 19, color: Color(0xFF1F2937)),
           _refreshing ? null : _refresh),
         const SizedBox(width: 8),
         _glassIconButton(
-          const Icon(Icons.close_rounded, size: 19, color: Color(0xFF374151)),
+          const Icon(Icons.close_rounded, size: 19, color: Color(0xFF1F2937)),
           widget.onSkip),
       ]),
     );
@@ -868,12 +898,12 @@ class _AlertFeedScreenState extends State<AlertFeedScreen>
                   ),
                   child: Row(mainAxisSize: MainAxisSize.min, children: [
                     if (cat != 'All') ...[
-                      Text(_categoryEmoji(cat), style: const TextStyle(fontSize: 13)),
+                      Text(_categoryEmoji(cat), style: const TextStyle(fontSize: 14)),
                       const SizedBox(width: 5),
                     ],
-                    Text(cat, style: TextStyle(fontSize: 13,
+                    Text(cat, style: TextStyle(fontSize: 14,
                         fontWeight: FontWeight.w600,
-                        color: sel ? Colors.white : const Color(0xFF374151))),
+                        color: sel ? Colors.white : Colors.white.withOpacity(0.90))),
                     if (count > 0) ...[
                       const SizedBox(width: 6),
                       Container(
@@ -883,7 +913,7 @@ class _AlertFeedScreenState extends State<AlertFeedScreen>
                               ? Colors.white.withOpacity(0.28)
                               : const Color(0xFF4CAF50).withOpacity(0.14),
                           borderRadius: BorderRadius.circular(10)),
-                        child: Text('$count', style: TextStyle(fontSize: 10,
+                        child: Text('$count', style: TextStyle(fontSize: 12,
                             fontWeight: FontWeight.w700,
                             color: sel ? Colors.white : const Color(0xFF43A047)))),
                     ],
@@ -904,11 +934,15 @@ class _AlertFeedScreenState extends State<AlertFeedScreen>
       const SizedBox(height: 14),
       Text(_activeCategory == 'All'
           ? 'No active alerts' : 'No $_activeCategory alerts',
-          style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600,
-              color: Color(0xFF374151))),
+          style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600,
+              color: Colors.white,
+              shadows: [Shadow(color: Colors.black.withOpacity(0.35),
+                  blurRadius: 6, offset: const Offset(0, 1))])),
       const SizedBox(height: 6),
-      const Text('Your field is looking good!',
-          style: TextStyle(fontSize: 13, color: Color(0xFF6B7280))),
+      Text('Your field is looking good!',
+          style: TextStyle(fontSize: 14, color: Colors.white.withOpacity(0.85),
+              shadows: [Shadow(color: Colors.black.withOpacity(0.35),
+                  blurRadius: 6, offset: const Offset(0, 1))])),
     ]));
 
   Widget _swipeBg(Alignment align, IconData icon, Color color, String label) =>
@@ -923,7 +957,7 @@ class _AlertFeedScreenState extends State<AlertFeedScreen>
         Icon(icon, color: color, size: 22),
         const SizedBox(width: 6),
         Text(label, style: TextStyle(color: color,
-            fontWeight: FontWeight.w700, fontSize: 13)),
+            fontWeight: FontWeight.w700, fontSize: 14)),
       ]),
     );
 }
@@ -1044,34 +1078,23 @@ class _AlertCardState extends State<_AlertCard> {
         duration: const Duration(milliseconds: 140),
         curve: Curves.easeOut,
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(16),
           child: BackdropFilter(
-            filter: ui.ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+            filter: ui.ImageFilter.blur(sigmaX: 14, sigmaY: 14),
             child: Container(
-              decoration: BoxDecoration(
-                // Fully transparent glass — only the blur + a barely-there
-                // priority tint, no white fill (true iOS notification look).
-                color: tint.withOpacity(0.06),
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: Colors.white.withOpacity(0.30)),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withOpacity(0.05),
-                    blurRadius: 14, offset: const Offset(0, 5)),
-                ],
-              ),
-              // Subtle glossy top sheen (kept faint so it stays transparent)
-              foregroundDecoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(20),
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter, end: Alignment.center,
-                  colors: [
-                    Colors.white.withOpacity(0.18),
-                    Colors.white.withOpacity(0.0),
-                  ],
-                ),
-              ),
-              child: Padding(
+          decoration: BoxDecoration(
+            color: const Color(0xFFEDEFEC).withOpacity(0.22),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: tint.withOpacity(0.25), width: 1.5),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withOpacity(0.07),
+                blurRadius: 12, offset: const Offset(0, 4)),
+            ],
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(16),
+            child: Padding(
                 padding: const EdgeInsets.fromLTRB(12, 10, 12, 11),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -1088,15 +1111,15 @@ class _AlertCardState extends State<_AlertCard> {
                             decoration: BoxDecoration(
                                 color: sevColor, shape: BoxShape.circle)),
                           const SizedBox(width: 4),
-                          Text(sevLabel, style: TextStyle(fontSize: 9,
+                          Text(sevLabel, style: TextStyle(fontSize: 12,
                               fontWeight: FontWeight.w700,
                               color: sevColor, letterSpacing: 0.4)),
                         ]),
                       ),
                       const Spacer(),
                       Text(widget.alert.timeAgo,
-                          style: const TextStyle(fontSize: 11,
-                              color: Color(0xFF9CA3AF),
+                          style: const TextStyle(fontSize: 13,
+                              color: Color(0xFF6B7280),
                               fontWeight: FontWeight.w400)),
                     ]),
                     const SizedBox(height: 8),
@@ -1124,15 +1147,15 @@ class _AlertCardState extends State<_AlertCard> {
                         children: [
                           Text(widget.alert.title,
                               maxLines: 1, overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 14.5,
-                                  fontWeight: FontWeight.w600,
-                                  color: Color(0xFF1F2937),
+                              style: const TextStyle(fontSize: 15,
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xFF111827),
                                   height: 1.15)),
                           Text(widget.alert.fieldName,
                               maxLines: 1, overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 11.5,
+                              style: const TextStyle(fontSize: 14,
                                   fontWeight: FontWeight.w500,
-                                  color: Color(0xFF6B7280))),
+                                  color: Color(0xFF374151))),
                         ],
                       )),
                     ]),
@@ -1141,8 +1164,8 @@ class _AlertCardState extends State<_AlertCard> {
                     // ── Description (compact, max 2 lines) ──
                     Text(widget.alert.message,
                         maxLines: 2, overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 12.5,
-                            color: Color(0xFF4B5563), height: 1.35,
+                        style: const TextStyle(fontSize: 14,
+                            color: Color(0xFF1F2937), height: 1.35,
                             fontWeight: FontWeight.w400)),
                     const SizedBox(height: 9),
 
@@ -1156,8 +1179,8 @@ class _AlertCardState extends State<_AlertCard> {
                           '${widget.alert.hotspotLat!.toStringAsFixed(4)}, '
                           '${widget.alert.hotspotLng!.toStringAsFixed(4)}',
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 10.5,
-                              color: Color(0xFF9CA3AF),
+                          style: const TextStyle(fontSize: 13,
+                              color: Color(0xFF4B5563),
                               fontWeight: FontWeight.w400))),
                       ],
                       const Spacer(),
@@ -1178,7 +1201,7 @@ class _AlertCardState extends State<_AlertCard> {
                                 size: 12, color: Color(0xFF388E3C)),
                             SizedBox(width: 3),
                             Text('View on Map',
-                                style: TextStyle(fontSize: 11,
+                                style: TextStyle(fontSize: 13,
                                     fontWeight: FontWeight.w600,
                                     color: Color(0xFF388E3C))),
                             SizedBox(width: 2),
@@ -1191,6 +1214,7 @@ class _AlertCardState extends State<_AlertCard> {
                   ],
                 ),
               ),
+            ),
             ),
           ),
         ),
