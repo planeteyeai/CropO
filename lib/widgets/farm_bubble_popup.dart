@@ -38,6 +38,11 @@ class FarmBubbleConfig {
   final VoidCallback?   onDismiss;
   final BubbleSource    source;
   final Duration?       autoDismiss;
+  /// Path to an animal GIF (e.g. 'assets/images/animals/pest.gif'). When
+  /// set, the dashboard shows the center-screen AnimalPopupOverlay instead
+  /// of this compact bubble — see animal_popup.dart. Null (default) keeps
+  /// the original small bubble behavior unchanged.
+  final String?         gifAsset;
 
   const FarmBubbleConfig({
     required this.id,
@@ -50,7 +55,8 @@ class FarmBubbleConfig {
     this.onCta,
     this.onDismiss,
     this.source = BubbleSource.farmStatus,
-    this.autoDismiss = const Duration(seconds: 5),
+    this.autoDismiss = const Duration(seconds: 10),
+    this.gifAsset,
   });
 
   FarmBubbleConfig copyWith({
@@ -65,6 +71,7 @@ class FarmBubbleConfig {
     VoidCallback?    onDismiss,
     BubbleSource?    source,
     Duration?        autoDismiss,
+    String?          gifAsset,
   }) => FarmBubbleConfig(
     id:          id          ?? this.id,
     icon:        icon        ?? this.icon,
@@ -77,6 +84,7 @@ class FarmBubbleConfig {
     onDismiss:   onDismiss   ?? this.onDismiss,
     source:      source      ?? this.source,
     autoDismiss: autoDismiss ?? this.autoDismiss,
+    gifAsset:    gifAsset    ?? this.gifAsset,
   );
 }
 
@@ -321,11 +329,11 @@ class _BubbleCard extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(cfg.typeLabel.toUpperCase(),
-                      style: TextStyle(fontSize: 8, fontWeight: FontWeight.w800,
+                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800,
                           letterSpacing: 0.8, color: color, height: 1)),
                   const SizedBox(height: 1),
                   Text(cfg.message,
-                      style: const TextStyle(fontSize: 11, height: 1.3,
+                      style: const TextStyle(fontSize: 13, height: 1.3,
                           color: textMid, fontWeight: FontWeight.w500),
                       maxLines: 2, overflow: TextOverflow.ellipsis),
                 ],
@@ -343,7 +351,7 @@ class _BubbleCard extends StatelessWidget {
                       border: Border.all(color: color.withOpacity(0.35), width: 1),
                     ),
                     child: Text(cfg.ctaLabel!,
-                        style: TextStyle(fontSize: 9.5,
+                        style: TextStyle(fontSize: 12,
                             fontWeight: FontWeight.w800, color: color)),
                   ),
                 ),

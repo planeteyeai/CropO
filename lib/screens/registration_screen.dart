@@ -6,6 +6,7 @@ import '../constants/app_constants.dart';
 import '../constants/crop_data.dart';
 import '../services/api_service.dart';
 import '../widgets/common_widgets.dart';
+import '../widgets/photo_picker_field.dart';
 import 'map_plot_screen.dart';
 import 'face_auth_screen.dart';
 
@@ -34,6 +35,10 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   final _district = TextEditingController();
   final _state = TextEditingController();
   final _passConfirm = TextEditingController();
+
+  // Optional photo — uploads immediately on pick (see PhotoPickerField);
+  // s3Key is the documented `profile_picture` field.
+  PickedPhoto _profilePhoto = const PickedPhoto();
 
   String _cropType = '', _cropVariety = '', _irrigation = irrigationTypes[0];
   DateTime _plantDate = DateTime.now();
@@ -89,6 +94,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
         sandPct: _soilPresets[_soilType]!['sand']!,
         siltPct: _soilPresets[_soilType]!['silt']!,
         clayPct: _soilPresets[_soilType]!['clay']!,
+        profilePicture: _profilePhoto.s3Key ?? '',
       );
 
       // Extract farmer_id from registration response
@@ -180,7 +186,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                         color: Colors.white, fontSize: 20, fontWeight: FontWeight.w900)),
                     const SizedBox(height: 3),
                     Text(AppStrings.of(context).oneTapLogin,
-                        style: const TextStyle(color: Colors.white54, fontSize: 12)),
+                        style: const TextStyle(color: Colors.white54, fontSize: 14)),
                   ]),
                 ),
                 TextButton(
@@ -189,7 +195,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                     widget.onComplete(_pendingCompleteData);
                   },
                   child: Text(AppStrings.of(context).skip,
-                      style: const TextStyle(color: Colors.white38, fontSize: 14,
+                      style: const TextStyle(color: Colors.white38, fontSize: 15,
                           fontWeight: FontWeight.w600)),
                 ),
               ]),
@@ -207,7 +213,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                 const Icon(Icons.info_outline, color: Colors.amber, size: 14),
                 const SizedBox(width: 6),
                 Text(AppStrings.of(context).optionalFaceLater,
-                    style: const TextStyle(color: Colors.amber, fontSize: 11,
+                    style: const TextStyle(color: Colors.amber, fontSize: 13,
                         fontWeight: FontWeight.w700)),
               ]),
             ),
@@ -252,15 +258,41 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
               style: const TextStyle(fontSize: 32, fontWeight: FontWeight.w900, color: AppColors.textDark, letterSpacing: -0.5)),
             const SizedBox(height: 4),
             Text(AppStrings.of(context).createFarmerAccount,
-              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppColors.textLight, letterSpacing: 2)),
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.textLight, letterSpacing: 2)),
             const SizedBox(height: 28),
 
             if (_error != null) ...[
               Container(margin: const EdgeInsets.only(bottom: 16), padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(color: Colors.red.shade50, borderRadius: BorderRadius.circular(16),
                   border: Border.all(color: Colors.red.shade200)),
-                child: Text(_error!, style: TextStyle(color: Colors.red.shade700, fontSize: 13))),
+                child: Text(_error!, style: TextStyle(color: Colors.red.shade700, fontSize: 14))),
             ],
+
+            // ─── Photo (optional) ────────────────────────────────────────
+            Text('PROFILE PHOTO', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w900,
+                color: AppColors.textLight, letterSpacing: 1.5)),
+            const SizedBox(height: 8),
+            Row(children: [
+              PhotoPickerField(
+                value: _profilePhoto,
+                onChanged: (p) => setState(() => _profilePhoto = p),
+                purpose: 'farmer_profile',
+                shape: PhotoFieldShape.circle,
+                width: 84, height: 84,
+                placeholderIcon: Icons.person_outline_rounded,
+                placeholderLabel: 'Add',
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Text('A clear photo of your face — shown on your profile and to '
+                    'warehouses you book with. Optional, add it later if you skip now.',
+                    style: TextStyle(fontSize: 12.5, color: Colors.grey.shade600, height: 1.35)),
+              ),
+            ]),
+            const SizedBox(height: 28),
+
+            const SectionDivider(),
+            const SizedBox(height: 16),
 
             // ─── Personal Info ─────────────────────────────────────────
             Row(children: [
@@ -307,7 +339,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
               style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: AppColors.textDark)),
             const SizedBox(height: 4),
             Text(AppStrings.of(context).primaryFieldInfo,
-              style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: AppColors.textLight, letterSpacing: 2)),
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.textLight, letterSpacing: 2)),
             const SizedBox(height: 20),
 
             AutocompleteSearchField(
@@ -332,7 +364,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
             Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Padding(padding: const EdgeInsets.only(left: 8, bottom: 8),
                 child: Text(AppStrings.of(context).plantationDate,
-                  style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: AppColors.textLight, letterSpacing: 1.5))),
+                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: AppColors.textLight, letterSpacing: 1.5))),
               GestureDetector(
                 onTap: _pickDate,
                 child: Container(
@@ -358,7 +390,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
               const Padding(
                 padding: EdgeInsets.only(left: 8, bottom: 8),
                 child: Text('SOIL TYPE',
-                    style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900,
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900,
                         color: AppColors.textLight, letterSpacing: 1.5)),
               ),
               Container(
@@ -373,7 +405,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                     isExpanded: true,
                     icon: const Icon(Icons.expand_more, color: AppColors.textLight),
                     style: const TextStyle(fontWeight: FontWeight.w700,
-                        color: AppColors.textDark, fontSize: 14),
+                        color: AppColors.textDark, fontSize: 15),
                     items: _soilPresets.keys.map((soil) => DropdownMenuItem(
                       value: soil, child: Text(soil),
                     )).toList(),
@@ -387,7 +419,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                 child: Builder(builder: (ctx) {
                   final s = _soilPresets[_soilType]!;
                   return Text('Sand ${s['sand']}%  ·  Silt ${s['silt']}%  ·  Clay ${s['clay']}%',
-                      style: TextStyle(fontSize: 11, color: Colors.grey.shade500,
+                      style: TextStyle(fontSize: 13, color: Colors.grey.shade500,
                           fontWeight: FontWeight.w600));
                 }),
               ),

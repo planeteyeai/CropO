@@ -37,6 +37,7 @@ dependencies:
   path_provider: ^2.1.4
   pdf: ^3.10.8
   printing: ^5.12.0
+  web_socket_channel: ^2.4.0
 
 dev_dependencies:
   flutter_test:
@@ -47,9 +48,9 @@ dev_dependencies:
 flutter_launcher_icons:
   android: true
   ios: true
-  image_path: "assets/cropo_icon.jpg"
+  image_path: "assets/cropo_icon_main.png"
   adaptive_icon_background: "#ffffff"
-  adaptive_icon_foreground: "assets/cropo_icon.jpg"
+  adaptive_icon_foreground: "assets/cropo_icon_adaptive_fg.png"
 
 flutter:
   uses-material-design: true
@@ -63,6 +64,12 @@ flutter:
     - assets/animations/logistics.gif
     - assets/CropO l.jpg
     - assets/images/CropO GIF.gif
+    - assets/images/animals/male_chicken.gif
+    - assets/images/animals/female_chicken.gif
+    - assets/images/animals/duck.gif
+    - assets/images/animals/lamb.gif
+    - assets/images/animals/rabbit.gif
+    - assets/images/animals/sheep.gif
     - assets/images/homapges ai .png
     - assets/images/maize_field.png
     - assets/images/plant_root.png
@@ -77,17 +84,9 @@ flutter:
     - assets/images/ai_cam.png
     - assets/images/asko_chatbot.gif
     - assets/images/asko_bot.gif
-    - assets/gifs/happy.gif
-    - assets/gifs/moderate.gif
-    - assets/gifs/sad.gif
-    - assets/gifs/extremely_good.gif
-    - assets/images/meter.png
-    - assets/images/health_sad.png
-    - assets/images/health_moderate.png
-    - assets/images/health_happy.png
-    - assets/images/health_extreme.png
     - assets/images/farmer_walk.gif
     - assets/images/farmer_hi.gif
+    - assets/images/dummy_warehouse/
     - assets/crops/wheat.png
     - assets/crops/corn.png
     - assets/crops/mango_tree.png

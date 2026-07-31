@@ -647,7 +647,7 @@ Do NOT give generic advice — always connect to the actual numbers from the far
                   Icon(Icons.camera_alt_rounded, color: _blue, size: 28),
                   SizedBox(height: 6),
                   Text('Camera', style: TextStyle(
-                      color: _blue, fontWeight: FontWeight.w700, fontSize: 13)),
+                      color: _blue, fontWeight: FontWeight.w700, fontSize: 14)),
                 ]),
               ),
             )),
@@ -664,7 +664,7 @@ Do NOT give generic advice — always connect to the actual numbers from the far
                   Icon(Icons.photo_library_rounded, color: _green, size: 28),
                   SizedBox(height: 6),
                   Text('Gallery', style: TextStyle(
-                      color: _green, fontWeight: FontWeight.w700, fontSize: 13)),
+                      color: _green, fontWeight: FontWeight.w700, fontSize: 14)),
                 ]),
               ),
             )),
@@ -1026,7 +1026,7 @@ ${text.trim().isNotEmpty ? text.trim() : 'Analyze this image. If it shows sky/cl
                   'Farm AI • ${widget.field.name}',
                   style: TextStyle(
                       color: Colors.white.withOpacity(0.65),
-                      fontSize: 11, fontWeight: FontWeight.w500),
+                      fontSize: 13, fontWeight: FontWeight.w500),
                 ),
               ]),
             ),
@@ -1055,7 +1055,7 @@ ${text.trim().isNotEmpty ? text.trim() : 'Analyze this image. If it shows sky/cl
                       color: _contextLoaded
                           ? const Color(0xFF69F0AE)
                           : Colors.orange,
-                      fontSize: 10, fontWeight: FontWeight.w800),
+                      fontSize: 12, fontWeight: FontWeight.w800),
                 ),
               ]),
             ),
@@ -1099,7 +1099,7 @@ ${text.trim().isNotEmpty ? text.trim() : 'Analyze this image. If it shows sky/cl
                   ),
                   child: Text(e.key,
                       style: TextStyle(
-                          fontSize: 11,
+                          fontSize: 13,
                           fontWeight: FontWeight.w800,
                           color: selected ? Colors.white : Colors.grey.shade600)),
                 ),
@@ -1113,7 +1113,7 @@ ${text.trim().isNotEmpty ? text.trim() : 'Analyze this image. If it shows sky/cl
                     decoration: const BoxDecoration(
                         shape: BoxShape.circle, color: Colors.red)),
                 const SizedBox(width: 4),
-                const Text('Listening…', style: TextStyle(fontSize: 10, color: Colors.red, fontWeight: FontWeight.w700)),
+                const Text('Listening…', style: TextStyle(fontSize: 12, color: Colors.red, fontWeight: FontWeight.w700)),
               ]),
           ]),
         ),
@@ -1224,13 +1224,13 @@ ${text.trim().isNotEmpty ? text.trim() : 'Analyze this image. If it shows sky/cl
                 maxLines: 3,
                 minLines: 1,
                 style: const TextStyle(
-                    fontSize: 13.5, color: Color(0xFF1A1A2E)),
+                    fontSize: 15, color: Color(0xFF1A1A2E)),
                 decoration: InputDecoration(
                   hintText: _attachedImage != null
                       ? 'Add a message (optional)…'
                       : 'Ask about your farm…',
                   hintStyle: TextStyle(
-                      color: Colors.grey.shade400, fontSize: 13),
+                      color: Colors.grey.shade400, fontSize: 14),
                   border: InputBorder.none,
                   isDense: true,
                   contentPadding:
@@ -1326,7 +1326,7 @@ class _SuggestionCard extends StatelessWidget {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(title,
             style: const TextStyle(
-                fontSize: 12.5, fontWeight: FontWeight.w800, color: Color(0xFF1B5E20))),
+                fontSize: 14, fontWeight: FontWeight.w800, color: Color(0xFF1B5E20))),
         const SizedBox(height: 10),
         for (final q in items)
           Padding(
@@ -1349,7 +1349,7 @@ class _SuggestionCard extends StatelessWidget {
                   const SizedBox(width: 10),
                   Expanded(child: Text(q,
                       style: const TextStyle(
-                          fontSize: 12.5, fontWeight: FontWeight.w600, color: Color(0xFF1B4332)))),
+                          fontSize: 14, fontWeight: FontWeight.w600, color: Color(0xFF1B4332)))),
                   const Icon(Icons.chevron_right_rounded, size: 18, color: Color(0xFF2E7D32)),
                 ]),
               ),
@@ -1475,7 +1475,7 @@ class _MessageBubble extends StatelessWidget {
                     RichText(
                       text: TextSpan(
                         style: const TextStyle(
-                            fontSize: 13.5, height: 1.55,
+                            fontSize: 15, height: 1.55,
                             fontWeight: FontWeight.w500),
                         children: _parseText(
                           msg.text,
@@ -1657,6 +1657,15 @@ class _HealthMeterWidgetState extends State<HealthMeterWidget>
   // Face expression fade-in
   late AnimationController _faceCtrl;
 
+  // Blink — periodic quick eye-close, independent of the tier-based idle
+  // motion above (this is for the drawn face itself, not the bounce/sway).
+  late AnimationController _blinkCtrl;
+  late Animation<double> _blinkAnim;
+
+  // Slow breathing scale on the face — subtle, same for every tier.
+  late AnimationController _breatheCtrl;
+  late Animation<double> _breatheAnim;
+
   @override
   void initState() {
     super.initState();
@@ -1716,6 +1725,27 @@ class _HealthMeterWidgetState extends State<HealthMeterWidget>
     _glowAnim = Tween<double>(begin: 0.3, end: 1.0)
         .animate(CurvedAnimation(parent: _glowCtrl, curve: Curves.easeInOut));
 
+    // 6. Blink — mostly-open eyes with a quick close every few seconds.
+    // Uses a single looping controller with a curve shaped so the "closed"
+    // moment is a brief dip rather than spending half the cycle shut.
+    _blinkCtrl = AnimationController(
+        vsync: this, duration: const Duration(milliseconds: 3200))
+      ..repeat();
+    _blinkAnim = TweenSequence<double>([
+      TweenSequenceItem(tween: Tween(begin: 0.0, end: 0.0), weight: 82),
+      TweenSequenceItem(tween: Tween(begin: 0.0, end: 1.0)
+          .chain(CurveTween(curve: Curves.easeIn)), weight: 6),
+      TweenSequenceItem(tween: Tween(begin: 1.0, end: 0.0)
+          .chain(CurveTween(curve: Curves.easeOut)), weight: 6),
+      TweenSequenceItem(tween: Tween(begin: 0.0, end: 0.0), weight: 6),
+    ]).animate(_blinkCtrl);
+
+    // 7. Slow breathing scale — same gentle pulse regardless of tier.
+    _breatheCtrl = AnimationController(
+        vsync: this, duration: const Duration(milliseconds: 2600))
+      ..repeat(reverse: true);
+    _breatheAnim = CurvedAnimation(parent: _breatheCtrl, curve: Curves.easeInOut);
+
     // Sequence: entry → arc → face
     _entryCtrl.forward().then((_) {
       _arcCtrl.forward().then((_) => _faceCtrl.forward());
@@ -1763,6 +1793,8 @@ class _HealthMeterWidgetState extends State<HealthMeterWidget>
     _idleCtrl.dispose();
     _glowCtrl.dispose();
     _faceCtrl.dispose();
+    _blinkCtrl.dispose();
+    _breatheCtrl.dispose();
     super.dispose();
   }
 
@@ -1796,7 +1828,7 @@ class _HealthMeterWidgetState extends State<HealthMeterWidget>
   Widget build(BuildContext context) {
     return AnimatedBuilder(
       animation: Listenable.merge(
-          [_entryAnim, _arcAnim, _idleAnim, _glowAnim, _faceCtrl]),
+          [_entryAnim, _arcAnim, _idleAnim, _glowAnim, _faceCtrl, _blinkAnim, _breatheAnim]),
       builder: (_, __) {
         final isHappy = widget.healthScore >= 60;
         return Transform.scale(
@@ -1860,11 +1892,11 @@ class _HealthMeterWidgetState extends State<HealthMeterWidget>
                     ),
                   ),
 
-                  // Emotion GIF — changes based on health score:
-                  //   ≥90  extremely_good.gif  (very happy)
-                  //   ≥70  happy.gif
-                  //   ≥40  moderate.gif
-                  //   <40  sad.gif
+                  // Drawn expression — replaces the old four PNG/GIF assets
+                  // (one of which, health_extreme.png, turned out to be an
+                  // unrelated New-Year's-clock image, not a health face at
+                  // all). Tiers now match _color/_label exactly: ≥80
+                  // excellent, ≥60 good, ≥40 needs-attention, <40 critical.
                   // Motion (bounce/shake/sway) still applied on top.
                   Transform.translate(
                     offset: isHappy
@@ -1875,16 +1907,13 @@ class _HealthMeterWidgetState extends State<HealthMeterWidget>
                       child: SizedBox(
                         width: 160,
                         height: 160,
-                        child: Image.asset(
-                          widget.healthScore >= 90
-                              ? 'assets/images/health_extreme.png'
-                              : widget.healthScore >= 70
-                                  ? 'assets/images/health_happy.png'
-                                  : widget.healthScore >= 40
-                                      ? 'assets/images/health_moderate.png'
-                                      : 'assets/images/health_sad.png',
-                          fit: BoxFit.contain,
-                          alignment: Alignment.bottomCenter,
+                        child: CustomPaint(
+                          painter: _HealthFacePainter(
+                            healthScore: widget.healthScore,
+                            color: _color,
+                            blink: _blinkAnim.value,
+                            breathe: _breatheAnim.value,
+                          ),
                         ),
                       ),
                     ),
@@ -1956,7 +1985,7 @@ class _HealthMeterWidgetState extends State<HealthMeterWidget>
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         color: Colors.white.withOpacity(0.85),
-                        fontSize: 13.5,
+                        fontSize: 15,
                         fontWeight: FontWeight.w500,
                         height: 1.4,
                       ),
@@ -2001,14 +2030,14 @@ class _ScorePill extends StatelessWidget {
         Text(label,
             style: TextStyle(
                 color: color.withOpacity(0.7),
-                fontSize: 10,
+                fontSize: 12,
                 fontWeight: FontWeight.w600,
                 letterSpacing: 0.5)),
         const SizedBox(height: 2),
         Text(value,
             style: TextStyle(
                 color: color,
-                fontSize: 13,
+                fontSize: 14,
                 fontWeight: FontWeight.w900)),
       ]),
     );
@@ -2120,4 +2149,184 @@ class _ArcGaugePainter extends CustomPainter {
   bool shouldRepaint(_ArcGaugePainter o) =>
       o.progress != progress || o.sweepColor != sweepColor ||
       o.glowOpacity != glowOpacity;
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  HEALTH FACE — drawn expression, replacing the old 4 PNG/GIF assets
+//  (health_extreme/happy/moderate/sad.png + the gifs/ set). One of those,
+//  health_extreme.png, turned out to be an unrelated New-Year's-clock
+//  image — a mismatched asset, not a design choice — so rather than source
+//  4 new images, this draws the face directly and ties its expression to
+//  the exact same score thresholds as _color/_label (≥80/≥60/≥40), instead
+//  of the old image-selection code's different (≥90/≥70/≥40) cutoffs.
+//
+//  Tier 0 (≥80, Excellent) — closed happy-arc eyes, wide open smile, blush,
+//                            small sparkle accents
+//  Tier 1 (≥60, Good)      — round open eyes, gentle upward smile, blush
+//  Tier 2 (≥40, Attention) — flat line eyes, straight/neutral mouth
+//  Tier 3 (<40, Critical)  — downward-angled worried eyes, frown, a small
+//                            drooping accent
+// ═══════════════════════════════════════════════════════════════════════════
+class _HealthFacePainter extends CustomPainter {
+  final int healthScore;
+  final Color color;
+  final double blink;    // 0 = eyes fully open, 1 = fully closed
+  final double breathe;  // 0..1 slow idle pulse, same across all tiers
+
+  const _HealthFacePainter({
+    required this.healthScore,
+    required this.color,
+    required this.blink,
+    required this.breathe,
+  });
+
+  int get _tier => healthScore >= 80 ? 0 : healthScore >= 60 ? 1 : healthScore >= 40 ? 2 : 3;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2 + 6);
+    final r = (size.width / 2 - 8) * (0.96 + 0.04 * breathe);
+    final tier = _tier;
+
+    final facePaint = Paint()..color = color.withOpacity(0.14);
+    final strokePaint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 4.5
+      ..strokeCap = StrokeCap.round;
+    final fillStrokePaint = Paint()
+      ..color = color
+      ..style = PaintingStyle.fill;
+
+    canvas.drawCircle(center, r, facePaint);
+    canvas.drawCircle(center, r, strokePaint);
+
+    final eyeDx = r * 0.36;
+    final eyeDy = center.dy - r * 0.16;
+    final leftEye = Offset(center.dx - eyeDx, eyeDy);
+    final rightEye = Offset(center.dx + eyeDx, eyeDy);
+    final eyeR = r * 0.14;
+
+    // Blush — only the happier tiers get cheeks.
+    if (tier <= 1) {
+      final blush = Paint()..color = color.withOpacity(0.22);
+      canvas.drawCircle(Offset(center.dx - r * 0.58, center.dy + r * 0.22), r * 0.13, blush);
+      canvas.drawCircle(Offset(center.dx + r * 0.58, center.dy + r * 0.22), r * 0.13, blush);
+    }
+
+    // Eyes — shape depends on tier; blink temporarily flattens tiers 1-2
+    // (tier 0's closed happy-arc eyes and tier 3's already-narrow worried
+    // eyes don't need a separate blink squash).
+    for (final eye in [leftEye, rightEye]) {
+      switch (tier) {
+        case 0: // Excellent — closed happy arc "⌣"
+          final path = Path()
+            ..moveTo(eye.dx - eyeR, eye.dy)
+            ..quadraticBezierTo(eye.dx, eye.dy + eyeR * 1.3, eye.dx + eyeR, eye.dy);
+          canvas.drawPath(path, strokePaint);
+          break;
+        case 1: // Good — round open eye with pupil, blinks shut briefly
+          final openness = 1.0 - blink;
+          if (openness > 0.08) {
+            canvas.save();
+            canvas.translate(eye.dx, eye.dy);
+            canvas.scale(1.0, openness.clamp(0.08, 1.0));
+            canvas.drawCircle(Offset.zero, eyeR, fillStrokePaint);
+            canvas.restore();
+          } else {
+            canvas.drawLine(Offset(eye.dx - eyeR, eye.dy), Offset(eye.dx + eyeR, eye.dy), strokePaint);
+          }
+          break;
+        case 2: // Needs attention — flat neutral line, still blinks
+          final openness = 1.0 - blink * 0.7;
+          canvas.drawLine(
+            Offset(eye.dx - eyeR * openness, eye.dy),
+            Offset(eye.dx + eyeR * openness, eye.dy),
+            strokePaint,
+          );
+          break;
+        default: // Critical — worried, angled-down half-lidded eyes
+          final path = Path()
+            ..moveTo(eye.dx - eyeR, eye.dy - eyeR * 0.3)
+            ..quadraticBezierTo(eye.dx, eye.dy + eyeR * 0.5, eye.dx + eyeR, eye.dy + eyeR * 0.55);
+          canvas.drawPath(path, strokePaint);
+      }
+    }
+
+    // Eyebrows for the two less-happy tiers — a small furrow reads as
+    // "concerned" much more clearly than eyes alone.
+    if (tier >= 2) {
+      final browTilt = tier == 2 ? 0.10 : 0.22;
+      for (final side in [-1, 1]) {
+        final base = Offset(center.dx + side * eyeDx, eyeDy - r * 0.22);
+        canvas.drawLine(
+          base + Offset(-r * 0.14, side < 0 ? -r * browTilt : r * browTilt),
+          base + Offset(r * 0.14, side < 0 ? r * browTilt : -r * browTilt),
+          strokePaint,
+        );
+      }
+    }
+
+    // Mouth — one curve whose direction/depth carries the whole
+    // expression change between tiers.
+    final mouthY = center.dy + r * 0.40;
+    final mouthHalfW = r * 0.42;
+    final mouthPath = Path()..moveTo(center.dx - mouthHalfW, mouthY);
+    switch (tier) {
+      case 0: // wide open joyful smile
+        mouthPath.quadraticBezierTo(center.dx, mouthY + r * 0.55, center.dx + mouthHalfW, mouthY);
+        canvas.drawPath(mouthPath, strokePaint);
+        final fillPath = Path.from(mouthPath)..close();
+        canvas.drawPath(fillPath, Paint()..color = color.withOpacity(0.30));
+        break;
+      case 1: // gentle smile
+        mouthPath.quadraticBezierTo(center.dx, mouthY + r * 0.28, center.dx + mouthHalfW, mouthY);
+        canvas.drawPath(mouthPath, strokePaint);
+        break;
+      case 2: // flat, neutral
+        canvas.drawLine(Offset(center.dx - mouthHalfW * 0.8, mouthY),
+            Offset(center.dx + mouthHalfW * 0.8, mouthY), strokePaint);
+        break;
+      default: // frown
+        mouthPath.quadraticBezierTo(center.dx, mouthY - r * 0.30, center.dx + mouthHalfW, mouthY);
+        canvas.drawPath(mouthPath, strokePaint);
+    }
+
+    // Accents — sparkle for excellent, a small worry-drop for critical.
+    if (tier == 0) {
+      final sparklePaint = Paint()..color = color.withOpacity(0.8);
+      _drawSparkle(canvas, Offset(center.dx + r * 0.85, center.dy - r * 0.75), r * 0.10, sparklePaint);
+      _drawSparkle(canvas, Offset(center.dx - r * 0.95, center.dy - r * 0.35), r * 0.07, sparklePaint);
+    } else if (tier == 3) {
+      final dropPaint = Paint()..color = color.withOpacity(0.55);
+      final dropPath = Path()
+        ..moveTo(center.dx + r * 0.78, center.dy - r * 0.55)
+        ..quadraticBezierTo(center.dx + r * 0.92, center.dy - r * 0.30,
+            center.dx + r * 0.78, center.dy - r * 0.12)
+        ..quadraticBezierTo(center.dx + r * 0.64, center.dy - r * 0.30,
+            center.dx + r * 0.78, center.dy - r * 0.55);
+      canvas.drawPath(dropPath, dropPaint);
+    }
+  }
+
+  void _drawSparkle(Canvas canvas, Offset center, double size, Paint paint) {
+    final path = Path()
+      ..moveTo(center.dx, center.dy - size)
+      ..lineTo(center.dx + size * 0.28, center.dy - size * 0.28)
+      ..lineTo(center.dx + size, center.dy)
+      ..lineTo(center.dx + size * 0.28, center.dy + size * 0.28)
+      ..lineTo(center.dx, center.dy + size)
+      ..lineTo(center.dx - size * 0.28, center.dy + size * 0.28)
+      ..lineTo(center.dx - size, center.dy)
+      ..lineTo(center.dx - size * 0.28, center.dy - size * 0.28)
+      ..close();
+    canvas.drawPath(path, paint);
+  }
+
+  @override
+  bool shouldRepaint(_HealthFacePainter old) =>
+      old.healthScore != healthScore ||
+      old.color != color ||
+      old.blink != blink ||
+      old.breathe != breathe;
 }

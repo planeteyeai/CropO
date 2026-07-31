@@ -64,11 +64,8 @@ class _LiveEnvironmentOverlayState extends State<LiveEnvironmentOverlay>
   }
 
   List<_CloudDef> _buildBgClouds() => [
-    const _CloudDef(startFrac:  0.05, yFrac: 0.03, widthFrac: 0.65, heightFrac: 0.12, opacity: 0.68, speedFrac: 0.010, puffs: 8),
-    const _CloudDef(startFrac:  0.45, yFrac: 0.08, widthFrac: 0.58, heightFrac: 0.10, opacity: 0.62, speedFrac: 0.008, puffs: 7),
-    const _CloudDef(startFrac:  0.78, yFrac: 0.02, widthFrac: 0.50, heightFrac: 0.11, opacity: 0.65, speedFrac: 0.011, puffs: 7),
-    const _CloudDef(startFrac: -0.25, yFrac: 0.13, widthFrac: 0.44, heightFrac: 0.09, opacity: 0.58, speedFrac: 0.007, puffs: 6),
-    const _CloudDef(startFrac:  0.60, yFrac: 0.17, widthFrac: 0.42, heightFrac: 0.08, opacity: 0.55, speedFrac: 0.009, puffs: 6),
+    const _CloudDef(startFrac:  0.05, yFrac: 0.03, widthFrac: 0.32, heightFrac: 0.07, opacity: 0.32, speedFrac: 0.010, puffs: 6),
+    const _CloudDef(startFrac:  0.55, yFrac: 0.09, widthFrac: 0.28, heightFrac: 0.06, opacity: 0.28, speedFrac: 0.008, puffs: 5),
   ];
 
   List<_CloudDef> _buildMidClouds() => [
@@ -115,7 +112,13 @@ class _LiveEnvironmentOverlayState extends State<LiveEnvironmentOverlay>
   // windy (high wind) → clouds only,     no sun
   // clearNight/null   → stars only,      no clouds
   // partlyCloudyNight → some clouds,     stars visible
+  //
+  // Sun animation disabled for now (per request) — flip this back to
+  // `true` to restore it; the condition logic below is unchanged.
+  static const bool _sunEnabled = false;
+
   bool get _showSun =>
+      _sunEnabled &&
       !_isNight && (
         _cond == WeatherCondition.clearDay ||
         _cond == WeatherCondition.partlyCloudyDay ||
@@ -156,18 +159,18 @@ class _LiveEnvironmentOverlayState extends State<LiveEnvironmentOverlay>
   double _cloudOpacity(double base) {
     final windMs = _currentWeather?.windSpeedMs ?? 0;
     switch (_cond) {
-      case WeatherCondition.cloudy:            return (base * 2.8).clamp(0.0, 0.92);
-      case WeatherCondition.thunderstorm:      return (base * 3.2).clamp(0.0, 0.98);
-      case WeatherCondition.rain:              return (base * 3.0).clamp(0.0, 0.95);
-      case WeatherCondition.foggy:             return (base * 2.5).clamp(0.0, 0.85);
+      case WeatherCondition.cloudy:            return (base * 1.1).clamp(0.0, 0.35);
+      case WeatherCondition.thunderstorm:      return (base * 1.3).clamp(0.0, 0.40);
+      case WeatherCondition.rain:              return (base * 1.2).clamp(0.0, 0.38);
+      case WeatherCondition.foggy:             return (base * 1.0).clamp(0.0, 0.32);
       case WeatherCondition.partlyCloudyDay:
-      case WeatherCondition.partlyCloudyNight: return (base * 2.0).clamp(0.0, 0.78);
+      case WeatherCondition.partlyCloudyNight: return (base * 0.8).clamp(0.0, 0.26);
       case WeatherCondition.clearDay:
       case WeatherCondition.clearNight:        return 0.0; // no clouds on clear
       default:
-        if (windMs > 7.0) return (base * 2.2).clamp(0.0, 0.80);
-        if (windMs > 4.0) return (base * 1.5).clamp(0.0, 0.60);
-        return (base * 0.6).clamp(0.0, 0.25);
+        if (windMs > 7.0) return (base * 0.9).clamp(0.0, 0.28);
+        if (windMs > 4.0) return (base * 0.6).clamp(0.0, 0.20);
+        return (base * 0.3).clamp(0.0, 0.10);
     }
   }
 
@@ -195,28 +198,15 @@ class _LiveEnvironmentOverlayState extends State<LiveEnvironmentOverlay>
               Opacity(opacity: fade.clamp(0.0, 1.0),
                 child: CustomPaint(painter: _SunPainter(pulse: pulse, drift: drift), size: Size.infinite)),
 
-            // 2. Background clouds
+            // 2. Clouds — single soft background layer only (was 3 layered
+            // clouds up to 65% screen width at up to 98% opacity; that's
+            // been toned way down to a light atmospheric hint, see
+            // _buildBgClouds/_cloudOpacity — it shouldn't cover the field).
             if (_showClouds)
               Opacity(opacity: _cloudOpacity(fade).clamp(0.0, 1.0),
                 child: CustomPaint(
                   painter: _CloudLayerPainter(clouds: _bgClouds, scene: scene, dark: _showDarkClouds,
                     baseBlur: 22, windSpeedMul: (windSpd / 6.0).clamp(0.5, 2.0)),
-                  size: Size.infinite)),
-
-            // 3. Mid clouds
-            if (_showClouds)
-              Opacity(opacity: _cloudOpacity(fade * 0.85).clamp(0.0, 1.0),
-                child: CustomPaint(
-                  painter: _CloudLayerPainter(clouds: _midClouds, scene: scene, dark: _showDarkClouds,
-                    baseBlur: 13, windSpeedMul: (windSpd / 5.0).clamp(0.5, 2.2)),
-                  size: Size.infinite)),
-
-            // 4. Foreground clouds
-            if (_showClouds)
-              Opacity(opacity: _cloudOpacity(fade * 0.70).clamp(0.0, 1.0),
-                child: CustomPaint(
-                  painter: _CloudLayerPainter(clouds: _fgClouds, scene: scene, dark: _showDarkClouds,
-                    baseBlur: 7, windSpeedMul: (windSpd / 4.5).clamp(0.5, 2.5)),
                   size: Size.infinite)),
 
             // 5. Wind streaks — 3-layer parallax (bg/mid/fg)
@@ -950,7 +940,7 @@ class _ContextBanner extends StatelessWidget {
               child: Row(mainAxisSize: MainAxisSize.min, children: [
                 Icon(icon, color: Colors.white, size: 13),
                 const SizedBox(width: 6),
-                Text(msg, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700,
+                Text(msg, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700,
                     color: Colors.white, letterSpacing: 0.3)),
               ]))))));
   }

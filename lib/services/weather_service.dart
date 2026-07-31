@@ -46,12 +46,28 @@ class WeatherData {
 
   /// Derive a high-level condition for animation
   WeatherCondition get condition {
-    // Thunderstorm
+    // Thunderstorm — reported directly by the provider; there's no local
+    // "measured" signal to cross-check lightning against, unlike rain.
     if (conditionCode >= 200 && conditionCode < 300) {
       return WeatherCondition.thunderstorm;
     }
-    // Rain / drizzle
-    if ((conditionCode >= 300 && conditionCode < 600)) {
+    // Rain / drizzle — this code range (300-599) spans everything from
+    // very light "drizzle" (300-321, which can just mean a damp/hazy
+    // forecast for the wider area with nothing actually falling) to
+    // genuinely heavy rain (500-531). Classifying purely off that code
+    // caused false positives — showing "Rain" when the field itself
+    // wasn't getting any. When this weather call also reports a measured
+    // rainMmLastHour, use that real number to confirm it instead of
+    // trusting the forecast code alone:
+    if (conditionCode >= 300 && conditionCode < 600) {
+      if (rainMmLastHour != null) {
+        // >0.2mm/hr is a light-but-real threshold — enough to rule out
+        // sensor noise/rounding, not so high that genuine light rain gets
+        // dismissed as nothing.
+        return rainMmLastHour! > 0.2 ? WeatherCondition.rain : WeatherCondition.cloudy;
+      }
+      // No measured figure came back this call — fall back to the code,
+      // since it's the only signal available.
       return WeatherCondition.rain;
     }
     // Snow

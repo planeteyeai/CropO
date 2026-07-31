@@ -242,17 +242,108 @@ class AgmarknetService {
   }
 }
 
-// ── Main Widget ───────────────────────────────────────────────────────────────
+// ── Weather ticker data ─────────────────────────────────────────────────────
+// Reuses Open-Meteo (free, no API key — same source already used for the
+// hourly/daily forecast elsewhere in this app) rather than adding a new
+// weather provider just for the ribbon.
+class TickerWeatherInfo {
+  final double tempC;
+  final String rainOutlook;   // "Rain likely in 2h" / "No rain expected next 12h"
+  final bool rainSoon;
+  final String windLabel;     // "12 km/h NW"
+
+  const TickerWeatherInfo({
+    required this.tempC,
+    required this.rainOutlook,
+    required this.rainSoon,
+    required this.windLabel,
+  });
+}
+
+class TickerWeatherService {
+  static Future<TickerWeatherInfo?> fetch({
+    required double lat,
+    required double lon,
+  }) async {
+    final cacheKey = 'ticker_weather:${lat.toStringAsFixed(2)},${lon.toStringAsFixed(2)}';
+    return ApiResponseCache.getOrFetch(cacheKey, () async {
+      try {
+        final uri = Uri.parse(
+          'https://api.open-meteo.com/v1/forecast'
+          '?latitude=$lat&longitude=$lon'
+          '&hourly=temperature_2m,precipitation_probability,wind_speed_10m,wind_direction_10m'
+          '&forecast_days=2&timezone=auto',
+        );
+        final r = await http.get(uri).timeout(const Duration(seconds: 10));
+        if (r.statusCode != 200) return null;
+        final j = jsonDecode(r.body) as Map<String, dynamic>;
+        final times = (j['hourly']['time'] as List).cast<String>();
+        final temps = (j['hourly']['temperature_2m'] as List)
+            .map((e) => (e as num).toDouble()).toList();
+        final rains = (j['hourly']['precipitation_probability'] as List)
+            .map((e) => (e as num).toInt()).toList();
+        final windSpeeds = (j['hourly']['wind_speed_10m'] as List)
+            .map((e) => (e as num).toDouble()).toList();
+        final windDirs = (j['hourly']['wind_direction_10m'] as List)
+            .map((e) => (e as num).toDouble()).toList();
+
+        final now = DateTime.now();
+        int startIdx = 0;
+        for (int i = 0; i < times.length; i++) {
+          if (!DateTime.parse(times[i]).isBefore(
+              DateTime(now.year, now.month, now.day, now.hour))) {
+            startIdx = i;
+            break;
+          }
+        }
+        if (startIdx >= temps.length) return null;
+
+        // Scan forward up to 12h for the next hour with a meaningfully high
+        // rain probability, rather than just echoing the current hour's
+        // number — that's what makes this an "outlook" (in 2h) not just a
+        // restatement of right-now conditions.
+        String rainOutlook = 'No rain expected next 12h';
+        bool rainSoon = false;
+        for (int h = 0; h < 12 && startIdx + h < rains.length; h++) {
+          if (rains[startIdx + h] >= 50) {
+            rainOutlook = h == 0 ? 'Rain likely now' : 'Rain likely in ${h}h';
+            rainSoon = true;
+            break;
+          }
+        }
+
+        return TickerWeatherInfo(
+          tempC: temps[startIdx],
+          rainOutlook: rainOutlook,
+          rainSoon: rainSoon,
+          windLabel: '${windSpeeds[startIdx].round()} km/h ${_compass(windDirs[startIdx])}',
+        );
+      } catch (_) {
+        return null;
+      }
+    });
+  }
+
+  static const _dirs = ['N','NNE','NE','ENE','E','ESE','SE','SSE',
+                         'S','SSW','SW','WSW','W','WNW','NW','NNW'];
+  static String _compass(double deg) => _dirs[((deg % 360) / 22.5).round() % 16];
+}
+
+
 class MarketMarqueeWidget extends StatefulWidget {
   final VoidCallback? onTap;
   final String? district;
   final String? state;
+  final double? lat;
+  final double? lon;
 
   const MarketMarqueeWidget({
     super.key,
     this.onTap,
     this.district,
     this.state,
+    this.lat,
+    this.lon,
   });
 
   @override
@@ -265,11 +356,20 @@ class _MarketMarqueeWidgetState extends State<MarketMarqueeWidget>
   bool _loading = true;
   String _locationLabel = 'LIVE MANDI PRICES';
 
+  TickerWeatherInfo? _weatherInfo;
+
+  // Farming/agri news — not wired to a real source yet (no news API
+  // confirmed), so this stays empty and contributes nothing to the ticker
+  // until there's a real feed to point it at. See the chip builder below
+  // for the shape it expects.
+  final List<String> _newsHeadlines = [];
+
   late final AnimationController _scrollCtrl;
   late final AnimationController _shimmerCtrl;
   late final Animation<double> _shimmer;
 
   Timer? _refreshTimer;
+  Timer? _weatherRefreshTimer;
   Future<void>? _fetchInFlight;
   static bool _savedPricesThisSession = false;
 
@@ -291,6 +391,11 @@ class _MarketMarqueeWidgetState extends State<MarketMarqueeWidget>
     _fetchPrices();
     _refreshTimer = Timer.periodic(
         const Duration(minutes: 15), (_) => _fetchPrices());
+
+    _fetchWeather();
+    // Hourly forecasts don't change fast enough to need frequent polling.
+    _weatherRefreshTimer = Timer.periodic(
+        const Duration(minutes: 20), (_) => _fetchWeather());
   }
 
   @override
@@ -300,6 +405,15 @@ class _MarketMarqueeWidgetState extends State<MarketMarqueeWidget>
         oldWidget.state != widget.state) {
       _fetchPrices();
     }
+    if (oldWidget.lat != widget.lat || oldWidget.lon != widget.lon) {
+      _fetchWeather();
+    }
+  }
+
+  Future<void> _fetchWeather() async {
+    if (widget.lat == null || widget.lon == null) return;
+    final info = await TickerWeatherService.fetch(lat: widget.lat!, lon: widget.lon!);
+    if (mounted && info != null) setState(() => _weatherInfo = info);
   }
 
   Future<void> _fetchPrices() {
@@ -370,6 +484,7 @@ class _MarketMarqueeWidgetState extends State<MarketMarqueeWidget>
     _scrollCtrl.dispose();
     _shimmerCtrl.dispose();
     _refreshTimer?.cancel();
+    _weatherRefreshTimer?.cancel();
     super.dispose();
   }
 
@@ -416,7 +531,7 @@ class _MarketMarqueeWidgetState extends State<MarketMarqueeWidget>
                   _locationLabel,
                   style: const TextStyle(
                     color: Color(0xFF81C784),
-                    fontSize: 7,
+                    fontSize: 11,
                     fontWeight: FontWeight.w800,
                     letterSpacing: 0.8,
                   ),
@@ -447,14 +562,18 @@ class _MarketMarqueeWidgetState extends State<MarketMarqueeWidget>
           ],
         ).createShader(b),
         child: const Text('Fetching mandi prices…',
-            style: TextStyle(color: Colors.white, fontSize: 9,
+            style: TextStyle(color: Colors.white, fontSize: 12,
                 fontWeight: FontWeight.w700, letterSpacing: 0.5)),
       ),
     ),
   );
 
   Widget _buildTicker() {
-    final items = _prices.map(_chip).toList();
+    final items = [
+      ..._prices.map(_chip),
+      ..._weatherChips(),
+      ..._newsHeadlines.map(_newsChip),
+    ];
     return AnimatedBuilder(
       animation: _scrollCtrl,
       builder: (_, __) => OverflowBox(
@@ -464,6 +583,51 @@ class _MarketMarqueeWidgetState extends State<MarketMarqueeWidget>
       ),
     );
   }
+
+  List<Widget> _weatherChips() {
+    final w = _weatherInfo;
+    if (w == null) return [];
+    const iconColor = Color(0xFF64B5F6); // blue, distinct from the green price dots
+    return [
+      _infoChip(
+        icon: w.rainSoon ? Icons.umbrella_rounded : Icons.wb_sunny_rounded,
+        color: w.rainSoon ? const Color(0xFF64B5F6) : const Color(0xFFFFB74D),
+        text: '${w.tempC.round()}°C · ${w.rainOutlook}',
+      ),
+      _infoChip(
+        icon: Icons.air_rounded,
+        color: iconColor,
+        text: 'Wind ${w.windLabel}',
+      ),
+    ];
+  }
+
+  // Same visual language as a price chip (dot + icon + text + separator),
+  // used for both the weather and (once wired) news segments so the whole
+  // ribbon reads as one consistent ticker rather than mismatched styles.
+  Widget _infoChip({required IconData icon, required Color color, required String text}) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(icon, size: 13, color: color),
+        const SizedBox(width: 5),
+        Text(text,
+            style: const TextStyle(color: Color(0xFFE8F5E9),
+                fontSize: 13.5, fontWeight: FontWeight.w700, letterSpacing: 0.2)),
+        const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 7),
+          child: Text('|',
+              style: TextStyle(color: Color(0xFF2E7D32),
+                  fontSize: 15, fontWeight: FontWeight.w100)),
+        ),
+      ]),
+    );
+  }
+
+  // Ready for real content once a farming/agri news source is confirmed —
+  // see the _newsHeadlines field above.
+  Widget _newsChip(String headline) => _infoChip(
+      icon: Icons.article_rounded, color: const Color(0xFFBA68C8), text: headline);
 
   Widget _chip(CropPrice p) {
     final isUp  = p.isUp;
@@ -486,7 +650,7 @@ class _MarketMarqueeWidgetState extends State<MarketMarqueeWidget>
         // Crop name
         Text(p.crop,
             style: const TextStyle(color: Color(0xFFE8F5E9),
-                fontSize: 13, fontWeight: FontWeight.w800, letterSpacing: 0.3)),
+                fontSize: 14, fontWeight: FontWeight.w800, letterSpacing: 0.3)),
         const SizedBox(width: 5),
         // Modal price
         Text('₹${p.price.round()}',
@@ -496,7 +660,7 @@ class _MarketMarqueeWidgetState extends State<MarketMarqueeWidget>
         // Min–Max
         Text('(${p.minPrice.round()}–${p.maxPrice.round()})',
             style: TextStyle(color: Colors.white.withOpacity(0.45),
-                fontSize: 10, fontWeight: FontWeight.w600)),
+                fontSize: 12, fontWeight: FontWeight.w600)),
         const SizedBox(width: 4),
         // Change badge
         Container(
@@ -507,7 +671,7 @@ class _MarketMarqueeWidgetState extends State<MarketMarqueeWidget>
             border: Border.all(color: color.withOpacity(0.4), width: 0.5),
           ),
           child: Text('$icon ${pct.toStringAsFixed(1)}%',
-              style: TextStyle(color: color, fontSize: 10,
+              style: TextStyle(color: color, fontSize: 12,
                   fontWeight: FontWeight.w800)),
         ),
         // Market name
@@ -516,7 +680,7 @@ class _MarketMarqueeWidgetState extends State<MarketMarqueeWidget>
             padding: const EdgeInsets.only(left: 5),
             child: Text(p.market,
                 style: TextStyle(color: Colors.white.withOpacity(0.30),
-                    fontSize: 10, fontWeight: FontWeight.w500)),
+                    fontSize: 12, fontWeight: FontWeight.w500)),
           ),
         // Separator
         const Padding(

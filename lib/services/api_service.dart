@@ -289,6 +289,22 @@ class ApiService {
     return r;
   }
 
+  static Future<http.Response> _patch(String url, Map body) async {
+    dev.log('► PATCH $url');
+    var r = await http.patch(Uri.parse(url),
+        headers: _authHeaders, body: jsonEncode(body));
+    dev.log('◄ ${r.statusCode} $url');
+    if (r.statusCode == 401 && !url.contains('token/refresh')) {
+      try {
+        await refreshAccessToken();
+        r = await http.patch(Uri.parse(url),
+            headers: _authHeaders, body: jsonEncode(body));
+        dev.log('◄ ${r.statusCode} $url (after refresh)');
+      } catch (e) { dev.log('auto-refresh failed: $e'); }
+    }
+    return r;
+  }
+
   // ─────────────────────────────────────────────────────────────────
   // LOGIN  POST /api/farmers/login/
   // ─────────────────────────────────────────────────────────────────
@@ -427,6 +443,9 @@ class ApiService {
     required String plantationDate, required String irrigationType,
     String soilType = 'Clay Loam',
     int sandPct = 29, int siltPct = 34, int clayPct = 37,
+    // s3_key from PhotoUploadService.upload(purpose: 'farmer_profile'),
+    // e.g. "Farmer/15/a1b2c3.jpg" — per the Farmer Profile Photo API doc.
+    String profilePicture = '',
   }) async {
     final r = await _post('$baseUrl/api/farmers/register/', {
       'registration': {
@@ -441,6 +460,7 @@ class ApiService {
           'taluka':        taluka,
           'district':      district,
           'state':         state,
+          if (profilePicture.isNotEmpty) 'profile_picture': profilePicture,
         },
         'location_info': {
           'village':  village,
@@ -474,6 +494,40 @@ class ApiService {
       return data;
     }
     throw Exception('Registration failed (${r.statusCode}): ${r.body}');
+  }
+
+  // ─────────────────────────────────────────────────────────────────
+  // FARMER PROFILE  GET/PATCH /api/farmers/profile/
+  // Per the Farmer Profile Photo API doc — the logged-in farmer's own
+  // profile, including profile_picture_url for display (always show
+  // that, never the bare profile_picture S3 key).
+  // ─────────────────────────────────────────────────────────────────
+  static Future<Map<String, dynamic>?> getFarmerProfile() async {
+    final r = await _get('$baseUrl/api/farmers/profile/');
+    if (r.statusCode != 200) return null;
+    try {
+      final j = jsonDecode(r.body);
+      if (j is Map<String, dynamic> && j['data'] is Map) {
+        return Map<String, dynamic>.from(j['data'] as Map);
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  /// Pass only the fields that changed, e.g. {'profile_picture': s3Key}.
+  /// Returns the updated profile (same shape as getFarmerProfile) on
+  /// success, or null on failure.
+  static Future<Map<String, dynamic>?> updateFarmerProfile(
+      Map<String, dynamic> fields) async {
+    final r = await _patch('$baseUrl/api/farmers/profile/', fields);
+    if (r.statusCode != 200) return null;
+    try {
+      final j = jsonDecode(r.body);
+      if (j is Map<String, dynamic> && j['data'] is Map) {
+        return Map<String, dynamic>.from(j['data'] as Map);
+      }
+    } catch (_) {}
+    return null;
   }
 
   // ─────────────────────────────────────────────────────────────────
@@ -1420,14 +1474,25 @@ class ApiService {
     try {
       final j = jsonDecode(body);
       if (j is Map<String,dynamic>) {
-        if (j['data'] is Map<String,dynamic>) return j['data'] as Map<String,dynamic>;
+        if (j['data'] is Map<String,dynamic>) {
+          // Unwrap the envelope's `data` payload, but keep the envelope's
+          // own success/message — otherwise a 200 OK with {success:true,
+          // data:{...}} would come back with no 'success' key at all,
+          // and callers checking res['success'] == true would always see
+          // false even though the request genuinely succeeded.
+          final data = Map<String,dynamic>.from(j['data'] as Map);
+          data['success'] ??= j['success'] ?? true;
+          if (j['message'] != null) data['message'] ??= j['message'];
+          return data;
+        }
         return j;
       }
     } catch (_) {}
     return {'success': true};
   }
 
-  /// GET /api/farmers/notifications/ — farmer notifications (farmer token)
+  /// GET /api/farmers/notifications/ — farmer notifications about VEHICLE
+  /// bookings (farmer token).
   static Future<List<Map<String, dynamic>>> getFarmerNotifications() async {
     if (accessToken == null) return [];
     final url = '$baseUrl/api/farmers/notifications/';
@@ -1451,14 +1516,137 @@ class ApiService {
     return [];
   }
 
-  /// POST /api/farmers/notifications/<id>/read/  — best-effort mark as read
+  /// PATCH /api/farmers/notifications/<id>/ {"is_read": true} — mark a
+  /// vehicle-booking notification read.
   static Future<void> markNotificationRead(int id) async {
     try {
-      await http.post(
-        Uri.parse('$baseUrl/api/farmers/notifications/$id/read/'),
+      await http.patch(
+        Uri.parse('$baseUrl/api/farmers/notifications/$id/'),
+        headers: {..._authHeaders, 'Content-Type': 'application/json'},
+        body: jsonEncode({'is_read': true}),
+      ).timeout(const Duration(seconds: 10));
+    } catch (_) {}
+  }
+
+  /// DELETE /api/farmers/notifications/<id>/ — remove a vehicle-booking notification.
+  static Future<void> deleteNotification(int id) async {
+    try {
+      await http.delete(
+        Uri.parse('$baseUrl/api/farmers/notifications/$id/'),
         headers: _authHeaders,
       ).timeout(const Duration(seconds: 10));
     } catch (_) {}
+  }
+
+  /// GET /api/farmers/notifications/rack-bookings/ — farmer notifications
+  /// about RACK/warehouse bookings. A separate feed from vehicle
+  /// notifications above — the two must be fetched and merged separately.
+  static Future<List<Map<String, dynamic>>> getFarmerRackNotifications() async {
+    if (accessToken == null) return [];
+    final url = '$baseUrl/api/farmers/notifications/rack-bookings/';
+    var r = await http
+        .get(Uri.parse(url), headers: _authHeaders)
+        .timeout(const Duration(seconds: 20));
+    if (r.statusCode == 401) {
+      try {
+        await refreshAccessToken();
+        r = await http
+            .get(Uri.parse(url), headers: _authHeaders)
+            .timeout(const Duration(seconds: 20));
+      } catch (_) {}
+    }
+    if (r.statusCode != 200) return [];
+    final j = jsonDecode(r.body);
+    if (j is Map && j['data'] is List) {
+      return (j['data'] as List)
+          .map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    }
+    return [];
+  }
+
+  /// PATCH /api/farmers/notifications/rack-bookings/<id>/ {"is_read": true}
+  /// — mark a rack-booking notification read.
+  static Future<void> markRackNotificationRead(int id) async {
+    try {
+      await http.patch(
+        Uri.parse('$baseUrl/api/farmers/notifications/rack-bookings/$id/'),
+        headers: {..._authHeaders, 'Content-Type': 'application/json'},
+        body: jsonEncode({'is_read': true}),
+      ).timeout(const Duration(seconds: 10));
+    } catch (_) {}
+  }
+
+  /// DELETE /api/farmers/notifications/rack-bookings/<id>/ — remove a
+  /// rack-booking notification. (Not explicitly documented alongside the
+  /// others, but mirrors the vehicle endpoint's DELETE — safe best-effort
+  /// call; a 404 here is harmless since this is fire-and-forget.)
+  static Future<void> deleteRackNotification(int id) async {
+    try {
+      await http.delete(
+        Uri.parse('$baseUrl/api/farmers/notifications/rack-bookings/$id/'),
+        headers: _authHeaders,
+      ).timeout(const Duration(seconds: 10));
+    } catch (_) {}
+  }
+
+  /// Merged feed of both vehicle AND rack-booking notifications for the
+  /// farmer. Each item is tagged with '_source': 'vehicle' or 'rack' so
+  /// mark-read/delete calls know which endpoint to use — the two id
+  /// spaces are independent.
+  static Future<List<Map<String, dynamic>>> getAllFarmerNotifications() async {
+    final results = await Future.wait([
+      getFarmerNotifications().catchError((_) => <Map<String, dynamic>>[]),
+      getFarmerRackNotifications().catchError((_) => <Map<String, dynamic>>[]),
+    ]);
+    final vehicle = results[0].map((n) => {...n, '_source': 'vehicle'}).toList();
+    final rack    = results[1].map((n) => {...n, '_source': 'rack'}).toList();
+    return [...vehicle, ...rack];
+  }
+
+  /// GET /api/farmers/invitations/?status=pending|accepted|declined
+  /// Warehouse invitations this farmer has received.
+  static Future<List<Map<String, dynamic>>> getReceivedInvitations({String? status}) async {
+    if (accessToken == null) return [];
+    final url = '$baseUrl/api/farmers/invitations/'
+        '${status != null ? "?status=$status" : ""}';
+    var r = await http.get(Uri.parse(url), headers: _authHeaders)
+        .timeout(const Duration(seconds: 20));
+    if (r.statusCode == 401) {
+      try {
+        await refreshAccessToken();
+        r = await http.get(Uri.parse(url), headers: _authHeaders)
+            .timeout(const Duration(seconds: 20));
+      } catch (_) {}
+    }
+    if (r.statusCode != 200) return [];
+    final j = jsonDecode(r.body);
+    if (j is Map && j['data'] is List) {
+      return (j['data'] as List)
+          .map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    }
+    return [];
+  }
+
+  /// PATCH /api/farmers/invitations/<id>/  { "status": "accepted" | "declined" }
+  static Future<Map<String, dynamic>> respondToInvitation({
+    required int invitationId,
+    required String status, // "accepted" | "declined"
+  }) async {
+    final url = '$baseUrl/api/farmers/invitations/$invitationId/';
+    var r = await http.patch(Uri.parse(url),
+        headers: {..._authHeaders, 'Content-Type': 'application/json'},
+        body: jsonEncode({'status': status}))
+        .timeout(const Duration(seconds: 20));
+    if (r.statusCode == 401) {
+      try {
+        await refreshAccessToken();
+        r = await http.patch(Uri.parse(url),
+            headers: {..._authHeaders, 'Content-Type': 'application/json'},
+            body: jsonEncode({'status': status}))
+            .timeout(const Duration(seconds: 20));
+      } catch (_) {}
+    }
+    return jsonDecode(r.body) as Map<String, dynamic>;
   }
 }
 
@@ -1800,6 +1988,9 @@ class MarketHistoryService {
 class WarehouseManagerService {
   static String get _base => AppEnv.apiBaseUrl;
   static String? _token; // own JWT separate from farmer token
+  /// Raw token (no "Bearer " prefix) — needed for the chat WebSocket's
+  /// ?token= query param, unlike authHeaders which is for REST calls.
+  static String? get token => _token;
 
   static Map<String, dynamic> _parseResponse(http.Response r) {
     final body = r.body.trim();
@@ -1850,12 +2041,23 @@ class WarehouseManagerService {
     required Uint8List bytes,
     required String fileName,
     String? contentType,   // e.g. "application/pdf" or "image/jpeg"
+    String? folder,        // "Warehouse" | "Vehicles" | "Farmer" — omit only for license docs
+    // Defaults to this warehouse manager's own token (_token). Farmer-side
+    // callers (PhotoUploadService, purpose 'farmer_profile'/'farmer_farm')
+    // pass ApiService.accessToken here instead, since a farmer uploading
+    // their own photo should authenticate as themselves, not as whichever
+    // warehouse manager (if any) happens to be logged in on this device.
+    String? bearerTokenOverride,
   }) async {
     final uri = Uri.parse('$_base/api/farmers/upload/');
     final req = http.MultipartRequest('POST', uri)
       ..headers['Accept'] = 'application/json';
-    if (_token != null) {
-      req.headers['Authorization'] = 'Bearer $_token';
+    final tokenToUse = bearerTokenOverride ?? _token;
+    if (tokenToUse != null) {
+      req.headers['Authorization'] = 'Bearer $tokenToUse';
+    }
+    if (folder != null && folder.isNotEmpty) {
+      req.fields['folder'] = folder;
     }
     MediaType? mt;
     if (contentType != null && contentType.contains('/')) {
@@ -1880,6 +2082,8 @@ class WarehouseManagerService {
     required String storageType,   // must be "normal" or "cold"
     required String licenseNumber,
     String licenseDocumentKey = '',           // s3_key from uploadDocument()
+    String warehouseProfilePicture = '',      // s3_key, e.g. "Warehouse/12/profile.jpg"
+    String warehousePicture = '',             // s3_key, e.g. "Warehouse/12/building.jpg"
     List<Map<String,String>> vehicles = const [],
     String gstNumber = '',
     double capacityTons = 0,
@@ -1899,6 +2103,9 @@ class WarehouseManagerService {
         'gst_number':                   gstNumber,
         'license_number':               licenseNumber,
         'warehouse_license_document':   licenseDocumentKey,
+        if (warehouseProfilePicture.isNotEmpty) 'warehouse_profile_picture': warehouseProfilePicture,
+        if (warehousePicture.isNotEmpty)        'warehouse_picture':         warehousePicture,
+        'has_transport_information':   vehicles.isNotEmpty,
         'vehicles':                     vehicles,
       }),
     ).timeout(const Duration(seconds: 20));
@@ -1909,7 +2116,60 @@ class WarehouseManagerService {
     return j;
   }
 
-  /// POST /api/farmers/warehouse/login/
+  /// PATCH /api/farmers/warehouse/license-view/ (warehouse token)
+  /// Updates an already-registered warehouse's cover/profile photo (and,
+  /// per the endpoint's name, presumably other license-related fields —
+  /// only the photo fields are confirmed by the API spec, so that's all
+  /// this sends).
+  static Future<Map<String,dynamic>> updateWarehousePhotos({
+    String? warehouseProfilePicture,
+    String? warehousePicture,
+  }) async {
+    final r = await http.patch(
+      Uri.parse('$_base/api/farmers/warehouse/license-view/'),
+      headers: {..._authHdrs, 'Content-Type': 'application/json'},
+      body: jsonEncode({
+        if (warehouseProfilePicture != null && warehouseProfilePicture.isNotEmpty)
+          'warehouse_profile_picture': warehouseProfilePicture,
+        if (warehousePicture != null && warehousePicture.isNotEmpty)
+          'warehouse_picture': warehousePicture,
+      }),
+    ).timeout(const Duration(seconds: 20));
+    return _parseResponse(r);
+  }
+
+  /// POST /api/farmers/warehouse/invitations/
+  /// Warehouse invites a specific farmer to a specific rack.
+  static Future<Map<String,dynamic>> sendInvitation({
+    required int farmerId,
+    required int rackId,
+    required String message,
+  }) async {
+    final r = await http.post(
+      Uri.parse('$_base/api/farmers/warehouse/invitations/'),
+      headers: {..._authHdrs, 'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'farmer_id': farmerId,
+        'rack_id':   rackId,
+        'message':   message,
+      }),
+    ).timeout(const Duration(seconds: 20));
+    return _parseResponse(r);
+  }
+
+  /// GET /api/farmers/warehouse/invitations/?status=pending|accepted|declined
+  /// Warehouse's own sent invitations, so it can see status and avoid
+  /// re-inviting a farmer it's already reached out to.
+  static Future<List<Map<String,dynamic>>> getSentInvitations({String? status}) async {
+    final uri = Uri.parse('$_base/api/farmers/warehouse/invitations/'
+        '${status != null ? "?status=$status" : ""}');
+    final r = await http.get(uri, headers: _authHdrs).timeout(const Duration(seconds: 20));
+    final j = _parseResponse(r);
+    final data = j['data'];
+    if (data is List) return data.map((e) => Map<String,dynamic>.from(e as Map)).toList();
+    return [];
+  }
+
   static Future<Map<String,dynamic>> login({
     required String phoneNumber,
     required String password,
@@ -2040,7 +2300,7 @@ class WarehouseManagerService {
   //  VEHICLE / TRANSPORT FLOW (warehouse side)
   // ═══════════════════════════════════════════════════════════════════════
 
-  /// PUT /api/farmers/warehouse/transport-info/
+  /// PATCH /api/farmers/warehouse/transport-info/
   /// Updates the warehouse's transport profile + vehicle list.
   static Future<Map<String,dynamic>> updateTransportInfo({
     required String name,
@@ -2049,7 +2309,7 @@ class WarehouseManagerService {
     String licenseDocument = '',
     required List<Map<String,String>> vehicles,
   }) async {
-    final r = await http.put(
+    final r = await http.patch(
       Uri.parse('$_base/api/farmers/warehouse/transport-info/'),
       headers: _authHdrs,
       body: jsonEncode({
@@ -2245,8 +2505,9 @@ class WarehouseManagerService {
     return _parseResponse(r);
   }
 
-  /// GET /api/farmers/notifications/  (uses warehouse token)
-  static Future<List<Map<String,dynamic>>> getNotifications() async {
+  /// GET /api/farmers/notifications/  (uses warehouse token) — VEHICLE
+  /// booking notifications only.
+  static Future<List<Map<String,dynamic>>> getVehicleNotifications() async {
     final r = await http.get(
       Uri.parse('$_base/api/farmers/notifications/'),
       headers: _authHdrs,
@@ -2256,6 +2517,60 @@ class WarehouseManagerService {
     return data is List
         ? data.map((e) => Map<String,dynamic>.from(e as Map)).toList()
         : <Map<String,dynamic>>[];
+  }
+
+  /// GET /api/farmers/notifications/rack-bookings/  (uses warehouse token)
+  /// — RACK/warehouse booking notifications. A separate feed from vehicle
+  /// notifications — must be fetched independently.
+  static Future<List<Map<String,dynamic>>> getRackNotifications() async {
+    final r = await http.get(
+      Uri.parse('$_base/api/farmers/notifications/rack-bookings/'),
+      headers: _authHdrs,
+    ).timeout(const Duration(seconds: 20));
+    final j = _parseResponse(r);
+    final data = j['data'];
+    return data is List
+        ? data.map((e) => Map<String,dynamic>.from(e as Map)).toList()
+        : <Map<String,dynamic>>[];
+  }
+
+  /// Merged feed of both vehicle AND rack-booking notifications — this is
+  /// what the bell badge should use. The old getNotifications() only ever
+  /// checked the vehicle endpoint, which is why rack/warehouse booking
+  /// requests, quotes, accepts, rejects, and cancellations never showed up
+  /// for a warehouse manager at all.
+  static Future<List<Map<String,dynamic>>> getNotifications() async {
+    final results = await Future.wait([
+      getVehicleNotifications().catchError((_) => <Map<String,dynamic>>[]),
+      getRackNotifications().catchError((_) => <Map<String,dynamic>>[]),
+    ]);
+    final vehicle = results[0].map((n) => {...n, '_source': 'vehicle'}).toList();
+    final rack    = results[1].map((n) => {...n, '_source': 'rack'}).toList();
+    return [...vehicle, ...rack];
+  }
+
+  /// PATCH /api/farmers/notifications/<id>/ {"is_read": true} — mark a
+  /// vehicle-booking notification read (warehouse token).
+  static Future<void> markVehicleNotificationRead(int id) async {
+    try {
+      await http.patch(
+        Uri.parse('$_base/api/farmers/notifications/$id/'),
+        headers: {..._authHdrs, 'Content-Type': 'application/json'},
+        body: jsonEncode({'is_read': true}),
+      ).timeout(const Duration(seconds: 10));
+    } catch (_) {}
+  }
+
+  /// PATCH /api/farmers/notifications/rack-bookings/<id>/ {"is_read": true}
+  /// — mark a rack-booking notification read (warehouse token).
+  static Future<void> markRackNotificationRead(int id) async {
+    try {
+      await http.patch(
+        Uri.parse('$_base/api/farmers/notifications/rack-bookings/$id/'),
+        headers: {..._authHdrs, 'Content-Type': 'application/json'},
+        body: jsonEncode({'is_read': true}),
+      ).timeout(const Duration(seconds: 10));
+    } catch (_) {}
   }
 
   /// GET /api/farmers/summary/ — full dashboard summary data

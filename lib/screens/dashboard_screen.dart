@@ -39,9 +39,15 @@ import 'insights_screen.dart';
 import 'market_storage_screen.dart';
 import '../widgets/crop_field_overlay.dart';
 import '../widgets/farm_bubble_popup.dart';
+import '../widgets/animal_popup.dart';
+import '../widgets/photo_picker_field.dart';
+import 'package:image_picker/image_picker.dart';
 import '../services/streak_service.dart';
 import '../services/path_log_service.dart';
 import '../services/diary_service.dart';
+import '../services/todays_plan_service.dart';
+import '../services/notification_center_service.dart';
+import 'notification_center_screen.dart';
 import 'diary_calendar_screen.dart';
 import '../services/api_service.dart';
 import '../config/app_env.dart';
@@ -103,9 +109,13 @@ class _DashboardScreenState extends State<DashboardScreen>
   bool _showMapSettings = false;
   String _mapType = 'satellite';
   bool _showProfile     = false;   // profile/settings panel
-  bool _showFaceEnroll  = false;   // face enroll from profile settings
   bool _loggingOut      = false;
   bool _showStreakToast  = false;  // new-day streak celebration toast
+  // Farmer's own profile photo — shown on the small avatar button instead
+  // of initials once loaded. Kept in sync with _ProfilePanel via the
+  // onProfilePhotoChanged callback, so changing the photo there updates
+  // this button immediately without needing a fresh fetch.
+  String? _profilePhotoUrl;
   final MapController _mapCtrl    = MapController();
   StreamSubscription<MapEvent>? _mapSyncSub;
   Timer? _miniMapSyncDebounce;
@@ -154,6 +164,8 @@ class _DashboardScreenState extends State<DashboardScreen>
 
   // ── Weather ──────────────────────────────────────────────────────
   WeatherData? _weather;
+  int _unreadNotifCount = 0;
+  Timer? _notifPollTimer;
   bool _weatherLoading = true;
   bool _showDebug = false;       // API debug panel
 
@@ -225,10 +237,12 @@ class _DashboardScreenState extends State<DashboardScreen>
 
   // ── Live environment animations ────────────────────────────────
   late AnimationController _pulseCtrl;
+  late AnimationController _fenceBreatheCtrl; // glowing fence "breathing" pulse
+  late AnimationController _scanCtrl; // "AI scanning" sweep while a Farm Status layer loads
 
   // ── Main map field-data popup ────────────────────────────────────
   bool _showFieldPopup    = false;
-  DateTime _lastInteractionTime = DateTime.now();  // for 30s idle check
+  DateTime _lastInteractionTime = DateTime.now();  // for 1-min idle check
   // Alert pin — shown on map when farmer taps an alert card
   LatLng? _alertPinPos;
   String? _alertPinType;
@@ -318,7 +332,17 @@ class _DashboardScreenState extends State<DashboardScreen>
     // Fetch weather for the field center immediately
     _fetchWeather(widget.field.center[0], widget.field.center[1]);
     _fetchWaterRemain();
+    ApiService.getFarmerProfile().then((profile) {
+      if (mounted && profile != null) {
+        setState(() => _profilePhotoUrl = profile['profile_picture_url']?.toString());
+      }
+    });
     _fetchFieldScore();
+    _refreshUnreadCount();
+    // Keeps the bell badge live while the dashboard stays open — otherwise
+    // a new quotation/booking update would only ever show up on the next
+    // full app restart.
+    _notifPollTimer = Timer.periodic(const Duration(seconds: 45), (_) => _refreshUnreadCount());
 
     // ── Drone view flight animation ───────────────────────────────
     _flightAnim = AnimationController(
@@ -330,6 +354,16 @@ class _DashboardScreenState extends State<DashboardScreen>
       vsync: this,
       duration: const Duration(seconds: 3),
     )..repeat(reverse: true);
+
+    _fenceBreatheCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2200),
+    )..repeat(reverse: true);
+
+    _scanCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1900),
+    );
 
     // Google Earth zoom-in — 5-second fly-in from whole earth to field
     _zoomTarget = LatLng(widget.field.center[0], widget.field.center[1]);
@@ -446,11 +480,11 @@ class _DashboardScreenState extends State<DashboardScreen>
   }
 
   void _scheduleNextEngagePopup() {
-    _engageTimer = Timer(const Duration(minutes: 2), () {
+    _engageTimer = Timer(const Duration(seconds: 20), () {
       if (!mounted) return;
-      // Only show if user has been idle (no interaction) for at least 2 min
+      // Only show if user has been idle (no interaction) for at least 20s
       final idleSecs = DateTime.now().difference(_lastInteractionTime).inSeconds;
-      if (idleSecs >= 118) {
+      if (idleSecs >= 19) {
         _showEngagePopup();
       }
       _scheduleNextEngagePopup();
@@ -461,11 +495,11 @@ class _DashboardScreenState extends State<DashboardScreen>
     // ── Never show popups during the app tour or splash ──────────────
     if (_showAppTour || _showFarmerSplash) return;
     // ── Don't interrupt if user is actively using any feature ─────────
-    if (_showProfile || _showMapSettings || _showFaceEnroll) return;
+    if (_showProfile || _showMapSettings) return;
     if (_openCluster != null || _showClusterFabs) return;
     if (_farmStatusLayerActive) return;
-    // Double-check idle time (at least 110s without interaction)
-    if (DateTime.now().difference(_lastInteractionTime).inSeconds < 110) return;
+    // Double-check idle time (at least 16s without interaction)
+    if (DateTime.now().difference(_lastInteractionTime).inSeconds < 16) return;
     final rng  = Random();
     final crop = widget.field.crop;
 
@@ -481,6 +515,7 @@ class _DashboardScreenState extends State<DashboardScreen>
         ctaLabel: 'View Forecast',
         onCta: _openWeatherSheet,
         source: BubbleSource.weather,
+        gifAsset: 'assets/images/animals/duck.gif',
       ),
 
       // ── Water uptake → from FARM STATUS ────────────────────────────
@@ -507,6 +542,7 @@ class _DashboardScreenState extends State<DashboardScreen>
         ctaLabel: 'Open Pest Layer',
         onCta: () => _openEngageLayer('PESTS'),
         source: BubbleSource.farmStatus,
+        gifAsset: 'assets/images/animals/female_chicken.gif',
       ),
 
       // ── Growth → from FARM STATUS ───────────────────────────────────
@@ -520,6 +556,7 @@ class _DashboardScreenState extends State<DashboardScreen>
         ctaLabel: 'Open Growth Layer',
         onCta: () => _openEngageLayer('GROWTH'),
         source: BubbleSource.farmStatus,
+        gifAsset: 'assets/images/animals/lamb.gif',
       ),
 
       // ── Soil moisture → from FARM STATUS ────────────────────────────
@@ -533,6 +570,7 @@ class _DashboardScreenState extends State<DashboardScreen>
         ctaLabel: 'Open Soil Layer',
         onCta: () => _openEngageLayer('SOIL'),
         source: BubbleSource.farmStatus,
+        gifAsset: 'assets/images/animals/rabbit.gif',
       ),
 
       // ── Market price → from live mandi marquee ──────────────────────
@@ -546,6 +584,7 @@ class _DashboardScreenState extends State<DashboardScreen>
         ctaLabel: 'Check Rates',
         onCta: () => setState(() => _panel = ActivePanel.market),
         source: BubbleSource.market,
+        gifAsset: 'assets/images/animals/male_chicken.gif',
       ),
 
       // ── Chatbot → from AI HELP ──────────────────────────────────────
@@ -596,6 +635,7 @@ class _DashboardScreenState extends State<DashboardScreen>
             field: widget.field,
             actionableAlerts: widget.actionableAlerts)),
         source: BubbleSource.farmBoard,
+        gifAsset: 'assets/images/animals/sheep.gif',
       ),
     ];
 
@@ -840,6 +880,15 @@ class _DashboardScreenState extends State<DashboardScreen>
   Future<void> _fetchWeather(double lat, double lon) async {
     final data = await WeatherService.fetchByCoords(lat, lon);
     if (mounted) setState(() { _weather = data; _weatherLoading = false; });
+    if (data != null) {
+      NotificationCenterService.refreshAll(weather: data)
+          .then((_) => _refreshUnreadCount());
+    }
+  }
+
+  Future<void> _refreshUnreadCount() async {
+    final count = await NotificationCenterService.unreadCount();
+    if (mounted) setState(() => _unreadNotifCount = count);
   }
 
   Future<void> _fetchWaterRemain() async {
@@ -933,6 +982,7 @@ class _DashboardScreenState extends State<DashboardScreen>
   /// Safely remove FARM STATUS layer: hide mini-map first, then clear map overlays.
   void _deactivatePlotLayer(String layerLabel) {
     _cancelLayerTileReveal();
+    _scanCtrl.stop();
     _miniMapSyncDebounce?.cancel();
     _layerReminderTimer?.cancel();
 
@@ -1000,6 +1050,7 @@ class _DashboardScreenState extends State<DashboardScreen>
 
   @override
   void dispose() {
+    _notifPollTimer?.cancel();
     _mapSyncSub?.cancel();
     _miniMapSyncDebounce?.cancel();
     _mapTapEnableTimer?.cancel();
@@ -1008,6 +1059,8 @@ class _DashboardScreenState extends State<DashboardScreen>
     _layerReminderTimer?.cancel();
     _layerTileRevealTimer?.cancel();
     _pulseCtrl.dispose();
+    _fenceBreatheCtrl.dispose();
+    _scanCtrl.dispose();
     _zoomInCtrl.dispose();
     _flightAnim?.dispose();
     _cinemaCtrl.dispose();
@@ -1161,9 +1214,14 @@ class _DashboardScreenState extends State<DashboardScreen>
   /// Show 3D crops on the tinted polygon first, then fade in GEE tiles underneath.
   void _scheduleLayerTileReveal() {
     _layerTileRevealTimer?.cancel();
-    _layerTileRevealTimer = Timer(const Duration(milliseconds: 900), () {
+    // Wait for the scan to finish at least one full sweep across the
+    // plot before revealing the real tiles — previously this fired at a
+    // fixed 900ms while the sweep took 1900ms, so the beam always got
+    // cut off roughly halfway down the field, every single time.
+    _layerTileRevealTimer = Timer(_scanCtrl.duration ?? const Duration(milliseconds: 1400), () {
       if (!mounted || _plotAnalysisTileUrls.isEmpty) return;
       setState(() => _showLayerTiles = true);
+      _scanCtrl.stop();
     });
   }
 
@@ -1209,6 +1267,7 @@ class _DashboardScreenState extends State<DashboardScreen>
         title: 'Farm Status layer applied',
         detail: '$layerLabel layer viewed on map',
       );
+      _scanCtrl..reset()..repeat();
       _scheduleLayerTileReveal();
 
       // fitCamera/move emit map events — run after frame to avoid setState-during-build.
@@ -1460,7 +1519,7 @@ class _DashboardScreenState extends State<DashboardScreen>
   }
 
   /// Build fence post markers every ~25m along the field boundary
-  List<Marker> _buildFencePosts(List<LatLng> polygon) {
+  List<Marker> _buildFencePosts(List<LatLng> polygon, [double breathe = 1.0]) {
     if (polygon.length < 2) return [];
     const postSpacingM = 20.0;
     const R = 111320.0;
@@ -1484,23 +1543,29 @@ class _DashboardScreenState extends State<DashboardScreen>
     }
 
     return posts.map((p) => Marker(
-      point: p, width: 8, height: 16,
+      point: p, width: 14, height: 20,
       child: Column(mainAxisSize: MainAxisSize.min, children: [
-        // Post cap (slightly wider top)
+        // Post cap — bright amber with a real blurred glow halo
         Container(width: 7, height: 3,
           decoration: BoxDecoration(
-            color: const Color(0xFFBF8E5A),
-            borderRadius: BorderRadius.circular(1))),
-        // Post body
+            color: const Color(0xFFFFD54F).withOpacity(breathe),
+            borderRadius: BorderRadius.circular(1),
+            boxShadow: [
+              BoxShadow(color: const Color(0xFFFFC107).withOpacity(0.9 * breathe), blurRadius: 6, spreadRadius: 1),
+              BoxShadow(color: const Color(0xFFFFECB3).withOpacity(0.6 * breathe), blurRadius: 10, spreadRadius: 2),
+            ],
+          )),
+        // Post body — glowing amber, hot near-white core line down the middle
         Container(width: 5, height: 11,
           decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              colors: [Color(0xFF8D5524), Color(0xFFC68642)],
+            gradient: LinearGradient(
+              colors: [Color(0xFFFFC107).withOpacity(breathe), Color(0xFFFFF8E1).withOpacity(breathe), Color(0xFFFFC107).withOpacity(breathe)],
               begin: Alignment.centerLeft, end: Alignment.centerRight),
             borderRadius: BorderRadius.circular(1),
-            boxShadow: [BoxShadow(
-              color: Colors.black.withOpacity(0.30),
-              blurRadius: 2, offset: const Offset(1, 1))],
+            boxShadow: [
+              BoxShadow(color: const Color(0xFFFFC107).withOpacity(0.85 * breathe), blurRadius: 6, spreadRadius: 1),
+              BoxShadow(color: const Color(0xFFFFECB3).withOpacity(0.5 * breathe), blurRadius: 12, spreadRadius: 2),
+            ],
           )),
       ]),
     )).toList();
@@ -1733,50 +1798,6 @@ class _DashboardScreenState extends State<DashboardScreen>
         });
         // Refresh weather using actual GPS on first fix
         if (isFirst) _fetchWeather(pos.latitude, pos.longitude);
-
-        // ── Auto GPS path recording ─────────────────────────────────
-        // Paused while a manual "Start Path" session is running so the
-        // two recorders never fight over the same GPS fixes.
-        if (_manualPathRecording) return;
-        final isMovingNow = (pos.speed) > 0.5;
-        if (isMovingNow) {
-          final newPt = LatLng(pos.latitude, pos.longitude);
-          if (_currentGpsPath.isEmpty) {
-            _currentGpsPath.add(newPt);
-          } else {
-            final last = _currentGpsPath.last;
-            if (_calcDistanceM(last.latitude, last.longitude,
-                newPt.latitude, newPt.longitude) >= 5) {
-              _currentGpsPath.add(newPt);
-            }
-          }
-          _lastMovementTime = DateTime.now();
-        } else if (_lastMovementTime != null &&
-            DateTime.now().difference(_lastMovementTime!).inSeconds >= _pathIdleSeconds &&
-            _currentGpsPath.length >= 2) {
-          // Idle — save path inline (no reference to _ProfilePanelState fields)
-          double totalDist = 0;
-          for (int i = 1; i < _currentGpsPath.length; i++) {
-            totalDist += _calcDistanceM(
-              _currentGpsPath[i-1].latitude, _currentGpsPath[i-1].longitude,
-              _currentGpsPath[i].latitude,   _currentGpsPath[i].longitude,
-            );
-          }
-          if (totalDist >= _pathMinDistM) {
-            _autoPathCounter++;
-            await PathLogService.savePath(PathLogEntry(
-              id:         'auto_${DateTime.now().millisecondsSinceEpoch}',
-              timestamp:  DateTime.now(),
-              distanceM:  totalDist,
-              points:     _currentGpsPath
-                  .map((ll) => [ll.latitude, ll.longitude])
-                  .toList(),
-              label:      'Field Path $_autoPathCounter',
-            ));
-          }
-          _currentGpsPath.clear();
-          _lastMovementTime = null;
-        }
       });
     } catch (_) {}
   }
@@ -1804,19 +1825,54 @@ class _DashboardScreenState extends State<DashboardScreen>
       _manualPathPoints.clear();
     });
     if (points.length < 2) return; // nothing meaningful walked
+
+    // Optional note — the farmer can describe what this walk was for
+    // (e.g. "checked the north irrigation line") before it's saved.
+    final noteCtrl = TextEditingController();
+    String note = '';
+    if (mounted) {
+      note = await showDialog<String>(
+            context: context,
+            builder: (dialogCtx) => AlertDialog(
+              title: const Text('Add a note? (optional)'),
+              content: TextField(
+                controller: noteCtrl,
+                autofocus: true,
+                maxLines: 3,
+                decoration: const InputDecoration(
+                  hintText: 'e.g. Checked north irrigation line',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(dialogCtx).pop(''),
+                  child: const Text('Skip'),
+                ),
+                ElevatedButton(
+                  onPressed: () => Navigator.of(dialogCtx).pop(noteCtrl.text.trim()),
+                  child: const Text('Save'),
+                ),
+              ],
+            ),
+          ) ??
+          '';
+    }
+
     await PathLogService.savePath(PathLogEntry(
       id:         'manual_${DateTime.now().millisecondsSinceEpoch}',
       timestamp:  start,
       distanceM:  dist,
       points:     points.map((ll) => [ll.latitude, ll.longitude]).toList(),
       label:      'Recorded Path',
+      note:       note,
     ));
     final distLabel = dist >= 1000
         ? '${(dist / 1000).toStringAsFixed(2)} km' : '${dist.toStringAsFixed(0)} m';
     await DiaryService.log(
       category: DiaryCategory.pathRecorded,
       title: 'Path recorded',
-      detail: '$distLabel walked, ${points.length} points',
+      detail: note.isNotEmpty ? '$distLabel walked — $note' : '$distLabel walked, ${points.length} points',
     );
   }
 
@@ -2012,26 +2068,48 @@ class _DashboardScreenState extends State<DashboardScreen>
                 panBuffer: 2,     // pre-loads adjacent tiles for smooth panning
               ),
 
-                // ── Fencing: wooden fence posts + two horizontal rails ──
-                // Bottom rail (thick dark brown)
-                PolylineLayer(polylines: [
-                  Polyline(
-                    points: [...polygon, polygon.first],
-                    color: const Color(0xFF6D4C41).withOpacity(0.90),
-                    strokeWidth: 3.0,
-                  ),
-                ]),
-                // Top rail (slightly lighter)
-                PolylineLayer(polylines: [
-                  Polyline(
-                    points: [...polygon, polygon.first],
-                    color: const Color(0xFFD7A06A).withOpacity(0.75),
-                    strokeWidth: 1.5,
-                  ),
-                ]),
-                // Fence posts — taller, wood-colored markers every ~20m
-                MarkerLayer(
-                  markers: _buildFencePosts(polygon),
+                // ── Fencing: glowing amber fence, breathing ──────────────
+                // Polylines can't blur natively, so the glow is built the
+                // standard way: several progressively wider, more
+                // transparent lines stacked under a bright, near-white
+                // core — the same layering trick used to fake bloom/glow
+                // in any vector-based renderer. The whole stack's opacity
+                // breathes smoothly in and out via _fenceBreatheCtrl.
+                AnimatedBuilder(
+                  animation: _fenceBreatheCtrl,
+                  builder: (context, _) {
+                    // 0.55..1.0 — dims but never fully disappears
+                    final breathe = 0.55 + (_fenceBreatheCtrl.value * 0.45);
+                    return Stack(children: [
+                      // Outer glow (widest, faintest)
+                      PolylineLayer(polylines: [
+                        Polyline(points: [...polygon, polygon.first],
+                            color: const Color(0xFFFFC107).withOpacity(0.12 * breathe), strokeWidth: 16.0),
+                      ]),
+                      PolylineLayer(polylines: [
+                        Polyline(points: [...polygon, polygon.first],
+                            color: const Color(0xFFFFC107).withOpacity(0.22 * breathe), strokeWidth: 10.0),
+                      ]),
+                      PolylineLayer(polylines: [
+                        Polyline(points: [...polygon, polygon.first],
+                            color: const Color(0xFFFFCA28).withOpacity(0.45 * breathe), strokeWidth: 6.0),
+                      ]),
+                      // Bright amber core
+                      PolylineLayer(polylines: [
+                        Polyline(points: [...polygon, polygon.first],
+                            color: const Color(0xFFFFD54F).withOpacity(breathe), strokeWidth: 3.2),
+                      ]),
+                      // Hot near-white center line — the "filament" of the glow
+                      PolylineLayer(polylines: [
+                        Polyline(points: [...polygon, polygon.first],
+                            color: const Color(0xFFFFF8E1).withOpacity(breathe), strokeWidth: 1.2),
+                      ]),
+                      // Fence posts — glowing amber picket posts every ~20m
+                      MarkerLayer(
+                        markers: _buildFencePosts(polygon, breathe),
+                      ),
+                    ]);
+                  },
                 ),
               // ── Crop animation (normal field view — no analysis layer) ──
               if (_showCrops &&
@@ -2072,6 +2150,11 @@ class _DashboardScreenState extends State<DashboardScreen>
                     isFilled:         true,
                   ),
                 ]),
+                // ── AI scanning sweep — plays while waiting for the real
+                // GEE tiles, so the field is visibly "being scanned"
+                // rather than just tinted and sitting still.
+                if (!_showLayerTiles)
+                  _FieldScanSweep(polygon: polygon, animation: _scanCtrl),
                 if (_showLayerTiles)
                   _FieldGeeTileOverlay(
                     key: ValueKey(_plotAnalysisTileUrls.values.first),
@@ -2263,18 +2346,17 @@ class _DashboardScreenState extends State<DashboardScreen>
           child: WeatherAlertBanner(weather: _weather),
         ),
 
-        // ─── ENGAGEMENT POPUP — fixed above bottom bar ──────────────
+        // ─── ENGAGEMENT POPUP — always center-screen ──────────────────
         // Hidden during the app tour so alerts don't distract from the walkthrough.
+        // Every category shows AnimalPopupOverlay now, not just the ones with
+        // an animal GIF — it already falls back to the plain Material icon
+        // when a config's gifAsset is null, so Irrigation/AI Assistant/AI
+        // Camera (no animal assigned) still look right, just icon-only.
         if (_bubbleConfig != null && !_showAppTour && !_showFarmerSplash)
-          Positioned(
-            bottom: 140 + MediaQuery.of(context).padding.bottom,
-            left: 72,
-            right: 72,
-            child: _DismissableBubble(
-              key: ValueKey(_bubbleConfig!.id),
-              config: _bubbleConfig!,
-              onDismissed: () => setState(() => _bubbleConfig = null),
-            ),
+          AnimalPopupOverlay(
+            key: ValueKey(_bubbleConfig!.id),
+            config: _bubbleConfig!,
+            onDismissed: () => setState(() => _bubbleConfig = null),
           ),
 
         // ─── TOP-LEFT FIELD STATS INSET (per-pixel from cached grid) ─────
@@ -2364,12 +2446,22 @@ class _DashboardScreenState extends State<DashboardScreen>
         // ─── WINDY ANIMATED OVERLAY ──────────────────────────────────
 
         // ─── LIVE WEATHER READOUT — transparent, sits directly over the map ───
+        // Hidden while a farm notification (bubble popup or the Today's Plan
+        // intro card) is on screen, so it doesn't visually compete with it —
+        // reappears as soon as that notification is dismissed.
         Positioned(
           bottom: 122 + MediaQuery.of(context).padding.bottom, // moved down ~3cm
-          left: 3, // moved left ~0.5cm
+          left: 16, // moved right ~0.5cm
           child: SlideTransition(
             position: _slideLeft,
-            child: _buildWeatherReadout(),
+            child: IgnorePointer(
+              ignoring: _bubbleConfig != null || _showTodaysPlanIntro,
+              child: AnimatedOpacity(
+                duration: const Duration(milliseconds: 250),
+                opacity: (_bubbleConfig != null || _showTodaysPlanIntro) ? 0.0 : 1.0,
+                child: _buildWeatherReadout(),
+              ),
+            ),
           ),
         ),
 
@@ -2544,6 +2636,8 @@ class _DashboardScreenState extends State<DashboardScreen>
                 bottom: false,
                 child: MarketMarqueeWidget(
                   onTap: () => setState(() => _panel = ActivePanel.market),
+                  lat: widget.field.center[0],
+                  lon: widget.field.center[1],
                 ),
               ),
             ),
@@ -2656,6 +2750,50 @@ class _DashboardScreenState extends State<DashboardScreen>
             ),
           ),
 
+        // ─── TOP RIGHT: NOTIFICATION BELL — just left of the profile avatar ──
+        Positioned(
+          top: 115, right: 82,
+          child: SlideTransition(
+            position: _slideRight,
+            child: GestureDetector(
+              onTap: () async {
+                setState(() => _unreadNotifCount = 0); // instant feedback
+                await Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => const NotificationCenterScreen()));
+                _refreshUnreadCount(); // picks up anything new that arrived meanwhile
+              },
+              child: Stack(clipBehavior: Clip.none, children: [
+                Container(
+                  width: 44, height: 44,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Colors.black.withOpacity(0.35),
+                    border: Border.all(color: Colors.white.withOpacity(0.25)),
+                    boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.25), blurRadius: 8)],
+                  ),
+                  child: const Icon(Icons.notifications_rounded, color: Colors.white, size: 22),
+                ),
+                if (_unreadNotifCount > 0)
+                  Positioned(
+                    top: -3, right: -3,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                      constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFE53935),
+                        borderRadius: BorderRadius.circular(9),
+                        border: Border.all(color: Colors.white, width: 1.5),
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(_unreadNotifCount > 9 ? '9+' : '$_unreadNotifCount',
+                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Colors.white)),
+                    ),
+                  ),
+              ]),
+            ),
+          ),
+        ),
+
         // ─── TOP RIGHT: PROFILE AVATAR — always visible ──
         Positioned(
           top: 110, right: 16,
@@ -2689,13 +2827,21 @@ class _DashboardScreenState extends State<DashboardScreen>
                     ],
                   ),
                   child: ClipOval(
-                    child: Center(
-                      child: Text(_initials,
-                          style: const TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.w900,
-                              fontSize: 19)),
-                    ),
+                    child: (_profilePhotoUrl != null && _profilePhotoUrl!.isNotEmpty)
+                        ? Image.network(_profilePhotoUrl!, fit: BoxFit.cover, width: 54, height: 54,
+                            errorBuilder: (_, __, ___) => Center(
+                                child: Text(_initials,
+                                    style: const TextStyle(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.w900,
+                                        fontSize: 19))))
+                        : Center(
+                            child: Text(_initials,
+                                style: const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w900,
+                                    fontSize: 19)),
+                          ),
                   ),
                 ),
                 // Streak flame badge — shown only when streak > 0
@@ -2785,10 +2931,10 @@ class _DashboardScreenState extends State<DashboardScreen>
                   KeyedSubtree(
                     key: _tourKeyGear,
                     child: AnimatedOpacity(
-                      opacity: 1.0,
+                      opacity: _bubbleConfig != null ? 0.0 : 1.0,
                       duration: const Duration(milliseconds: 250),
                       child: IgnorePointer(
-                        ignoring: false,
+                        ignoring: _bubbleConfig != null,
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           crossAxisAlignment: CrossAxisAlignment.end,
@@ -2842,16 +2988,12 @@ class _DashboardScreenState extends State<DashboardScreen>
                                         )),
                                   ),
 
-                                  ClusterFabItem(
-                                    icon: Icons.camera_enhance_outlined,
-                                    iconImage: 'assets/images/ai_cam.png',
-                                    label: 'AI CAM',
-                                    color: const Color(0xFF7C3AED),
-                                    onTap: () => _pushFullScreen(context,
-                                        GrapeCountPanel(
-                                            cropName: widget.field.crop,
-                                            onClose: () => Navigator.of(context).pop())),
-                                  ),
+                                  // AI CAM temporarily removed from the menu —
+                                  // the fruit/grape-counter HF backend isn't
+                                  // reliable right now. GrapeCountPanel itself
+                                  // is untouched, just not linked from here,
+                                  // so re-adding this once the backend's
+                                  // fixed is just restoring this ClusterFabItem.
                                 ],
                               ),
 
@@ -3129,15 +3271,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                 await widget.onLogout();
                 if (mounted) setState(() => _loggingOut = false);
               },
-              onRegisterFace: () => setState(() => _showFaceEnroll = true),
-            ),
-          ),
-
-        // ─── FACE ENROLL FROM PROFILE SETTINGS ───────────────────
-        if (_showFaceEnroll)
-          Positioned.fill(
-            child: _FaceEnrollFromSettings(
-              onDone: () => setState(() => _showFaceEnroll = false),
+              onProfilePhotoChanged: (url) => setState(() => _profilePhotoUrl = url),
             ),
           ),
 
@@ -3783,14 +3917,9 @@ class _FloatingAskOBotState extends State<_FloatingAskOBot>
                   animation: _pulseAnim,
                   builder: (_, __) => Container(
                     width: 38, height: 38,
-                    decoration: BoxDecoration(
+                    decoration: const BoxDecoration(
                       shape: BoxShape.circle,
-                      gradient: const LinearGradient(
-                        colors: [Color(0xFF2E7D32), Color(0xFF66BB6A)],
-                        begin: Alignment.topLeft, end: Alignment.bottomRight),
-                      boxShadow: [BoxShadow(
-                        color: const Color(0xFF4CAF50).withOpacity(_pulseAnim.value * 0.7),
-                        blurRadius: 12, spreadRadius: 2)],
+                      color: Colors.transparent,
                     ),
                     child: Stack(alignment: Alignment.center, children: [
                       // Head
@@ -3976,7 +4105,7 @@ class _ProfilePanel extends StatefulWidget {
   final bool loggingOut;
   final VoidCallback onClose;
   final Future<void> Function() onLogout;
-  final VoidCallback onRegisterFace;
+  final ValueChanged<String?>? onProfilePhotoChanged;
   final FieldModel? currentField;
   final bool isPathRecording;
   final DateTime? pathRecordingStartTime;
@@ -3992,7 +4121,7 @@ class _ProfilePanel extends StatefulWidget {
     required this.loggingOut,
     required this.onClose,
     required this.onLogout,
-    required this.onRegisterFace,
+    this.onProfilePhotoChanged,
     this.currentField,
     this.isPathRecording = false,
     this.pathRecordingStartTime,
@@ -4017,6 +4146,10 @@ class _ProfilePanelState extends State<_ProfilePanel>
   Timer? _elapsedTicker;
   Duration _elapsed = Duration.zero;
 
+  // Profile photo — fetched from GET /api/farmers/profile/ on open.
+  String? _profilePhotoUrl;
+  bool _profileUploading = false;
+
   String _localeToLanguage(String code) {
     switch (code) {
       case 'hi': return 'हिंदी (Hindi)';
@@ -4038,6 +4171,14 @@ class _ProfilePanelState extends State<_ProfilePanel>
     _language = _localeToLanguage(appLocale.value.languageCode);
     PathLogService.getPaths().then((logs) {
       if (mounted) setState(() { _pathLogs = logs; _pathLogsLoaded = true; });
+    });
+    ApiService.getFarmerProfile().then((profile) {
+      if (mounted && profile != null) {
+        setState(() {
+          _profilePhotoUrl = profile['profile_picture_url']?.toString();
+        });
+        widget.onProfilePhotoChanged?.call(_profilePhotoUrl);
+      }
     });
     _anim = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 280));
@@ -4100,6 +4241,62 @@ class _ProfilePanelState extends State<_ProfilePanel>
     widget.onClose();
   }
 
+  Future<void> _pickAndUploadProfilePhoto() async {
+    final source = await showModalBottomSheet<ImageSource>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (_) => Container(
+        margin: const EdgeInsets.all(16),
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ListTile(
+            leading: const Icon(Icons.photo_camera_outlined, color: AppColors.primary),
+            title: const Text('Take a photo'),
+            onTap: () => Navigator.pop(context, ImageSource.camera),
+          ),
+          ListTile(
+            leading: const Icon(Icons.photo_library_outlined, color: AppColors.primary),
+            title: const Text('Choose from gallery'),
+            onTap: () => Navigator.pop(context, ImageSource.gallery),
+          ),
+          const SizedBox(height: 8),
+        ]),
+      ),
+    );
+    if (source == null || !mounted) return;
+    final picked = await ImagePicker().pickImage(source: source, imageQuality: 85, maxWidth: 1600);
+    if (picked == null || !mounted) return;
+
+    setState(() => _profileUploading = true);
+    final result = await PhotoUploadService.upload(picked, purpose: 'farmer_profile');
+    if (!mounted) return;
+
+    if (result.s3Key == null) {
+      setState(() => _profileUploading = false);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(result.error ?? 'Photo upload failed.'),
+          backgroundColor: Colors.red.shade700));
+      return;
+    }
+
+    // Save the s3_key so it persists and syncs to wherever else it's shown
+    // (e.g. the warehouse manager's farmer cards).
+    final updated = await ApiService.updateFarmerProfile({'profile_picture': result.s3Key});
+    if (!mounted) return;
+    setState(() {
+      _profileUploading = false;
+      _profilePhotoUrl = updated?['profile_picture_url']?.toString() ?? result.url;
+    });
+    widget.onProfilePhotoChanged?.call(_profilePhotoUrl);
+    if (updated == null) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('Photo uploaded, but saving it to your profile failed — '
+              'it may not stick around after you close this screen.'),
+          backgroundColor: Colors.orange.shade800));
+    }
+  }
+
   // Initials
   String get _initials {
     final parts = widget.userName.trim().split(' ');
@@ -4110,6 +4307,53 @@ class _ProfilePanelState extends State<_ProfilePanel>
         ? widget.userName[0].toUpperCase()
         : 'F';
   }
+
+  // Circular profile avatar — shows the uploaded photo if set, falls back
+  // to initials, has its own small edit badge, and an upload spinner
+  // overlay while a new photo is being saved. Tapping anywhere on it
+  // starts the pick-photo flow.
+  Widget _profileAvatar() => GestureDetector(
+    onTap: _profileUploading ? null : _pickAndUploadProfilePhoto,
+    child: SizedBox(
+      width: 56, height: 56,
+      child: Stack(clipBehavior: Clip.none, children: [
+        Container(
+          width: 52, height: 52,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: Colors.white.withOpacity(0.2),
+            border: Border.all(color: Colors.white, width: 2),
+          ),
+          child: ClipOval(
+            child: (_profilePhotoUrl != null && _profilePhotoUrl!.isNotEmpty)
+                ? Image.network(_profilePhotoUrl!, fit: BoxFit.cover, width: 52, height: 52,
+                    errorBuilder: (_, __, ___) => Center(
+                        child: Text(_initials, style: const TextStyle(
+                            color: Colors.white, fontWeight: FontWeight.w900, fontSize: 20))))
+                : Center(
+                    child: Text(_initials, style: const TextStyle(
+                        color: Colors.white, fontWeight: FontWeight.w900, fontSize: 20))),
+          ),
+        ),
+        if (_profileUploading)
+          Positioned.fill(
+            child: Container(
+              decoration: const BoxDecoration(shape: BoxShape.circle, color: Colors.black45),
+              child: const Center(child: SizedBox(width: 18, height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))),
+            ),
+          ),
+        Positioned(
+          right: -2, bottom: -2,
+          child: Container(
+            padding: const EdgeInsets.all(4),
+            decoration: const BoxDecoration(color: AppColors.primary, shape: BoxShape.circle),
+            child: const Icon(Icons.edit_rounded, size: 10, color: Colors.white),
+          ),
+        ),
+      ]),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -4135,7 +4379,7 @@ class _ProfilePanelState extends State<_ProfilePanel>
                   child: ListView(
                       padding: EdgeInsets.zero,
                       children: [
-                    // ── Header ─────────────────────────────────
+                    // ── Header — plain gradient + editable profile photo ──
                     Container(
                       padding: const EdgeInsets.all(20),
                       decoration: const BoxDecoration(
@@ -4144,31 +4388,14 @@ class _ProfilePanelState extends State<_ProfilePanel>
                           begin: Alignment.topLeft,
                           end: Alignment.bottomRight,
                         ),
-                        borderRadius: BorderRadius.vertical(
-                            top: Radius.circular(28)),
+                        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
                       ),
                       child: Row(children: [
-                        Container(
-                          width: 52, height: 52,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: Colors.white.withOpacity(0.2),
-                            border: Border.all(
-                                color: Colors.white, width: 2),
-                          ),
-                          child: Center(
-                            child: Text(_initials,
-                                style: const TextStyle(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.w900,
-                                    fontSize: 20)),
-                          ),
-                        ),
+                        _profileAvatar(),
                         const SizedBox(width: 14),
                         Expanded(
                           child: Column(
-                              crossAxisAlignment:
-                                  CrossAxisAlignment.start,
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(widget.userName,
                                     style: const TextStyle(
@@ -4179,8 +4406,7 @@ class _ProfilePanelState extends State<_ProfilePanel>
                                 Text(
                                   '${widget.plotCount} ${widget.plotCount == 1 ? 'Plot' : 'Plots'}',
                                   style: TextStyle(
-                                      color: Colors.white
-                                          .withOpacity(0.8),
+                                      color: Colors.white.withOpacity(0.8),
                                       fontWeight: FontWeight.w600,
                                       fontSize: 14),
                                 ),
@@ -4188,8 +4414,7 @@ class _ProfilePanelState extends State<_ProfilePanel>
                         ),
                         IconButton(
                           onPressed: _close,
-                          icon: const Icon(Icons.close,
-                              color: Colors.white, size: 22),
+                          icon: const Icon(Icons.close, color: Colors.white, size: 22),
                         ),
                       ]),
                     ),
@@ -4459,94 +4684,54 @@ class _ProfilePanelState extends State<_ProfilePanel>
                           ),
                         ),
                       ],
-
-                      // Register Face ID
-                      _settingRow(
-                        icon: Icons.face_retouching_natural_outlined,
-                        label: 'Register Face ID',
-                        trailing: Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 8, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: AppColors.primary.withOpacity(0.10),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Text(AppStrings.of(context).setUp,
-                              style: const TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w900,
-                                  color: AppColors.primary,
-                                  letterSpacing: 0.8)),
-                        ),
-                        onTap: () {
-                          widget.onClose();
-                          widget.onRegisterFace();
-                        },
-                      ),
                     ],
 
                     const SizedBox(height: 8),
 
-                    // ── Logout ──────────────────────────────────
+                    // ── Sign Out ──────────────────────────────────
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
-                      child: SizedBox(
-                        width: double.infinity,
-                        child: ElevatedButton(
-                          onPressed: widget.loggingOut
-                              ? null
-                              : widget.onLogout,
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: Colors.red.shade50,
-                            foregroundColor: Colors.red.shade700,
-                            elevation: 0,
-                            shape: RoundedRectangleBorder(
-                                borderRadius:
-                                    BorderRadius.circular(20)),
-                            padding: const EdgeInsets.symmetric(
-                                vertical: 14),
-                            side: BorderSide(
-                                color: Colors.red.shade200, width: 1),
-                          ),
-                          child: widget.loggingOut
-                              ? const SizedBox(
-                                  width: 20, height: 20,
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: widget.loggingOut ? null : widget.onLogout,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
+                          child: Row(children: [
+                            Icon(Icons.logout_rounded, size: 19, color: Colors.red.shade600),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(t.signOut,
+                                  style: TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w700,
+                                      color: Colors.red.shade600)),
+                            ),
+                            if (widget.loggingOut)
+                              SizedBox(width: 16, height: 16,
                                   child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                      color: Colors.red))
-                              : Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.center,
-                                  children: [
-                                    const Icon(Icons.logout, size: 18),
-                                    const SizedBox(width: 8),
-                                    Text(t.signOut,
-                                        style: const TextStyle(
-                                            fontWeight: FontWeight.w900,
-                                            fontSize: 15)),
-                                  ]),
+                                      strokeWidth: 2, color: Colors.red.shade600)),
+                          ]),
                         ),
                       ),
                     ),
 
                     // ── Delete Account ───────────────────────────
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 28),
-                      child: GestureDetector(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(12),
                         onTap: () => _confirmDeleteAccount(context),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Icon(Icons.delete_forever_rounded,
-                                size: 14, color: Colors.red.shade400),
-                            const SizedBox(width: 5),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
+                          child: Row(children: [
+                            Icon(Icons.delete_outline_rounded, size: 19, color: Colors.red.shade300),
+                            const SizedBox(width: 12),
                             Text('Delete Account',
                                 style: TextStyle(
-                                    fontSize: 14,
-                                    color: Colors.red.shade400,
+                                    fontSize: 15,
                                     fontWeight: FontWeight.w600,
-                                    decoration: TextDecoration.underline)),
-                          ],
+                                    color: Colors.red.shade300)),
+                          ]),
                         ),
                       ),
                     ),
@@ -5110,9 +5295,20 @@ class _WeatherForecastSheetState extends State<_WeatherForecastSheet> {
   // ── Forecast segmented control: 0 = Hourly, 1 = Weekly, 2 = Monthly ──
   int _forecastTab = 0;
 
+  // ── Live current-conditions snapshot ─────────────────────────────────
+  // widget.weather is only ever what was current the moment this sheet was
+  // opened — with no refresh, the temp/wind/humidity/solar numbers just
+  // froze there for as long as the sheet stayed open (the on-screen clock
+  // kept ticking, which made the frozen weather numbers next to it more
+  // noticeable, not less). This refetches periodically so they track
+  // real conditions instead.
+  late WeatherData _liveWeather;
+  Timer? _weatherRefreshTimer;
+
   @override
   void initState() {
     super.initState();
+    _liveWeather = widget.weather;
     final cached = EtComputeApi.peek(widget.plotName);
     if (cached != null) {
       _etMmPerDay = cached.etMmPerDay;
@@ -5123,6 +5319,19 @@ class _WeatherForecastSheetState extends State<_WeatherForecastSheet> {
     }
     _fetchHourlyWeather();
     _fetchDailyForecast();
+    _weatherRefreshTimer = Timer.periodic(
+        const Duration(minutes: 5), (_) => _refreshLiveWeather());
+  }
+
+  Future<void> _refreshLiveWeather() async {
+    final fresh = await WeatherService.fetchByCoords(widget.fieldLat, widget.fieldLon);
+    if (mounted && fresh != null) setState(() => _liveWeather = fresh);
+  }
+
+  @override
+  void dispose() {
+    _weatherRefreshTimer?.cancel();
+    super.dispose();
   }
 
   Future<void> _fetchEt() async {
@@ -5231,7 +5440,7 @@ class _WeatherForecastSheetState extends State<_WeatherForecastSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final w = widget.weather;
+    final w = _liveWeather;
     final h = MediaQuery.of(context).size.height;
     return Container(
       height: h * 0.92,
@@ -6287,12 +6496,59 @@ class _TodaysPlanIntroOverlayState extends State<_TodaysPlanIntroOverlay>
   static const double _cardW = 300;
   static const double _cardH = 300;
 
+  List<Map<String, dynamic>>? _liveTasks;
+
   @override
   void initState() {
     super.initState();
     _inCtrl  = AnimationController(vsync: this, duration: const Duration(milliseconds: 420))..forward();
     _outCtrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 480));
     _autoTimer = Timer(const Duration(seconds: 6), _dismiss);
+    _loadCachedPlan();
+  }
+
+  // Local-only read (no network) — if a live plan was already generated for
+  // today (e.g. Profile was opened earlier), show it here instead of the
+  // generic static preview. If nothing's cached yet, the static preview
+  // below stays as the fallback — this popup auto-dismisses in 6s, so it
+  // never waits on a network call or a Gemini round-trip.
+  Future<void> _loadCachedPlan() async {
+    final plot = widget.field?.plotNameForAnalysis.trim() ?? '';
+    if (plot.isEmpty) return;
+    final cached = await TodaysPlanService.peekCached(plot);
+    if (cached == null || cached.tasks.isEmpty || !mounted) return;
+    setState(() {
+      _liveTasks = cached.tasks.take(4).map((t) => {
+        'time': t.time,
+        'task': t.task,
+        'color': _categoryColor(t.category),
+        'icon': _categoryIcon(t.category),
+      }).toList();
+    });
+  }
+
+  Color _categoryColor(String cat) {
+    switch (cat) {
+      case 'Irrigation':   return const Color(0xFF0288D1);
+      case 'Nutrition':    return const Color(0xFF2E7D32);
+      case 'Pest Control': return const Color(0xFFD32F2F);
+      case 'Analytics':    return const Color(0xFF6A1B9A);
+      case 'Record':       return const Color(0xFF00838F);
+      case 'Monitoring':
+      default:             return const Color(0xFFF57C00);
+    }
+  }
+
+  IconData _categoryIcon(String cat) {
+    switch (cat) {
+      case 'Irrigation':   return Icons.water_drop_outlined;
+      case 'Nutrition':    return Icons.eco_outlined;
+      case 'Pest Control': return Icons.bug_report_outlined;
+      case 'Analytics':    return Icons.bar_chart_rounded;
+      case 'Record':       return Icons.edit_note_rounded;
+      case 'Monitoring':
+      default:             return Icons.wb_twilight_rounded;
+    }
   }
 
   @override
@@ -6313,6 +6569,9 @@ class _TodaysPlanIntroOverlayState extends State<_TodaysPlanIntroOverlay>
   }
 
   List<Map<String, dynamic>> _tasksPreview() {
+    if (_liveTasks != null && _liveTasks!.isNotEmpty) {
+      return _liveTasks!.take(3).toList();
+    }
     final crop = widget.field?.crop ?? 'Your Crop';
     return [
       {
@@ -6388,61 +6647,78 @@ class _TodaysPlanIntroOverlayState extends State<_TodaysPlanIntroOverlay>
 
   Widget _buildCard() {
     final tasks = _tasksPreview();
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(22),
-        boxShadow: [BoxShadow(
-            color: Colors.black.withOpacity(0.25),
-            blurRadius: 30, offset: const Offset(0, 12))],
-      ),
-      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          Container(width: 30, height: 30,
-              decoration: const BoxDecoration(color: Color(0xFF1B5E20), shape: BoxShape.circle),
-              child: const Center(child: Text('📋', style: TextStyle(fontSize: 15)))),
-          const SizedBox(width: 10),
-          const Expanded(child: Text("TODAY'S PLAN",
-              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900,
-                  color: AppColors.textDark, letterSpacing: 0.8))),
-          GestureDetector(onTap: _dismiss,
-              child: const Icon(Icons.close_rounded, size: 18, color: AppColors.textLight)),
-        ]),
-        const SizedBox(height: 4),
-        const Text('Your AI daily tasks are ready',
-            style: TextStyle(fontSize: 14, color: AppColors.textLight, fontWeight: FontWeight.w600)),
-        const SizedBox(height: 14),
-        ...tasks.map((t) => Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Container(width: 26, height: 26, margin: const EdgeInsets.only(top: 1),
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(22),
+            boxShadow: [BoxShadow(
+                color: Colors.black.withOpacity(0.25),
+                blurRadius: 30, offset: const Offset(0, 12))],
+          ),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Container(width: 30, height: 30,
+                  decoration: const BoxDecoration(color: Color(0xFF1B5E20), shape: BoxShape.circle),
+                  child: const Center(child: Text('📋', style: TextStyle(fontSize: 15)))),
+              const SizedBox(width: 10),
+              const Expanded(child: Text("TODAY'S PLAN",
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900,
+                      color: AppColors.textDark, letterSpacing: 0.8))),
+              GestureDetector(onTap: _dismiss,
+                  child: const Icon(Icons.close_rounded, size: 18, color: AppColors.textLight)),
+            ]),
+            const SizedBox(height: 4),
+            const Text('Your AI daily tasks are ready',
+                style: TextStyle(fontSize: 14, color: AppColors.textLight, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 14),
+            ...tasks.map((t) => Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Container(width: 26, height: 26, margin: const EdgeInsets.only(top: 1),
+                    decoration: BoxDecoration(
+                        color: (t['color'] as Color).withOpacity(0.12), shape: BoxShape.circle),
+                    child: Icon(t['icon'] as IconData, size: 14, color: t['color'] as Color)),
+                const SizedBox(width: 10),
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(t['time'] as String,
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: t['color'] as Color)),
+                  const SizedBox(height: 2),
+                  Text(t['task'] as String,
+                      style: const TextStyle(fontSize: 14, color: AppColors.textDark, height: 1.3)),
+                ])),
+              ]),
+            )),
+            const SizedBox(height: 4),
+            GestureDetector(
+              onTap: _dismiss,
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(vertical: 10),
                 decoration: BoxDecoration(
-                    color: (t['color'] as Color).withOpacity(0.12), shape: BoxShape.circle),
-                child: Icon(t['icon'] as IconData, size: 14, color: t['color'] as Color)),
-            const SizedBox(width: 10),
-            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(t['time'] as String,
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: t['color'] as Color)),
-              const SizedBox(height: 2),
-              Text(t['task'] as String,
-                  style: const TextStyle(fontSize: 14, color: AppColors.textDark, height: 1.3)),
-            ])),
+                    color: AppColors.primary.withOpacity(0.08), borderRadius: BorderRadius.circular(12)),
+                child: const Center(child: Text('View full plan in Profile',
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppColors.primary))),
+              ),
+            ),
           ]),
-        )),
-        const SizedBox(height: 4),
-        GestureDetector(
-          onTap: _dismiss,
-          child: Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(vertical: 10),
-            decoration: BoxDecoration(
-                color: AppColors.primary.withOpacity(0.08), borderRadius: BorderRadius.circular(12)),
-            child: const Center(child: Text('View full plan in Profile',
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppColors.primary))),
+        ),
+        // Small mascot GIF, background removed — peeks above the card so it
+        // doesn't collide with the header row or the close button.
+        Positioned(
+          top: -92, right: -14,
+          child: IgnorePointer(
+            child: Image.asset(
+              'assets/images/animals/male_chicken.gif',
+              width: 192,
+              errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+            ),
           ),
         ),
-      ]),
+      ],
     );
   }
 }
@@ -6479,56 +6755,71 @@ class _TodaysPlanSectionState extends State<_TodaysPlanSection> {
     });
   }
 
-  // AI-generated tasks derived from field data (deterministic, no network call)
-  List<Map<String, dynamic>> _generateTasks() {
-    final crop   = widget.field?.crop ?? 'Your Crop';
-    final today  = DateTime.now();
-    final dow    = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][today.weekday - 1];
+  TodaysPlanResult? _result;
+  bool _loading = true;
+  String? _error;
 
-    return [
-      {
-        'icon': '🌅',
-        'time': '6:00 AM',
-        'task': 'Morning field walk — inspect $crop for pest signs',
-        'cat': 'Monitoring',
-        'color': const Color(0xFFF57C00),
-      },
-      {
-        'icon': '💧',
-        'time': '7:00 AM',
-        'task': 'Check soil moisture at root zone before irrigation decision',
-        'cat': 'Irrigation',
-        'color': const Color(0xFF0288D1),
-      },
-      {
-        'icon': '🌿',
-        'time': '9:00 AM',
-        'task': 'Foliar spray window open — low wind, optimal humidity',
-        'cat': 'Nutrition',
-        'color': const Color(0xFF2E7D32),
-      },
-      {
-        'icon': '📊',
-        'time': '11:00 AM',
-        'task': 'Review satellite NDVI update for $crop growth stage',
-        'cat': 'Analytics',
-        'color': const Color(0xFF6A1B9A),
-      },
-      {
-        'icon': '🌤',
-        'time': '4:00 PM',
-        'task': '$dow evening — record crop observations in field log',
-        'cat': 'Record',
-        'color': const Color(0xFF00838F),
-      },
-    ];
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(covariant _TodaysPlanSection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.field?.plotNameForAnalysis != widget.field?.plotNameForAnalysis) {
+      _load();
+    }
+  }
+
+  Future<void> _load({bool forceRefresh = false}) async {
+    final field = widget.field;
+    if (field == null) {
+      if (mounted) setState(() { _loading = false; _result = null; _error = null; });
+      return;
+    }
+    setState(() { _loading = true; _error = null; });
+    try {
+      final result = await TodaysPlanService.generate(field: field, forceRefresh: forceRefresh);
+      if (mounted) setState(() { _result = result; _loading = false; });
+    } catch (_) {
+      if (mounted) setState(() { _error = "Couldn't build today's plan — check your connection."; _loading = false; });
+    }
+  }
+
+  Color _categoryColor(String cat) {
+    switch (cat) {
+      case 'Irrigation':   return const Color(0xFF0288D1);
+      case 'Nutrition':    return const Color(0xFF2E7D32);
+      case 'Pest Control': return const Color(0xFFD32F2F);
+      case 'Analytics':    return const Color(0xFF6A1B9A);
+      case 'Record':       return const Color(0xFF00838F);
+      case 'Monitoring':
+      default:             return const Color(0xFFF57C00);
+    }
+  }
+
+  // Live, field-specific tasks — built from real-time soil/water/pest/NPK/
+  // weather data and worded by Gemini (see TodaysPlanService), converted to
+  // the Map shape _taskTile() already renders.
+  List<Map<String, dynamic>> _tasksFromResult() {
+    final result = _result;
+    if (result == null) return [];
+    return result.tasks.map((t) => {
+      'icon': t.emoji,
+      'time': t.time,
+      'task': t.task,
+      'cat': t.category,
+      'color': _categoryColor(t.category),
+    }).toList();
   }
 
   @override
   Widget build(BuildContext context) {
     // Import applied recs from insights screen global store
     final applied = appliedRecommendations;
-    final tasks   = _generateTasks();
+    final tasks   = _tasksFromResult();
     final hasApplied = applied.isNotEmpty;
 
     return Padding(
@@ -6549,6 +6840,22 @@ class _TodaysPlanSectionState extends State<_TodaysPlanSection> {
               fontSize: 12, fontWeight: FontWeight.w900,
               color: AppColors.textLight, letterSpacing: 1.5)),
           const Spacer(),
+          GestureDetector(
+            onTap: _loading ? null : () => _load(forceRefresh: true),
+            child: Container(
+              width: 26, height: 26,
+              margin: const EdgeInsets.only(right: 6),
+              decoration: BoxDecoration(
+                color: const Color(0xFF2E7D32).withOpacity(0.08),
+                shape: BoxShape.circle,
+              ),
+              child: _loading
+                  ? const Padding(
+                      padding: EdgeInsets.all(6),
+                      child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF2E7D32)))
+                  : const Icon(Icons.refresh_rounded, size: 16, color: Color(0xFF2E7D32)),
+            ),
+          ),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
             decoration: BoxDecoration(
@@ -6556,15 +6863,60 @@ class _TodaysPlanSectionState extends State<_TodaysPlanSection> {
               borderRadius: BorderRadius.circular(8),
             ),
             child: Text(
-              '${applied.length + tasks.length} tasks',
+              _loading ? '...' : '${applied.length + tasks.length} tasks',
               style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700,
                   color: Color(0xFF2E7D32)),
             ),
           ),
         ]),
+        if (!_loading && _result != null) ...[
+          const SizedBox(height: 6),
+          Row(children: [
+            Icon(_result!.aiGenerated ? Icons.auto_awesome : Icons.insights_rounded,
+                size: 12, color: Colors.grey.shade500),
+            const SizedBox(width: 5),
+            Text(
+              _result!.aiGenerated
+                  ? 'AI-personalized from your field\'s live data'
+                  : 'Built from live field data',
+              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: Colors.grey.shade500),
+            ),
+          ]),
+        ],
         const SizedBox(height: 10),
 
-        Container(
+        if (_loading)
+          Container(
+            padding: const EdgeInsets.symmetric(vertical: 28),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: const Color(0xFF2E7D32).withOpacity(0.15)),
+            ),
+            child: const Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+              CircularProgressIndicator(color: Color(0xFF2E7D32), strokeWidth: 2.4),
+              SizedBox(height: 12),
+              Text('Reading soil, water, pest & weather data…',
+                  style: TextStyle(fontSize: 13, color: AppColors.textLight, fontWeight: FontWeight.w600)),
+            ])),
+          )
+        else if (_error != null)
+          Container(
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: const Color(0xFF2E7D32).withOpacity(0.15)),
+            ),
+            child: Column(children: [
+              Text(_error!, textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 13, color: AppColors.textLight, fontWeight: FontWeight.w600)),
+              const SizedBox(height: 10),
+              TextButton(onPressed: () => _load(forceRefresh: true), child: const Text('Try again')),
+            ]),
+          )
+        else
+          Container(
           decoration: BoxDecoration(
             color: Colors.white,
             borderRadius: BorderRadius.circular(18),
@@ -8322,6 +8674,57 @@ class _FabItem extends StatelessWidget {
 // ═══════════════════════════════════════════════════════════════════════════
 //  GEE tiles clipped to field — stable on zoom/pan using reactive MapCamera
 // ═══════════════════════════════════════════════════════════════════════════
+// A horizontal "AI scanning" beam that sweeps top-to-bottom across a
+// field's bounding box while a Farm Status layer is loading. Built with
+// plain geographic-coordinate PolylineLayers (not manual screen-space
+// projection) so it inherits flutter_map's own correct handling of
+// rotation/zoom automatically, the same way the fence polylines do.
+class _FieldScanSweep extends StatelessWidget {
+  final List<LatLng> polygon;
+  final Animation<double> animation;
+  const _FieldScanSweep({required this.polygon, required this.animation});
+
+  @override
+  Widget build(BuildContext context) {
+    if (polygon.length < 3) return const SizedBox.shrink();
+    final lats = polygon.map((p) => p.latitude);
+    final lngs = polygon.map((p) => p.longitude);
+    final minLat = lats.reduce(min), maxLat = lats.reduce(max);
+    final minLng = lngs.reduce(min), maxLng = lngs.reduce(max);
+    final latSpan = (maxLat - minLat).clamp(0.000001, double.infinity);
+    final lngSpan = (maxLng - minLng).clamp(0.000001, double.infinity);
+
+    return AnimatedBuilder(
+      animation: animation,
+      builder: (context, _) {
+        // 0..1 sweep progress, top to bottom, full range each cycle
+        final t = animation.value;
+        final beamLat = maxLat - latSpan * t;
+        // A continuously-advancing phase (wall-clock, not tied to the
+        // sweep's own 0..1 reset) so the wave shimmers smoothly regardless
+        // of where the sweep currently is in its cycle.
+        final phase = DateTime.now().millisecondsSinceEpoch / 220.0;
+        final amplitude = latSpan * 0.012;
+        const pointCount = 28;
+        final wavyPoints = List.generate(pointCount + 1, (i) {
+          final frac = i / pointCount;
+          final lng = minLng + lngSpan * frac;
+          final wave = amplitude * sin((frac * 3 * 2 * pi) + phase);
+          return LatLng(beamLat + wave, lng);
+        });
+        return PolylineLayer(polylines: [
+          // Soft white glow, wide and faint
+          Polyline(points: wavyPoints, color: Colors.white.withOpacity(0.18), strokeWidth: 12.0),
+          Polyline(points: wavyPoints, color: Colors.white.withOpacity(0.35), strokeWidth: 6.0),
+          // Bright white core
+          Polyline(points: wavyPoints, color: Colors.white, strokeWidth: 2.2),
+        ]);
+      },
+    );
+  }
+}
+
+
 class _FieldGeeTileOverlay extends StatelessWidget {
   final MapController mapController;
   final String urlTemplate;
@@ -8629,6 +9032,16 @@ class _PathLogTile extends StatelessWidget {
                       fontSize: 13,
                       color: AppColors.textLight,
                       fontWeight: FontWeight.w500)),
+              if (entry.note.isNotEmpty) ...[
+                const SizedBox(height: 3),
+                Text(entry.note,
+                    style: const TextStyle(
+                        fontSize: 12.5,
+                        color: AppColors.textLight,
+                        fontStyle: FontStyle.italic),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis),
+              ],
             ],
           )),
           const SizedBox(width: 8),
@@ -8778,6 +9191,17 @@ class _PathMapViewer extends StatelessWidget {
                       style: TextStyle(
                           color: Colors.white.withOpacity(0.6),
                           fontSize: 13)),
+                  if (entry.note.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Text(entry.note,
+                          style: TextStyle(
+                              color: Colors.white.withOpacity(0.75),
+                              fontSize: 12.5,
+                              fontStyle: FontStyle.italic),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis),
+                    ),
                 ])),
                 // Distance badge
                 Container(
