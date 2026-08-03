@@ -13,6 +13,7 @@ class PathLogEntry {
   final double distanceM;       // total path length in metres
   final List<List<double>> points; // [[lat,lng], ...]
   final String label;           // e.g. "Tractor Path 1", "Distance 2"
+  final String note;            // optional user note attached to the path
 
   const PathLogEntry({
     required this.id,
@@ -20,6 +21,7 @@ class PathLogEntry {
     required this.distanceM,
     required this.points,
     required this.label,
+    this.note = '',
   });
 
   Map<String, dynamic> toJson() => {
@@ -28,6 +30,7 @@ class PathLogEntry {
     'distanceM':  distanceM,
     'points':     points,
     'label':      label,
+    'note':       note,
   };
 
   factory PathLogEntry.fromJson(Map<String, dynamic> j) => PathLogEntry(
@@ -38,6 +41,7 @@ class PathLogEntry {
         .map((p) => (p as List).map((v) => (v as num).toDouble()).toList())
         .toList(),
     label:      j['label'] as String,
+    note:       j['note'] as String? ?? '',
   );
 
   String get formattedDistance {
