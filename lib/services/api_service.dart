@@ -1648,6 +1648,34 @@ class ApiService {
     }
     return jsonDecode(r.body) as Map<String, dynamic>;
   }
+
+  // ─────────────────────────────────────────────────────────────────
+  // TODAY'S PLAN
+  // ─────────────────────────────────────────────────────────────────
+  static Future<Map<String, dynamic>?> getTodaysPlan({
+    required String plotName,
+    required String crop,
+    required double lat,
+    required double lon,
+  }) async {
+    try {
+      final uri = Uri.parse('$baseUrl/todays-plan/').replace(
+        queryParameters: {
+          'plot_name': plotName,
+          'crop': crop,
+          'lat': lat.toString(),
+          'lon': lon.toString(),
+        },
+      );
+      final res = await http.get(uri, headers: _authHeaders)
+          .timeout(const Duration(seconds: 20));
+      if (res.statusCode == 200) {
+        final body = jsonDecode(res.body);
+        if (body is Map<String, dynamic>) return body;
+      }
+    } catch (_) {}
+    return null;
+  }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -2946,35 +2974,5 @@ class TransportService {
     final data = j['data'] as Map<String,dynamic>?;
     _token   = data?['access']  as String? ?? j['access']  as String?;
     _refresh = data?['refresh'] as String? ?? j['refresh'] as String?;
-  }
-
-  // ─────────────────────────────────────────────────────────────────
-  // TODAY'S PLAN
-  // ─────────────────────────────────────────────────────────────────
-  static Future<Map<String, dynamic>?> getTodaysPlan({
-    required String plotName,
-    required String crop,
-    required double lat,
-    required double lon,
-  }) async {
-    try {
-      final uri = Uri.parse('$baseUrl/todays-plan/').replace(
-        queryParameters: {
-          'plot_name': plotName,
-          'crop': crop,
-          'lat': lat.toString(),
-          'lon': lon.toString(),
-        },
-      );
-      final hdrs = Map<String, String>.from(_headers);
-      if (accessToken != null) hdrs['Authorization'] = 'Bearer $accessToken';
-      final res = await http.get(uri, headers: hdrs)
-          .timeout(const Duration(seconds: 20));
-      if (res.statusCode == 200) {
-        final body = jsonDecode(res.body);
-        if (body is Map<String, dynamic>) return body;
-      }
-    } catch (_) {}
-    return null;
   }
 }
