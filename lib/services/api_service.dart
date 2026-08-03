@@ -2947,7 +2947,6 @@ class TransportService {
     _token   = data?['access']  as String? ?? j['access']  as String?;
     _refresh = data?['refresh'] as String? ?? j['refresh'] as String?;
   }
-}
 
   // ─────────────────────────────────────────────────────────────────
   // TODAY'S PLAN
@@ -2967,9 +2966,9 @@ class TransportService {
           'lon': lon.toString(),
         },
       );
-      final headers = Map<String, String>.from(_headers);
-      if (accessToken != null) headers['Authorization'] = 'Bearer $accessToken';
-      final res = await http.get(uri, headers: headers)
+      final hdrs = Map<String, String>.from(_headers);
+      if (accessToken != null) hdrs['Authorization'] = 'Bearer $accessToken';
+      final res = await http.get(uri, headers: hdrs)
           .timeout(const Duration(seconds: 20));
       if (res.statusCode == 200) {
         final body = jsonDecode(res.body);
@@ -2978,3 +2977,4 @@ class TransportService {
     } catch (_) {}
     return null;
   }
+}

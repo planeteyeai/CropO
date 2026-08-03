@@ -40,8 +40,13 @@ class PlanTask {
 class TodaysPlanResult {
   final List<PlanTask> tasks;
   final String date; // yyyy-MM-dd the plan was generated for
+  final bool aiGenerated;
 
-  const TodaysPlanResult({required this.tasks, required this.date});
+  const TodaysPlanResult({
+    required this.tasks,
+    required this.date,
+    this.aiGenerated = false,
+  });
 
   factory TodaysPlanResult.fromJson(Map<String, dynamic> j) {
     final rawTasks = j['tasks'] as List? ?? [];
@@ -50,13 +55,15 @@ class TodaysPlanResult {
           .whereType<Map<String, dynamic>>()
           .map(PlanTask.fromJson)
           .toList(),
-      date: j['date'] as String? ?? '',
+      date:        j['date']         as String? ?? '',
+      aiGenerated: j['ai_generated'] as bool?   ?? false,
     );
   }
 
   Map<String, dynamic> toJson() => {
-        'tasks': tasks.map((t) => t.toJson()).toList(),
-        'date':  date,
+        'tasks':        tasks.map((t) => t.toJson()).toList(),
+        'date':         date,
+        'ai_generated': aiGenerated,
       };
 }
 
@@ -117,7 +124,10 @@ class TodaysPlanService {
             .whereType<Map<String, dynamic>>()
             .map(PlanTask.fromJson)
             .toList();
-        return TodaysPlanResult(tasks: tasks, date: today);
+        return TodaysPlanResult(
+            tasks: tasks,
+            date: today,
+            aiGenerated: raw['ai_generated'] as bool? ?? true);
       }
     } catch (_) {
       // fall through to default
