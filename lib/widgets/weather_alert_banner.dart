@@ -373,7 +373,7 @@ class _WeatherAlertBannerState extends State<WeatherAlertBanner>
                                     style: TextStyle(
                                         color: alert.accent,
                                         fontWeight: FontWeight.w900,
-                                        fontSize: 12.5,
+                                        fontSize: 14,
                                         letterSpacing: 0.2)),
                               ),
                               // Alert count indicator dots
@@ -399,7 +399,7 @@ class _WeatherAlertBannerState extends State<WeatherAlertBanner>
                             Text(alert.message,
                                 style: TextStyle(
                                     color: alert.accent.withOpacity(0.82),
-                                    fontSize: 11.5,
+                                    fontSize: 14,
                                     height: 1.38)),
                           ]),
                         ),

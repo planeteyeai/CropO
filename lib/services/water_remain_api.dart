@@ -68,6 +68,15 @@ class WaterBalanceApi {
     }
 
     final json = jsonDecode(body) as Map<String, dynamic>;
+    dev.log('◄ /water-remain-per-day response: '
+        'total_water_remain_liters=${json['total_water_remain_liters']}, '
+        'total_eto_loss_liters=${json['total_eto_loss_liters']}, '
+        'total_water_volume_liters=${json['total_water_volume_liters']}, '
+        'days=${(json['time_series'] as List?)?.length ?? 0}');
+    if ((json['time_series'] as List?)?.isNotEmpty == true) {
+      final lastDay = (json['time_series'] as List).last as Map<String, dynamic>;
+      dev.log('◄ last day raw entry: $lastDay');
+    }
     return WaterRemainResult.fromJson(json);
   }
 

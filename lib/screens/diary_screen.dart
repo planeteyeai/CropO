@@ -106,7 +106,7 @@ class _DiaryScreenState extends State<DiaryScreen> {
               Text('Personal Diary', style: TextStyle(
                   fontSize: 18, fontWeight: FontWeight.w900, color: Colors.white)),
               Text('Everything the app has recorded, automatically',
-                  style: TextStyle(fontSize: 11.5, color: Colors.white70)),
+                  style: TextStyle(fontSize: 14, color: Colors.white70)),
             ])),
             IconButton(onPressed: _confirmClear,
                 icon: const Icon(Icons.delete_outline_rounded, color: Colors.white)),
@@ -154,12 +154,12 @@ class _DiaryScreenState extends State<DiaryScreen> {
                         Icon(Icons.menu_book_rounded, size: 48, color: Colors.grey.shade300),
                         const SizedBox(height: 12),
                         Text('Nothing recorded yet',
-                            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: Colors.grey.shade500)),
+                            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: Colors.grey.shade500)),
                         const SizedBox(height: 4),
                         Text('As you use the app — check soil data, record a path, apply a\n'
                             'recommendation — it\'ll show up here automatically.',
                             textAlign: TextAlign.center,
-                            style: TextStyle(fontSize: 12, color: Colors.grey.shade400, height: 1.5)),
+                            style: TextStyle(fontSize: 14, color: Colors.grey.shade400, height: 1.5)),
                       ]),
                     ))
                   : ListView.builder(
@@ -172,7 +172,7 @@ class _DiaryScreenState extends State<DiaryScreen> {
                           Padding(
                             padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
                             child: Text(day, style: const TextStyle(
-                                fontSize: 12, fontWeight: FontWeight.w900,
+                                fontSize: 14, fontWeight: FontWeight.w900,
                                 color: _green, letterSpacing: 0.5)),
                           ),
                           ...dayEntries.map(_entryTile),
@@ -198,7 +198,7 @@ class _DiaryScreenState extends State<DiaryScreen> {
             borderRadius: BorderRadius.circular(20),
             border: Border.all(color: selected ? color : Colors.grey.shade300),
           ),
-          child: Text(label, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700,
+          child: Text(label, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700,
               color: selected ? Colors.white : Colors.grey.shade600)),
         ),
       ),
@@ -223,12 +223,12 @@ class _DiaryScreenState extends State<DiaryScreen> {
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
             Expanded(child: Text(e.title, style: const TextStyle(
-                fontSize: 13, fontWeight: FontWeight.w800, color: Color(0xFF1A1A2E)))),
-            Text(e.formattedTime, style: TextStyle(fontSize: 10.5, color: Colors.grey.shade400)),
+                fontSize: 14, fontWeight: FontWeight.w800, color: Color(0xFF1A1A2E)))),
+            Text(e.formattedTime, style: TextStyle(fontSize: 13, color: Colors.grey.shade400)),
           ]),
           if (e.detail.isNotEmpty) ...[
             const SizedBox(height: 3),
-            Text(e.detail, style: TextStyle(fontSize: 11.5, color: Colors.grey.shade600, height: 1.4)),
+            Text(e.detail, style: TextStyle(fontSize: 14, color: Colors.grey.shade600, height: 1.4)),
           ],
         ])),
       ]),

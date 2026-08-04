@@ -72,7 +72,7 @@ class _AiRecommendationCentreState extends State<AiRecommendationCentre>
               indicatorColor: const Color(0xFF7B1FA2),
               indicatorWeight: 3,
               labelStyle: const TextStyle(
-                  fontSize: 11, fontWeight: FontWeight.w900,
+                  fontSize: 13, fontWeight: FontWeight.w900,
                   letterSpacing: 0.8),
               unselectedLabelColor: Colors.white30,
               labelColor: const Color(0xFFCE93D8),
@@ -162,7 +162,7 @@ class _Header extends StatelessWidget {
               style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900,
                   color: Colors.white, letterSpacing: 0.2)),
           Text(field.name,
-              style: const TextStyle(fontSize: 10, color: Colors.white38)),
+              style: const TextStyle(fontSize: 12, color: Colors.white38)),
         ]),
         const Spacer(),
         Container(
@@ -174,7 +174,7 @@ class _Header extends StatelessWidget {
                 color: const Color(0xFF7B1FA2).withOpacity(0.4)),
           ),
           child: Text(field.crop,
-              style: const TextStyle(fontSize: 9, fontWeight: FontWeight.w800,
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800,
                   color: Color(0xFFCE93D8))),
         ),
       ]),
@@ -280,7 +280,7 @@ class _AlertsTabState extends State<_AlertsTab> {
                   color: Colors.white)),
           const SizedBox(height: 6),
           Text('Your ${widget.field.name} field looks healthy.',
-              style: const TextStyle(fontSize: 12, color: Colors.white38)),
+              style: const TextStyle(fontSize: 14, color: Colors.white38)),
         ]),
       );
     }
@@ -322,12 +322,12 @@ class _AlertsTabState extends State<_AlertsTab> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                     Text(a.title,
-                        style: const TextStyle(fontSize: 13,
+                        style: const TextStyle(fontSize: 14,
                             fontWeight: FontWeight.w900, color: Colors.white)),
                     const SizedBox(height: 2),
                     Text(a.timeAgo,
                         style: const TextStyle(
-                            fontSize: 10, color: Colors.white38)),
+                            fontSize: 12, color: Colors.white38)),
                   ]),
                 ),
                 Container(
@@ -339,7 +339,7 @@ class _AlertsTabState extends State<_AlertsTab> {
                     border: Border.all(color: sColor.withOpacity(0.5)),
                   ),
                   child: Text(a.severity.toUpperCase(),
-                      style: TextStyle(fontSize: 8,
+                      style: TextStyle(fontSize: 11,
                           fontWeight: FontWeight.w900,
                           color: sColor, letterSpacing: 0.8)),
                 ),
@@ -350,7 +350,7 @@ class _AlertsTabState extends State<_AlertsTab> {
             Padding(
               padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
               child: Text(a.message,
-                  style: TextStyle(fontSize: 12,
+                  style: TextStyle(fontSize: 14,
                       color: Colors.white.withOpacity(0.72), height: 1.45)),
             ),
 
@@ -367,7 +367,7 @@ class _AlertsTabState extends State<_AlertsTab> {
                       size: 13, color: Color(0xFFCE93D8)),
                   const SizedBox(width: 5),
                   const Text('AI Recommendation',
-                      style: TextStyle(fontSize: 10,
+                      style: TextStyle(fontSize: 12,
                           fontWeight: FontWeight.w900,
                           color: Color(0xFFCE93D8), letterSpacing: 0.5)),
                   const Spacer(),
@@ -384,7 +384,7 @@ class _AlertsTabState extends State<_AlertsTab> {
                               color: const Color(0xFF7B1FA2).withOpacity(0.4)),
                         ),
                         child: const Text('Get Advice',
-                            style: TextStyle(fontSize: 9,
+                            style: TextStyle(fontSize: 12,
                                 fontWeight: FontWeight.w800,
                                 color: Color(0xFFCE93D8))),
                       ),
@@ -398,7 +398,7 @@ class _AlertsTabState extends State<_AlertsTab> {
                             strokeWidth: 2, color: Color(0xFFCE93D8))),
                     SizedBox(width: 10),
                     Text('Asking AI...',
-                        style: TextStyle(fontSize: 11,
+                        style: TextStyle(fontSize: 13,
                             color: Colors.white38)),
                   ])
                 else if (rec != null)
@@ -411,13 +411,13 @@ class _AlertsTabState extends State<_AlertsTab> {
                           color: const Color(0xFF7B1FA2).withOpacity(0.2)),
                     ),
                     child: Text(rec,
-                        style: TextStyle(fontSize: 12,
+                        style: TextStyle(fontSize: 14,
                             color: Colors.white.withOpacity(0.85),
                             height: 1.5)),
                   )
                 else
                   Text('Tap "Get Advice" for AI recommendation',
-                      style: TextStyle(fontSize: 11,
+                      style: TextStyle(fontSize: 13,
                           color: Colors.white.withOpacity(0.25),
                           fontStyle: FontStyle.italic)),
               ]),
@@ -565,7 +565,7 @@ class _ChatTabState extends State<_ChatTab> {
                               color: Color(0xFFCE93D8))),
                       const SizedBox(width: 8),
                       Text('Thinking...',
-                          style: TextStyle(fontSize: 11,
+                          style: TextStyle(fontSize: 13,
                               color: Colors.white.withOpacity(0.5))),
                     ]),
                   ),
@@ -595,7 +595,7 @@ class _ChatTabState extends State<_ChatTab> {
                     ),
                   ),
                   child: Text(m.text,
-                      style: TextStyle(fontSize: 13,
+                      style: TextStyle(fontSize: 14,
                           color: Colors.white.withOpacity(0.88),
                           height: 1.45)),
                 ),
@@ -623,7 +623,7 @@ class _ChatTabState extends State<_ChatTab> {
                   border: Border.all(color: Colors.white12),
                 ),
                 child: Text(s,
-                    style: const TextStyle(fontSize: 11,
+                    style: const TextStyle(fontSize: 13,
                         color: Colors.white60)),
               ),
             )).toList(),
@@ -649,10 +649,10 @@ class _ChatTabState extends State<_ChatTab> {
               ),
               child: TextField(
                 controller: _ctrl,
-                style: const TextStyle(fontSize: 13, color: Colors.white),
+                style: const TextStyle(fontSize: 14, color: Colors.white),
                 decoration: const InputDecoration(
                   hintText: 'Ask anything about your field...',
-                  hintStyle: TextStyle(color: Colors.white30, fontSize: 12),
+                  hintStyle: TextStyle(color: Colors.white30, fontSize: 14),
                   border: InputBorder.none,
                   contentPadding: EdgeInsets.symmetric(
                       horizontal: 14, vertical: 10),
@@ -858,7 +858,7 @@ class _VisionTabState extends State<_VisionTab> {
                       color: Colors.white24, size: 36),
                   SizedBox(height: 8),
                   Text('Initialising camera...',
-                      style: TextStyle(color: Colors.white38, fontSize: 11)),
+                      style: TextStyle(color: Colors.white38, fontSize: 13)),
                 ]),
               ),
 
@@ -874,7 +874,7 @@ class _VisionTabState extends State<_VisionTab> {
                       const SizedBox(height: 12),
                       Text('Gemini Vision analysing...',
                           style: TextStyle(color: Colors.white.withOpacity(0.7),
-                              fontSize: 12)),
+                              fontSize: 14)),
                     ]),
                   ),
                 ),
@@ -902,7 +902,7 @@ class _VisionTabState extends State<_VisionTab> {
                         color: Colors.white, size: 14),
                     SizedBox(width: 6),
                     Text('Analyse',
-                        style: TextStyle(fontSize: 12,
+                        style: TextStyle(fontSize: 14,
                             fontWeight: FontWeight.w800, color: Colors.white)),
                   ]),
                 ),
@@ -917,7 +917,7 @@ class _VisionTabState extends State<_VisionTab> {
         child: _results.isEmpty
             ? Center(
                 child: Text('Point camera at your field and tap Analyse',
-                    style: TextStyle(fontSize: 12,
+                    style: TextStyle(fontSize: 14,
                         color: Colors.white.withOpacity(0.3)),
                     textAlign: TextAlign.center),
               )
@@ -943,20 +943,20 @@ class _VisionTabState extends State<_VisionTab> {
                             size: 13, color: Color(0xFFCE93D8)),
                         const SizedBox(width: 5),
                         const Text('Vision Analysis',
-                            style: TextStyle(fontSize: 10,
+                            style: TextStyle(fontSize: 12,
                                 fontWeight: FontWeight.w900,
                                 color: Color(0xFFCE93D8))),
                         const Spacer(),
                         Text(
                           '${r.timestamp.hour.toString().padLeft(2,'0')}:'
                           '${r.timestamp.minute.toString().padLeft(2,'0')}',
-                          style: const TextStyle(fontSize: 9,
+                          style: const TextStyle(fontSize: 12,
                               color: Colors.white30),
                         ),
                       ]),
                       const SizedBox(height: 10),
                       Text(r.analysis,
-                          style: TextStyle(fontSize: 12.5,
+                          style: TextStyle(fontSize: 14,
                               color: Colors.white.withOpacity(0.82),
                               height: 1.5)),
                     ]),

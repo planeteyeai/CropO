@@ -675,13 +675,13 @@ class _MapPlotScreenState extends State<MapPlotScreen>
                 focusNode: _searchFocus,
                 onChanged: _onSearchChanged,
                 style: const TextStyle(
-                    fontSize: 14,
+                    fontSize: 15,
                     fontWeight: FontWeight.w600,
                     color: Color(0xFF111111)),
                 decoration: InputDecoration(
                   hintText: 'Search village, city, district...',
                   hintStyle: TextStyle(
-                      fontSize: 13,
+                      fontSize: 14,
                       color: Colors.grey.shade400,
                       fontWeight: FontWeight.w500),
                   border: InputBorder.none,
@@ -813,13 +813,13 @@ class _MapPlotScreenState extends State<MapPlotScreen>
                                             children: [
                                           Text('Use My Current Location',
                                               style: TextStyle(
-                                                  fontSize: 13,
+                                                  fontSize: 14,
                                                   fontWeight: FontWeight.w700,
                                                   color: AppColors.primary)),
                                           SizedBox(height: 2),
                                           Text('Navigate map to your GPS position',
                                               style: TextStyle(
-                                                  fontSize: 11,
+                                                  fontSize: 13,
                                                   color: Color(0xFF888888),
                                                   fontWeight:
                                                       FontWeight.w500)),
@@ -987,14 +987,14 @@ class _MapPlotScreenState extends State<MapPlotScreen>
                         children: [
                       Text(widget.title,
                           style: const TextStyle(
-                              fontSize: 14,
+                              fontSize: 15,
                               fontWeight: FontWeight.w900,
                               color: Colors.white,
                               letterSpacing: 0.3)),
                       const SizedBox(height: 2),
                       Text(_statusText,
                           style: TextStyle(
-                              fontSize: 11,
+                              fontSize: 13,
                               fontWeight: FontWeight.w600,
                               color: Colors.white.withOpacity(0.7))),
                     ]),
@@ -1015,7 +1015,7 @@ class _MapPlotScreenState extends State<MapPlotScreen>
                     child: Text(
                       '${_pts.length} pts',
                       style: TextStyle(
-                          fontSize: 12,
+                          fontSize: 14,
                           fontWeight: FontWeight.w900,
                           color: _canFinish
                               ? AppColors.accent
@@ -1053,7 +1053,7 @@ class _MapPlotScreenState extends State<MapPlotScreen>
                       style: TextStyle(
                           color: Colors.white,
                           fontWeight: FontWeight.w700,
-                          fontSize: 13)),
+                          fontSize: 14)),
                 ]),
               ),
             ),
@@ -1089,7 +1089,7 @@ class _MapPlotScreenState extends State<MapPlotScreen>
                             style: TextStyle(
                                 color: Colors.white,
                                 fontWeight: FontWeight.w700,
-                                fontSize: 12)),
+                                fontSize: 14)),
                       ]),
                     ),
                   ),
@@ -1138,11 +1138,11 @@ class _MapPlotScreenState extends State<MapPlotScreen>
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('⚠️', style: TextStyle(fontSize: 12)),
+                    const Text('⚠️', style: TextStyle(fontSize: 14)),
                     const SizedBox(width: 6),
                     Flexible(child: Text(_detectError!,
                         style: const TextStyle(
-                            color: Colors.white, fontSize: 10.5,
+                            color: Colors.white, fontSize: 13,
                             fontWeight: FontWeight.w600, height: 1.4),
                         maxLines: 5)),
                   ],
@@ -1198,7 +1198,7 @@ class _MapPlotScreenState extends State<MapPlotScreen>
                               : 'Auto-detect',
                           style: const TextStyle(
                             color: Colors.white,
-                            fontSize: 12,
+                            fontSize: 14,
                             fontWeight: FontWeight.w800,
                           ),
                         ),
@@ -1226,11 +1226,11 @@ class _MapPlotScreenState extends State<MapPlotScreen>
                     const SizedBox(height: 14),
                     const Text('Detecting field boundary…',
                         style: TextStyle(color: Colors.white,
-                            fontWeight: FontWeight.w700, fontSize: 13)),
+                            fontWeight: FontWeight.w700, fontSize: 14)),
                     const SizedBox(height: 4),
                     Text('AI analysis in progress',
                         style: TextStyle(color: Colors.white.withOpacity(0.6),
-                            fontSize: 11)),
+                            fontSize: 13)),
                   ]),
                 ),
               ),
@@ -1331,7 +1331,7 @@ class _MapPlotScreenState extends State<MapPlotScreen>
           alignment: Alignment.center,
           child: Text(label.toUpperCase(),
               style: const TextStyle(
-                  fontSize: 11,
+                  fontSize: 13,
                   fontWeight: FontWeight.w900,
                   color: Colors.white,
                   letterSpacing: 1.5)),
@@ -1374,7 +1374,7 @@ class _SuggestionTile extends StatelessWidget {
               Text(
                 place.shortName,
                 style: const TextStyle(
-                    fontSize: 13,
+                    fontSize: 14,
                     fontWeight: FontWeight.w700,
                     color: Color(0xFF111111)),
                 maxLines: 1,
@@ -1384,7 +1384,7 @@ class _SuggestionTile extends StatelessWidget {
               Text(
                 place.displayName,
                 style: TextStyle(
-                    fontSize: 11,
+                    fontSize: 13,
                     color: Colors.grey.shade500,
                     fontWeight: FontWeight.w500),
                 maxLines: 1,

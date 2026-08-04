@@ -41,7 +41,7 @@ class _LabeledFieldState extends State<LabeledField> {
       Padding(
         padding: const EdgeInsets.only(left: 8, bottom: 8),
         child: Text(widget.label.toUpperCase(),
-            style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w900,
+            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w900,
                 color: AppColors.textLight, letterSpacing: 1.5)),
       ),
       TextFormField(
@@ -156,7 +156,7 @@ class _AutocompleteSearchFieldState extends State<AutocompleteSearchField> {
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
                     child: Text(_filtered[i],
-                        style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.textDark, fontSize: 14)),
+                        style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.textDark, fontSize: 15)),
                   ),
                 ),
               ),
@@ -179,7 +179,7 @@ class _AutocompleteSearchFieldState extends State<AutocompleteSearchField> {
       Padding(
         padding: const EdgeInsets.only(left: 8, bottom: 8),
         child: Text(widget.label.toUpperCase(),
-            style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: AppColors.textLight, letterSpacing: 1.5)),
+            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: AppColors.textLight, letterSpacing: 1.5)),
       ),
       CompositedTransformTarget(
         link: _link,
@@ -216,7 +216,7 @@ class IrrigationSelector extends StatelessWidget {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       const Padding(
         padding: EdgeInsets.only(left: 8, bottom: 8),
-        child: Text('IRRIGATION TYPE', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: AppColors.textLight, letterSpacing: 1.5)),
+        child: Text('IRRIGATION TYPE', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: AppColors.textLight, letterSpacing: 1.5)),
       ),
       GridView.count(
         crossAxisCount: 2, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
@@ -234,7 +234,7 @@ class IrrigationSelector extends StatelessWidget {
               ),
               alignment: Alignment.center,
               child: Text(type, textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900, letterSpacing: 0.5,
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900, letterSpacing: 0.5,
                       color: sel ? AppColors.primary : AppColors.textLight)),
             ),
           );
@@ -408,7 +408,7 @@ class _FloatingActionBtnState extends State<FloatingActionBtn>
                   blurRadius: 4, offset: const Offset(0, 2))],
             ),
             child: Text(widget.label,
-                style: const TextStyle(fontSize: 8, fontWeight: FontWeight.w900,
+                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w900,
                     color: Colors.white, letterSpacing: 1)),
           ),
         ]),

@@ -294,18 +294,6 @@ class _ClusterFabState extends State<ClusterFab>
                     },
                   ),
                 ),
-                const SizedBox(height: 2),
-                _ClusterLabel(
-                  text: widget.clusterName,
-                  color: () {
-                    final hs = widget.healthScore;
-                    if (hs == null || widget.isOpen) return widget.clusterColor;
-                    if (hs >= 80) return const Color(0xFF00E676);
-                    if (hs >= 60) return const Color(0xFF8BC34A);
-                    if (hs >= 40) return const Color(0xFFFFB300);
-                    return const Color(0xFFFF5252);
-                  }(),
-                ),
               ],
             ),
           ),
@@ -782,11 +770,6 @@ class _MapLayersClusterState extends State<MapLayersCluster>
                             ),
                           ),
                   ),
-                ),
-                const SizedBox(height: 4),
-                const _ClusterLabel(
-                  text: 'FARM STATUS',
-                  color: clusterColor,
                 ),
               ],
             ),

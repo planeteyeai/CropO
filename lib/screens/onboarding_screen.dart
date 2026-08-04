@@ -186,7 +186,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                 _selected == _Role.none
                     ? 'Smart farming, powered by AI'
                     : _roleSubtitle,
-                style: TextStyle(fontSize: 13,
+                style: TextStyle(fontSize: 14,
                     color: Colors.white.withOpacity(0.75),
                     fontWeight: FontWeight.w500)),
             ])),
@@ -266,7 +266,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                   const SizedBox(width: 10),
                   Expanded(child: Text(label,
                       style: TextStyle(
-                          fontSize: 13, fontWeight: FontWeight.w800,
+                          fontSize: 14, fontWeight: FontWeight.w800,
                           color: selected ? Colors.white : Colors.white.withOpacity(0.85)))),
                   if (selected)
                     const Icon(Icons.check_circle_rounded, color: Colors.white, size: 16),
@@ -306,7 +306,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
             Text(_roleTitle, style: TextStyle(
                 fontSize: 17, fontWeight: FontWeight.w900, color: color)),
             Text(_roleSubtitle, style: const TextStyle(
-                fontSize: 11, color: Colors.black38, fontWeight: FontWeight.w500)),
+                fontSize: 13, color: Colors.black38, fontWeight: FontWeight.w500)),
           ]),
         ]),
         const SizedBox(height: 20),
@@ -474,7 +474,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                           borderSide: const BorderSide(color: Color(0xFF2E7D32), width: 2))))),
                 if (error != null) ...[
                   const SizedBox(height: 10),
-                  Text(error!, style: TextStyle(color: Colors.red.shade600, fontSize: 12)),
+                  Text(error!, style: TextStyle(color: Colors.red.shade600, fontSize: 14)),
                 ],
                 const SizedBox(height: 16),
                 SizedBox(width: double.infinity,
@@ -635,10 +635,8 @@ class _RoleBottomSheetState extends State<_RoleBottomSheet> {
     try {
       await widget.onLogin(phone, pass);
     } catch (e) {
-      if (mounted) {
-        setState(() { _loading = false;
+      if (mounted) setState(() { _loading = false;
         _error = ApiService.friendlyError(e); });
-      }
     }
   }
 
@@ -667,7 +665,7 @@ class _RoleBottomSheetState extends State<_RoleBottomSheet> {
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(widget.title, style: const TextStyle(fontSize: 17,
                   fontWeight: FontWeight.w900, color: Color(0xFF1A1A2E))),
-              Text(widget.subtitle, style: const TextStyle(fontSize: 11,
+              Text(widget.subtitle, style: const TextStyle(fontSize: 13,
                   color: Colors.black45)),
             ])),
           ]),
@@ -704,7 +702,7 @@ class _RoleBottomSheetState extends State<_RoleBottomSheet> {
                     borderSide: BorderSide(color: widget.accentColor, width: 2)))),
             if (_error != null) ...[
               const SizedBox(height: 10),
-              Text(_error!, style: TextStyle(fontSize: 12,
+              Text(_error!, style: TextStyle(fontSize: 14,
                   color: Colors.red.shade600, fontWeight: FontWeight.w600)),
             ],
           ],
@@ -757,11 +755,13 @@ class _CropOLogo extends StatelessWidget {
           ),
         ),
 
-        // ── The circular "O" ─────────────────────────────────────────
-        SizedBox(
-          width: circleD,
-          height: circleD,
-          child: const CustomPaint(painter: _OPainter()),
+        // ── The circular "O" — now the Asko rotating icon ─────────────
+        ClipOval(
+          child: SizedBox(
+            width: circleD,
+            height: circleD,
+            child: Image.asset('assets/images/asko_chatbot.gif', fit: BoxFit.cover),
+          ),
         ),
       ],
     );

@@ -231,7 +231,7 @@ class _ChatbotScreenState extends State<ChatbotScreen>
                   Text(widget.field.name,
                       style: TextStyle(
                           color: Colors.white.withOpacity(0.7),
-                          fontSize: 11, fontWeight: FontWeight.w600)),
+                          fontSize: 13, fontWeight: FontWeight.w600)),
                 ],
               )),
               // Online indicator
@@ -246,7 +246,7 @@ class _ChatbotScreenState extends State<ChatbotScreen>
                   Icon(Icons.circle, color: Color(0xFF76FF03), size: 7),
                   SizedBox(width: 4),
                   Text('Live', style: TextStyle(color: Color(0xFF76FF03),
-                      fontSize: 10, fontWeight: FontWeight.w800)),
+                      fontSize: 12, fontWeight: FontWeight.w800)),
                 ]),
               ),
             ]),
@@ -289,7 +289,7 @@ class _ChatbotScreenState extends State<ChatbotScreen>
                     ),
                     child: Text(_quickActions[i]['label']!,
                         style: const TextStyle(
-                            fontSize: 12, fontWeight: FontWeight.w700,
+                            fontSize: 14, fontWeight: FontWeight.w700,
                             color: AppColors.primary)),
                   ),
                 ),
@@ -314,13 +314,13 @@ class _ChatbotScreenState extends State<ChatbotScreen>
                   controller: _inputCtrl,
                   maxLines: 3,
                   minLines: 1,
-                  style: const TextStyle(fontSize: 14,
+                  style: const TextStyle(fontSize: 15,
                       color: AppColors.textDark),
                   decoration: const InputDecoration(
                     hintText:
                         'Ask in English, हिंदी, मराठी or ಕನ್ನಡ...',
                     hintStyle: TextStyle(
-                        color: AppColors.textLight, fontSize: 13),
+                        color: AppColors.textLight, fontSize: 14),
                     border: InputBorder.none,
                     isDense: true,
                   ),
@@ -430,7 +430,7 @@ class _MessageBubble extends StatelessWidget {
                   Text(
                     message.text,
                     style: TextStyle(
-                      fontSize: 13.5,
+                      fontSize: 15,
                       color: isUser
                           ? Colors.white
                           : (message.isError
@@ -454,7 +454,7 @@ class _MessageBubble extends StatelessWidget {
                           ),
                           child: Text('📡 $s',
                               style: const TextStyle(
-                                  fontSize: 9,
+                                  fontSize: 12,
                                   color: AppColors.primary,
                                   fontWeight: FontWeight.w700)),
                         ),

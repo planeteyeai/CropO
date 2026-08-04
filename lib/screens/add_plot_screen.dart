@@ -198,7 +198,7 @@ class _AddPlotScreenState extends State<AddPlotScreen> {
                                 letterSpacing: -0.5)),
                         Text(AppStrings.of(context).addCropDetails,
                             style: const TextStyle(
-                                fontSize: 11,
+                                fontSize: 13,
                                 fontWeight: FontWeight.w700,
                                 color: AppColors.textLight,
                                 letterSpacing: 2)),
@@ -224,7 +224,7 @@ class _AddPlotScreenState extends State<AddPlotScreen> {
                       Expanded(
                         child: Text(_error!,
                             style: TextStyle(
-                                color: Colors.red.shade700, fontSize: 13)),
+                                color: Colors.red.shade700, fontSize: 14)),
                       ),
                     ]),
                   ),
@@ -273,7 +273,7 @@ class _AddPlotScreenState extends State<AddPlotScreen> {
                     padding: const EdgeInsets.only(left: 8, bottom: 8),
                     child: Text(AppStrings.of(context).plantationDate,
                         style: const TextStyle(
-                            fontSize: 10,
+                            fontSize: 12,
                             fontWeight: FontWeight.w900,
                             color: AppColors.textLight,
                             letterSpacing: 1.5)),
@@ -320,7 +320,7 @@ class _AddPlotScreenState extends State<AddPlotScreen> {
                   const Padding(
                     padding: EdgeInsets.only(left: 8, bottom: 8),
                     child: Text('SOIL TYPE',
-                        style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900,
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900,
                             color: AppColors.textLight, letterSpacing: 1.5)),
                   ),
                   Container(
@@ -335,7 +335,7 @@ class _AddPlotScreenState extends State<AddPlotScreen> {
                         isExpanded: true,
                         icon: const Icon(Icons.expand_more, color: AppColors.textLight),
                         style: const TextStyle(fontWeight: FontWeight.w700,
-                            color: AppColors.textDark, fontSize: 14),
+                            color: AppColors.textDark, fontSize: 15),
                         items: _soilPresets.keys.map((soil) => DropdownMenuItem(
                           value: soil,
                           child: Text(soil),
@@ -352,7 +352,7 @@ class _AddPlotScreenState extends State<AddPlotScreen> {
                         final s = _soilPresets[_soilType]!;
                         return 'Sand ${s['sand']}%  ·  Silt ${s['silt']}%  ·  Clay ${s['clay']}%';
                       }(),
-                      style: TextStyle(fontSize: 11, color: Colors.grey.shade500,
+                      style: TextStyle(fontSize: 13, color: Colors.grey.shade500,
                           fontWeight: FontWeight.w600),
                     ),
                   ),
@@ -390,7 +390,7 @@ class _AddPlotScreenState extends State<AddPlotScreen> {
                       Text(
                         'Will sync to server (Farmer #${widget.farmerId})',
                         style: const TextStyle(
-                            fontSize: 11,
+                            fontSize: 13,
                             fontWeight: FontWeight.w700,
                             color: AppColors.primary),
                       ),
@@ -561,7 +561,7 @@ class _SpacingSectionState extends State<_SpacingSection> {
                 children: [
               Text(AppStrings.of(context).cropSpacing,
                   style: const TextStyle(
-                      fontSize: 10,
+                      fontSize: 12,
                       fontWeight: FontWeight.w900,
                       color: AppColors.textLight,
                       letterSpacing: 1.5)),
@@ -570,7 +570,7 @@ class _SpacingSectionState extends State<_SpacingSection> {
                     ? '${rowCm.round()} cm rows · ${plantCm.round()} cm plants'
                     : 'Optional — uses crop defaults if blank',
                 style: TextStyle(
-                    fontSize: 11,
+                    fontSize: 13,
                     color: hasCustom
                         ? AppColors.primary
                         : Colors.grey.shade400,
@@ -591,7 +591,7 @@ class _SpacingSectionState extends State<_SpacingSection> {
               child: Row(mainAxisSize: MainAxisSize.min, children: [
                 Text(_expanded ? 'Hide' : 'Set',
                     style: TextStyle(
-                        fontSize: 11,
+                        fontSize: 13,
                         fontWeight: FontWeight.w800,
                         color: _expanded
                             ? AppColors.primary
@@ -631,7 +631,7 @@ class _SpacingSectionState extends State<_SpacingSection> {
             Row(children: [
               Text(AppStrings.of(context).suggestedForCrop,
                   style: const TextStyle(
-                      fontSize: 11,
+                      fontSize: 13,
                       color: AppColors.textLight,
                       fontWeight: FontWeight.w600)),
               const SizedBox(width: 8),
@@ -652,7 +652,7 @@ class _SpacingSectionState extends State<_SpacingSection> {
                     const SizedBox(width: 5),
                     Text('${sug.$1} × ${sug.$2} cm',
                         style: const TextStyle(
-                            fontSize: 11,
+                            fontSize: 13,
                             fontWeight: FontWeight.w800,
                             color: AppColors.primary)),
                   ]),
@@ -698,7 +698,7 @@ class _SpacingSectionState extends State<_SpacingSection> {
                   'Enter spacing in centimetres. '
                   'This makes the field animation match your actual farm layout.',
                   style: TextStyle(
-                      fontSize: 10,
+                      fontSize: 12,
                       color: Colors.grey.shade400,
                       height: 1.4),
                 ),
@@ -738,7 +738,7 @@ class _SpacingInput extends StatelessWidget {
           const SizedBox(width: 4),
           Text(label,
               style: const TextStyle(
-                  fontSize: 10,
+                  fontSize: 12,
                   fontWeight: FontWeight.w800,
                   color: AppColors.textLight,
                   letterSpacing: 1.2)),
@@ -783,7 +783,7 @@ class _SpacingInput extends StatelessWidget {
             ),
             child: Text(AppStrings.of(context).cm,
                 style: const TextStyle(
-                    fontSize: 11,
+                    fontSize: 13,
                     fontWeight: FontWeight.w800,
                     color: AppColors.textLight)),
           ),
@@ -816,7 +816,7 @@ class _SpacingPreviewBar extends StatelessWidget {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text('Preview  (${rowCm.round()} cm × ${plantCm.round()} cm)',
           style: TextStyle(
-              fontSize: 10,
+              fontSize: 12,
               color: Colors.grey.shade400,
               fontWeight: FontWeight.w700)),
       const SizedBox(height: 6),
@@ -828,7 +828,7 @@ class _SpacingPreviewBar extends StatelessWidget {
           borderRadius: BorderRadius.circular(10),
           border: Border.all(color: Colors.grey.shade200),
         ),
-        child: const CustomPaint(
+        child: CustomPaint(
           painter: _DotGridPainter(
               cols: cols, rows: rows,
               colStep: colStep, rowStep: rowStep, dotR: dotR),

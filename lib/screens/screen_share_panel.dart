@@ -384,7 +384,7 @@ class _ScreenSharePanelState extends State<ScreenSharePanel>
               style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900,
                   color: Colors.white, letterSpacing: 0.3)),
           Text('Field AI · ${widget.field.name}',
-              style: TextStyle(fontSize: 10,
+              style: TextStyle(fontSize: 12,
                   color: Colors.white.withOpacity(0.45))),
         ]),
         const Spacer(),
@@ -411,7 +411,7 @@ class _ScreenSharePanelState extends State<ScreenSharePanel>
             ),
             const SizedBox(width: 5),
             const Text('LIVE', style: TextStyle(
-                fontSize: 9, fontWeight: FontWeight.w900,
+                fontSize: 12, fontWeight: FontWeight.w900,
                 color: Color(0xFF00BCD4), letterSpacing: 1.2)),
           ]),
         ),
@@ -427,7 +427,7 @@ class _ScreenSharePanelState extends State<ScreenSharePanel>
               border: Border.all(color: Colors.white12),
             ),
             child: Text(langName,
-                style: const TextStyle(fontSize: 10,
+                style: const TextStyle(fontSize: 12,
                     fontWeight: FontWeight.w700, color: Colors.white70)),
           ),
         ),
@@ -463,7 +463,7 @@ class _ScreenSharePanelState extends State<ScreenSharePanel>
                           color: Colors.white24, size: 40),
                       SizedBox(height: 10),
                       Text('Initialising camera...',
-                          style: TextStyle(color: Colors.white38, fontSize: 12)),
+                          style: TextStyle(color: Colors.white38, fontSize: 14)),
                     ]),
                   ),
 
@@ -492,7 +492,7 @@ class _ScreenSharePanelState extends State<ScreenSharePanel>
                             SizedBox(width: 10),
                             Text('Analysing...',
                                 style: TextStyle(color: Colors.white70,
-                                    fontSize: 12)),
+                                    fontSize: 14)),
                           ]),
                         ),
                       ),
@@ -531,7 +531,7 @@ class _ScreenSharePanelState extends State<ScreenSharePanel>
                             color: const Color(0xFF00BCD4).withOpacity(0.5)),
                       ),
                       child: const Text('AUTO',
-                          style: TextStyle(fontSize: 9,
+                          style: TextStyle(fontSize: 12,
                               fontWeight: FontWeight.w900,
                               color: Color(0xFF00BCD4), letterSpacing: 1)),
                     ),
@@ -575,7 +575,7 @@ class _ScreenSharePanelState extends State<ScreenSharePanel>
                   const SizedBox(width: 6),
                   Text(_autoExplain ? 'Auto-Explain ON' : 'Auto-Explain',
                       style: TextStyle(
-                          fontSize: 10,
+                          fontSize: 12,
                           fontWeight: FontWeight.w700,
                           color: _autoExplain
                               ? const Color(0xFF00BCD4)
@@ -621,11 +621,11 @@ class _ScreenSharePanelState extends State<ScreenSharePanel>
         ),
         child: const Row(children: [
           Text('CropEye Expert',
-              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900,
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900,
                   color: Color(0xFF00BCD4), letterSpacing: 0.5)),
           Spacer(),
           Text('Precision Agriculture AI',
-              style: TextStyle(fontSize: 9, color: Colors.white38)),
+              style: TextStyle(fontSize: 12, color: Colors.white38)),
         ]),
       ),
 
@@ -660,7 +660,7 @@ class _ScreenSharePanelState extends State<ScreenSharePanel>
                   ),
                   child: Text(m.text,
                       style: TextStyle(
-                          fontSize: 11.5,
+                          fontSize: 14,
                           color: Colors.white.withOpacity(0.85),
                           height: 1.45)),
                 ),
@@ -698,7 +698,7 @@ class _ScreenSharePanelState extends State<ScreenSharePanel>
           }))
         else
           Text('Tap mic to ask in ${_langs[_langIdx].$2}',
-              style: const TextStyle(fontSize: 10, color: Colors.white30)),
+              style: const TextStyle(fontSize: 12, color: Colors.white30)),
 
         const Spacer(),
 

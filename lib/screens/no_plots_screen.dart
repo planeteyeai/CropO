@@ -54,7 +54,7 @@ class NoPlotsScreen extends StatelessWidget {
                   SizedBox(width: 8),
                   Flexible(child: Text(
                     'Just registered? Tap Refresh — your plot may still be loading.',
-                    style: TextStyle(fontSize: 12, color: AppColors.primary,
+                    style: TextStyle(fontSize: 14, color: AppColors.primary,
                         fontWeight: FontWeight.w600),
                     textAlign: TextAlign.center,
                   )),

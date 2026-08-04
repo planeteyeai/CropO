@@ -1,5 +1,6 @@
 import 'dart:convert';
-import 'dart:math' show Random, pi, sin, cos;
+import 'dart:developer' as dev;
+import 'dart:math' show Random, pi, sin, cos, min, max;
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import '../constants/app_strings.dart';
@@ -873,7 +874,7 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
 
                 _buildSectionHeader(4, 'Soil Summary', '', key: _soilSummaryKey),
                 const SizedBox(height: 10),
-                _buildSoilTrendsGraph(),
+                _buildRootMoistureGarden(),
 
                 const SizedBox(height: 28),
 
@@ -1071,506 +1072,263 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
   }
 
   // ── 2. Soil Moisture Levels Graph (live API data) ──────────────────────────
+  //  7 plants, one per day (oldest→newest, left→right), each showing its
+  //  root zone with an animated water level. Water level height is driven
+  //  directly by that day's real soilMoisture % — it never rises above the
+  //  ground line, since it represents water held in the root zone, not
+  //  surface flooding.
+  Widget _buildRootMoistureGarden() {
+    final stack = _soilMoisture?.stack ?? const [];
+    // Last 7 real days, oldest first. Pad the front with nulls (rendered
+    // as an honest "no data" dry plant) if fewer than 7 readings exist —
+    // never fabricate a moisture value for a day we don't have.
+    final last7 = stack.length > 7 ? stack.sublist(stack.length - 7) : stack;
+    final days = <SoilMoistureDay?>[
+      ...List.filled(7 - last7.length, null),
+      ...last7,
+    ];
+    // Diagnostic: if every day shows the same %, this confirms whether
+    // that's really what the API returned (not a frontend extraction bug).
+    dev.log('💧 Root moisture garden — ${stack.length} real days in stack: '
+        '${stack.map((d) => '${d.day}=${d.soilMoisture.toStringAsFixed(1)}%').join(", ")}');
 
-  Widget _buildSoilTrendsGraph() {
-    // ── Loading ─────────────────────────────────────────────────────────────
     if (_soilLoading) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: Container(
-          height: 260,
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(24),
-            boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.06),
-                blurRadius: 16, offset: const Offset(0, 5))],
-          ),
-          child: const Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-            SizedBox(width: 24, height: 24,
-                child: CircularProgressIndicator(strokeWidth: 2.5, color: Color(0xFF0288D1))),
-            SizedBox(height: 12),
-            Text('Fetching soil moisture data…',
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF555555))),
-          ])),
-        ),
+      return Container(
+        height: 260,
+        margin: const EdgeInsets.symmetric(horizontal: 16),
+        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(24),
+            boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.06), blurRadius: 16, offset: const Offset(0, 5))]),
+        child: const Center(child: CircularProgressIndicator(strokeWidth: 2.5, color: Color(0xFF0288D1))),
       );
     }
 
-    // ── Data ────────────────────────────────────────────────────────────────
-    final List<double> allMoisture;
-    final List<String> allDates;
-    final List<double> allRainfall;
-    bool isLive = false;
-    String footerSource;
-
-    if (_soilMoisture != null && _soilMoisture!.stack.isNotEmpty) {
-      final stack = _soilMoisture!.stack;
-      allMoisture  = stack.map((d) => d.soilMoisture).toList();
-      allDates     = stack.map((d) => d.shortLabel).toList();
-      allRainfall  = stack.map((d) => d.rainfallMm).toList();
-      isLive       = true;
-      footerSource = 'SAR Index Mapping API · plot ${_soilMoisture!.plotName}';
-    } else {
-      final base = widget.soilData.moisture.clamp(0.0, 100.0);
-      final rng  = DateTime.now().millisecond;
-      allMoisture = List.generate(30, (i) =>
-          (base + ((i * 7 + rng) % 17 - 5.0) * 0.8).clamp(20.0, 95.0));
-      final now = DateTime.now();
-      allDates    = List.generate(30, (i) {
-        final d = now.subtract(Duration(days: 29 - i));
-        return '${d.day}/${d.month}';
-      });
-      allRainfall  = List.filled(30, 0.0);
-      footerSource = _soilError != null ? 'Fallback · API unavailable' : 'Open-Meteo Soil API';
-    }
-
-    // Trim to selected range
-    final take        = _rangeDays.clamp(1, allMoisture.length);
-    final moistureData = allMoisture.length > take
-        ? allMoisture.sublist(allMoisture.length - take)
-        : allMoisture;
-    final dateLabels   = allDates.length > take
-        ? allDates.sublist(allDates.length - take)
-        : allDates;
-    final rainfallData = allRainfall.length > take
-        ? allRainfall.sublist(allRainfall.length - take)
-        : allRainfall;
-
-    final n      = moistureData.length;
-    final avg    = n == 0 ? 0.0 : moistureData.reduce((a, b) => a + b) / n;
-    final latest = moistureData.isEmpty ? 0.0 : moistureData.last;
-    final anyLow = moistureData.any((v) => v < 40);
-    final hasRain = rainfallData.any((r) => r > 0);
-
-    String statusLabel; Color statusColor;
-    if (avg < 40)      { statusLabel = 'LOW';  statusColor = const Color(0xFFD32F2F); }
-    else if (avg < 80) { statusLabel = 'GOOD'; statusColor = const Color(0xFF2E7D32); }
-    else               { statusLabel = 'HIGH'; statusColor = const Color(0xFF0288D1); }
-
-    final dataMin  = moistureData.isEmpty ? 0.0 : moistureData.reduce((a, b) => a < b ? a : b);
-    final dataMax  = moistureData.isEmpty ? 100.0 : moistureData.reduce((a, b) => a > b ? a : b);
-    final dataRange = (dataMax - dataMin).clamp(5.0, 100.0);
-    final pad  = (dataRange * 0.20).clamp(3.0, 8.0);
-    final minY = (((dataMin - pad) / 5).floor() * 5.0).clamp(0.0, 90.0);
-    final maxY = (((dataMax + pad) / 5).ceil()  * 5.0).clamp(10.0, 100.0);
-    final yInterval = (maxY - minY) <= 20 ? 5.0 : 10.0;
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 0),
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 16),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(24),
+        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.06), blurRadius: 16, offset: const Offset(0, 5))],
+      ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-
-        // ── Header ────────────────────────────────────────────────────────
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 16, 16, 0),
-          child: Row(children: [
-            // Pulsing blue dot + icon
-            AnimatedBuilder(
-              animation: _pulseAnim,
-              builder: (_, __) => Transform.scale(
-                scale: 0.92 + _pulseAnim.value * 0.16,
-                child: Container(
-                  width: 36, height: 36,
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      colors: [Color(0xFF0288D1), Color(0xFF29B6F6)],
-                      begin: Alignment.topLeft, end: Alignment.bottomRight),
-                    borderRadius: BorderRadius.circular(10),
-                    boxShadow: [BoxShadow(
-                      color: const Color(0xFF0288D1).withOpacity(0.4),
-                      blurRadius: 10, offset: const Offset(0, 3))],
-                  ),
-                  child: const Icon(Icons.water_drop_rounded, color: Colors.white, size: 16),
-                ),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(AppStrings.of(context).soilMoistureLevels,
-                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: Color(0xFF1A237E))),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(children: [
-                Text(AppStrings.of(context).optimal,
-                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF888888))),
-                if (isLive) ...[
-                  const SizedBox(width: 8),
-                  // Pulsing LIVE badge
-                  AnimatedBuilder(
-                    animation: _pulseAnim,
-                    builder: (_, __) => Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF2E7D32).withOpacity(0.10),
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: const Color(0xFF2E7D32).withOpacity(0.35))),
-                      child: Row(mainAxisSize: MainAxisSize.min, children: [
-                        Container(width: 5, height: 5,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: const Color(0xFF2E7D32).withOpacity(0.4 + _pulseAnim.value * 0.5))),
-                        const SizedBox(width: 4),
-                        Text(AppStrings.of(context).live, style: const TextStyle(fontSize: 11,
-                            fontWeight: FontWeight.w900, color: Color(0xFF2E7D32), letterSpacing: 0.8)),
-                      ]),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: statusColor.withOpacity(0.10),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: statusColor.withOpacity(0.30))),
-                    child: Text('Now ${latest.toStringAsFixed(1)}%',
-                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900,
-                            color: statusColor, letterSpacing: 0.2)),
-                  ),
-                ],
-              ]),
-              ),
-            ])),
-            const SizedBox(width: 10),
-            // GOOD/LOW/HIGH badge — pulsing glow only, no scale (no overflow)
-            Flexible(
-              flex: 0,
-              child: AnimatedBuilder(
-                animation: _pulseAnim,
-                builder: (_, __) => Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: statusColor.withOpacity(0.13 + _pulseAnim.value * 0.07),
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: statusColor.withOpacity(0.45)),
-                    boxShadow: [BoxShadow(
-                      color: statusColor.withOpacity(0.25 + _pulseAnim.value * 0.20),
-                      blurRadius: 8 + _pulseAnim.value * 8,
-                      spreadRadius: 1)],
-                  ),
-                  child: Text(statusLabel, style: TextStyle(fontSize: 14,
-                      fontWeight: FontWeight.w900, color: statusColor, letterSpacing: 0.5)),
-                ),
-              ),
-            ),
-          ]),
-        ),
-
-        // ── Range pills: 7D / 14D / 30D ──────────────────────────────────
-        const Padding(
-          padding: EdgeInsets.fromLTRB(20, 10, 16, 0),
-          child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-            SizedBox.shrink(), // legend moved below graph
-            SizedBox.shrink(),
-          ]),
-        ),
-
+        Row(children: [
+          const Icon(Icons.water_drop_rounded, size: 16, color: Color(0xFF0288D1)),
+          const SizedBox(width: 6),
+          const Text('Root-Zone Moisture · Last 7 Days',
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Color(0xFF0288D1))),
+          const Spacer(),
+          if (stack.isNotEmpty)
+            Text('${stack.last.soilMoisture.toStringAsFixed(0)}% today',
+                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Colors.black54)),
+        ]),
         const SizedBox(height: 12),
-
-        // ── Animated chart + plants ───────────────────────────────────────
-        LayoutBuilder(builder: (context, constraints) {
-          final chartW = constraints.maxWidth;
-          const axisW  = 40.0;
-          final plotW  = chartW - axisW - 12;
-          final dotX   = List.generate(n, (i) =>
-              axisW + (n == 1 ? plotW / 2 : plotW * i / (n - 1)));
-
-          const chartH        = 160.0;
-          const topPad        = 8.0;
-          const plantH        = 88.0;
-          const rootFrac      = 0.45;
-          const groundFrac    = 0.62;
-          const fixedDotY     = topPad + (chartH - topPad) * groundFrac;
-
-          return SizedBox(
-            height: chartH + plantH * rootFrac + 40,
-            child: Stack(clipBehavior: Clip.none, children: [
-
-              // ── Animated water ripple fill — stays BELOW plant ground line ──
-              // Clipped to start from fixedDotY so it never covers plant stems/leaves
-              AnimatedBuilder(
-                animation: _rippleCtrl,
-                builder: (_, __) {
-                  // groundY = where plant stems meet soil (fixedDotY within chart coords)
-                  const groundY = fixedDotY - topPad; // relative to chart top
-                  return Positioned(
-                    top: fixedDotY,          // start AT the ground line
-                    left: axisW, right: 12,
-                    height: chartH - fixedDotY + topPad,  // only below ground
-                    child: ClipRect(
-                      child: CustomPaint(
-                        painter: _RipplePainter(
-                          progress:     _rippleCtrl.value,
-                          moistureData: moistureData,
-                          minY: minY, maxY: maxY,
-                          chartW: plotW,
-                          chartH: chartH - fixedDotY + topPad,
-                          statusColor: statusColor,
-                          fillFull: true,  // fill entire area (already clipped above)
-                        ),
-                      ),
-                    ),
-                  );
-                },
-              ),
-
-              // ── Line chart with draw-in animation ─────────────────────
-              Positioned(
-                top: 0, left: 0, right: 0,
-                height: chartH + 26,
-                child: AnimatedBuilder(
-                  animation: _chartDrawAnim,
-                  builder: (_, __) => Padding(
-                    padding: const EdgeInsets.only(top: topPad, right: 12),
-                    child: LineChart(
-                      LineChartData(
-                        minY: minY, maxY: maxY,
-                        clipData: const FlClipData.all(),
-                        lineTouchData: LineTouchData(
-                          enabled: true,
-                          handleBuiltInTouches: true,
-                          touchCallback: (evt, resp) => setState(
-                              () => _touchedIndex = resp?.lineBarSpots?.firstOrNull?.spotIndex),
-                          touchTooltipData: LineTouchTooltipData(
-                            getTooltipColor: (_) => const Color(0xFF1A237E),
-                            tooltipRoundedRadius: 10,
-                            tooltipPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                            getTooltipItems: (spots) => spots.map((s) =>
-                              LineTooltipItem('${s.y.toStringAsFixed(1)}%',
-                                const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 14),
-                              )).toList(),
-                          ),
-                        ),
-                        gridData: FlGridData(
-                          show: true, drawVerticalLine: false,
-                          horizontalInterval: yInterval,
-                          getDrawingHorizontalLine: (_) =>
-                              FlLine(color: Colors.grey.withOpacity(0.10), strokeWidth: 1),
-                        ),
-                        titlesData: FlTitlesData(
-                          topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                          rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                          leftTitles: AxisTitles(sideTitles: SideTitles(
-                            showTitles: true, interval: yInterval, reservedSize: 40,
-                            getTitlesWidget: (v, _) {
-                              if (v < minY || v > maxY) return const SizedBox.shrink();
-                              return Padding(padding: const EdgeInsets.only(right: 4),
-                                child: Text('${v.toInt()}%', style: const TextStyle(
-                                    fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF999999))));
-                            },
-                          )),
-                          bottomTitles: AxisTitles(sideTitles: SideTitles(
-                            showTitles: true, interval: 1, reservedSize: 26,
-                            getTitlesWidget: (v, _) {
-                              final i = v.toInt();
-                              if (i < 0 || i >= dateLabels.length) return const SizedBox.shrink();
-                              // Show every label for 7D, every 2nd for 14D, every 5th for 30D
-                              final skip = _rangeDays <= 7 ? 1 : _rangeDays <= 14 ? 2 : 5;
-                              if (i % skip != 0 && i != n - 1) return const SizedBox.shrink();
-                              return Padding(padding: const EdgeInsets.only(top: 6),
-                                child: Text(dateLabels[i], style: const TextStyle(
-                                    fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF666666))));
-                            },
-                          )),
-                        ),
-                        borderData: FlBorderData(show: true,
-                          border: Border(
-                            bottom: BorderSide(color: Colors.grey.withOpacity(0.20), width: 1),
-                            left:   BorderSide(color: Colors.grey.withOpacity(0.20), width: 1))),
-                        extraLinesData: ExtraLinesData(horizontalLines: [
-                          // Low threshold band label
-                          if (40 >= minY && 40 <= maxY)
-                            HorizontalLine(y: 40,
-                              color: const Color(0xFFEF5350).withOpacity(0.50),
-                              strokeWidth: 1.5, dashArray: [6, 4],
-                              label: HorizontalLineLabel(
-                                show: true,
-                                alignment: Alignment.topRight,
-                                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700,
-                                    color: Color(0xFFEF5350)),
-                                labelResolver: (_) => 'Low threshold',
-                              )),
-                          if (80 >= minY && 80 <= maxY)
-                            HorizontalLine(y: 80,
-                              color: const Color(0xFF0288D1).withOpacity(0.35),
-                              strokeWidth: 1.2, dashArray: [6, 4]),
-                        ]),
-                        lineBarsData: [
-                          LineChartBarData(
-                            spots: List.generate(n, (i) {
-                              final progress = _chartDrawAnim.value;
-                              final visible  = (progress * n).floor();
-                              if (i > visible) return FlSpot(i.toDouble(), moistureData[visible.clamp(0, n-1)]);
-                              return FlSpot(i.toDouble(), moistureData[i]);
-                            }),
-                            isCurved: true,
-                            curveSmoothness: 0.35,
-                            // Invisible: the visible moisture curve is drawn in the
-                            // ROOT band below (see _RootMoistureLinePainter). This
-                            // bar is kept only so fl_chart tooltips/touch still work.
-                            color: Colors.transparent,
-                            barWidth: 0.01,
-                            belowBarData: BarAreaData(show: false),
-                            dotData: const FlDotData(show: false),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-
-              // ── Danger zone red tint columns ──────────────────────────
-              if (anyLow)
-                ...List.generate(n, (i) {
-                  if (moistureData[i] >= 40) return const SizedBox.shrink();
-                  final cx   = dotX[i];
-                  final colW = n > 1 ? plotW / (n - 1) : plotW;
-                  return Positioned(
-                    left:   (cx - colW * 0.5).clamp(axisW, chartW - 12),
-                    top:    topPad,
-                    width:  colW,
-                    height: chartH - topPad,
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFEF5350).withOpacity(0.07),
-                        border: Border(
-                          left:  BorderSide(color: const Color(0xFFEF5350).withOpacity(0.15), width: 1),
-                          right: BorderSide(color: const Color(0xFFEF5350).withOpacity(0.15), width: 1),
-                        ),
-                      ),
-                    ),
-                  );
-                }),
-
-              // ── Moisture line through the ROOT band ───────────────────
-              // Represents the water level at the roots. Drawn below the
-              // ground line so it sits among the roots, not the canopy.
-              Positioned(
-                left: axisW, right: 12, top: fixedDotY,
-                height: (chartH - fixedDotY + topPad) * 0.9 + 46,
-                child: AnimatedBuilder(
-                  animation: _chartDrawAnim,
-                  builder: (_, __) => CustomPaint(
-                    painter: _RootMoistureLinePainter(
-                      data: moistureData,
-                      minY: minY, maxY: maxY,
-                      progress: _chartDrawAnim.value,
-                      touchedIndex: _touchedIndex,
-                      topInset: 8,
-                      bottomInset: 24,
-                    ),
-                  ),
-                ),
-              ),
-
-              // ── Plants — 7 uniform plants, all at the SAME level ──────
-              // Fixed size & ground line for every plant (no height-by-moisture).
-              // Roots extend into the band below the ground line; the moisture
-              // line is drawn through that root band (see _RootLinePainter).
-              ...List.generate(n, (i) {
-                final cx   = dotX[i];
-                final val  = moistureData[i];
-                final norm = ((val - minY) / (maxY - minY + 0.001)).clamp(0.0, 1.0);
-
-                // Uniform geometry for all plants
-                const aboveH = 46.0;                  // canopy height (fixed)
-                const rootBand = (chartH - fixedDotY + topPad) * 0.9; // root depth
-                final pTotalH = aboveH + rootBand;
-                final colW = n > 1 ? plotW / (n - 1) : plotW;
-                final pW   = (colW * 0.7).clamp(26.0, 54.0);
-                const boxTop = fixedDotY - aboveH;     // canopy top so ground == fixedDotY
-
-                // Leaf/root tint by moisture (colour only, not size)
-                final Color leafColor = val < 40
-                    ? const Color(0xFF8D9440)          // dry → olive
-                    : val > 80 ? const Color(0xFF1B7F4B) // wet → deep green
-                                : const Color(0xFF2E9E4F);
-                final rootColor = val < 40
-                    ? const Color(0xFFB07A45)   // drier → lighter tan
-                    : const Color(0xFF9B6A3C);  // moist → richer tan-brown
-
-                final delta  = i > 0 ? val - moistureData[i - 1] : 0.0;
-                final isUp   = delta >  0.3;
-                final isDown = delta < -0.3;
-                final arrowColor = isUp ? const Color(0xFF1565C0) : const Color(0xFFEF5350);
-
-                return Stack(clipBehavior: Clip.none, children: [
-                  // Code-drawn plant (stem+leaves above ground, roots below)
-                  Positioned(
-                    left: cx - pW * 0.5, top: boxTop, width: pW, height: pTotalH,
-                    child: CustomPaint(
-                      painter: _SoilPlantPainter(
-                        groundY: aboveH,               // ground line within the box
-                        stemColor: const Color(0xFF3E7D34),
-                        leafColor: leafColor,
-                        rootColor: rootColor,
-                        health: norm,
-                      ),
-                    ),
-                  ),
-                  // Moisture % ABOVE the canopy (avoids overlap with date axis)
-                  Positioned(
-                    left: cx - 18, top: boxTop - 15, width: 36,
-                    child: Text('${val.toStringAsFixed(0)}%',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900,
-                          color: val < 40
-                              ? const Color(0xFFEF5350)
-                              : val > 80 ? const Color(0xFF0288D1) : const Color(0xFF1565C0)))),
-                  // Arrow shown on EVERY plant — up if rising, down if falling
-                  Positioned(left: cx + 8, top: boxTop + 2,
-                    child: Icon(
-                      isUp ? Icons.arrow_upward_rounded : Icons.arrow_downward_rounded,
-                      color: isUp ? const Color(0xFF1565C0) : const Color(0xFFEF5350),
-                      size: 11)),
-                ]);
-              }),
-
-            ]),
-          );
-        }),
-
-        // ── Legend BELOW graph ────────────────────────────────────────────
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 8, 16, 0),
-          child: Wrap(spacing: 12, children: [
-            _moistureLegend('Low <40%',    const Color(0xFFEF5350)),
-            _moistureLegend('Good 40–80%', const Color(0xFF1565C0)),
-            _moistureLegend('High >80%',   const Color(0xFF0288D1)),
-            if (hasRain) _moistureLegend('Rain', const Color(0xFF7B1FA2)),
-          ]),
-        ),
-
-        // ── Footer ────────────────────────────────────────────────────────
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 6, 16, 0),
-          child: Row(children: [
-            const Spacer(),
-            Text('Avg: ${avg.toStringAsFixed(1)}%',
-                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Color(0xFF2E7D32))),
-          ]),
-        ),
-
-        if (isLive && hasRain)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-            child: Wrap(spacing: 6, children: [
-              for (int i = 0; i < rainfallData.length; i++)
-                if (rainfallData[i] > 0)
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF7B1FA2).withOpacity(0.08),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: const Color(0xFF7B1FA2).withOpacity(0.25))),
-                    child: Text('${dateLabels[i]}  ${rainfallData[i].toStringAsFixed(1)}mm',
-                        style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700,
-                            color: Color(0xFF7B1FA2)))),
-            ]),
-          ),
-
+        _RootMoistureGarden(days: days),
       ]),
     );
   }
+
+  // ═══════════════════════════════════════════════════════════════════════
+  //  SOIL NUTRIENTS DASHBOARD — redesigned card-grid layout.
+  //  Every card below is backed by real data already fetched for this
+  //  screen (_soilMoisture, _weather, _npkData, _analysisData) — no
+  //  fabricated/random placeholder values. A card shows an honest
+  //  "not enough data yet" state rather than making something up when a
+  //  trend series is too short or missing.
+  // ═══════════════════════════════════════════════════════════════════════
+
+  Widget _buildSoilNutrientsDashboard() {
+    final moisture = _soilMoisture?.stack.isNotEmpty == true
+        ? _soilMoisture!.stack.last.soilMoisture : null;
+    final airTemp = _weather?.tempC;
+
+    final npk = _npkData;
+    final an  = _analysisData;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Column(children: [
+        Row(children: [
+          Expanded(child: _soilGaugeCard(
+            title: 'Soil Moisture', emoji: '💧',
+            value: moisture, unit: '%', min: 0, max: 100,
+            optLow: 40, optHigh: 80, accent: const Color(0xFF2E7D32),
+          )),
+          const SizedBox(width: 12),
+          Expanded(child: _soilGaugeCard(
+            title: 'Air Temperature', emoji: '🌡️',
+            value: airTemp, unit: '°C', min: 0, max: 50,
+            optLow: 18, optHigh: 32, accent: const Color(0xFFEF6C00),
+          )),
+        ]),
+        const SizedBox(height: 12),
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(child: _soilTrendCard(
+            title: 'Soil pH', emoji: '⚗️', unit: '',
+            values: an?.phTrend ?? const [], dates: an?.trendDates ?? const [],
+            color: const Color(0xFFEF6C00),
+          )),
+          const SizedBox(width: 12),
+          Expanded(child: _soilTrendCard(
+            title: 'Organic Carbon', emoji: '🟤', unit: ' %',
+            values: an?.ocTrend ?? const [], dates: an?.trendDates ?? const [],
+            color: const Color(0xFF6D4C41),
+          )),
+        ]),
+        const SizedBox(height: 12),
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(child: _soilTrendCard(
+            title: 'Nitrogen (N)', emoji: '🌾', unit: ' kg/ha',
+            values: npk?.nitrogenTrend ?? const [], dates: npk?.trendDates ?? const [],
+            color: const Color(0xFF2E7D32),
+          )),
+          const SizedBox(width: 12),
+          Expanded(child: _soilTrendCard(
+            title: 'Phosphorus (P)', emoji: '🔵', unit: ' kg/ha',
+            values: npk?.phosphorusTrend ?? const [], dates: npk?.trendDates ?? const [],
+            color: const Color(0xFF1565C0),
+          )),
+        ]),
+        const SizedBox(height: 12),
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(child: _soilTrendCard(
+            title: 'Potassium (K)', emoji: '🟠', unit: ' kg/ha',
+            values: npk?.potassiumTrend ?? const [], dates: npk?.trendDates ?? const [],
+            color: const Color(0xFFF57C00),
+          )),
+          const SizedBox(width: 12),
+          Expanded(child: _soilTrendCard(
+            title: 'CEC', emoji: '🧪', unit: ' cmol/kg',
+            values: an?.cecTrend ?? const [], dates: an?.trendDates ?? const [],
+            color: const Color(0xFF6A1B9A),
+          )),
+        ]),
+      ]),
+    );
+  }
+
+  // ── Gauge card (Moisture / Air Temperature) ─────────────────────────────
+  Widget _soilGaugeCard({
+    required String title,
+    required String emoji,
+    required double? value,
+    required String unit,
+    required double min,
+    required double max,
+    required double optLow,
+    required double optHigh,
+    required Color accent,
+  }) {
+    final hasData = value != null;
+    final inRange = value != null && value >= optLow && value <= optHigh;
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 12, offset: const Offset(0, 4))],
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Text(emoji, style: const TextStyle(fontSize: 15)),
+          const SizedBox(width: 6),
+          Expanded(child: Text(title, style: const TextStyle(
+              fontSize: 13, fontWeight: FontWeight.w700, color: Color(0xFF1B1B1B)))),
+        ]),
+        const SizedBox(height: 6),
+        if (!hasData)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 24),
+            child: Center(child: Text('No live reading yet',
+                style: TextStyle(fontSize: 12, color: Colors.grey, fontStyle: FontStyle.italic))),
+          )
+        else ...[
+          SizedBox(
+            height: 74, width: double.infinity,
+            child: Stack(alignment: Alignment.bottomCenter, children: [
+              SizedBox(width: 118, height: 68,
+                  child: CustomPaint(painter: _NpkSpeedometerPainter(
+                      value: value!, maxScale: max, optLow: optLow, optHigh: optHigh))),
+              Positioned(
+                top: 4, right: 4,
+                child: Icon(inRange ? Icons.check_circle_rounded : Icons.error_outline_rounded,
+                    size: 18, color: inRange ? const Color(0xFF2E7D32) : Colors.orange),
+              ),
+            ]),
+          ),
+          const SizedBox(height: 4),
+          Text('${value!.toStringAsFixed(1)}$unit', textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: Color(0xFF1B1B1B))),
+        ],
+      ]),
+    );
+  }
+
+  // ── Trend chart card (pH / OC / N / P / K / CEC) ────────────────────────
+  Widget _soilTrendCard({
+    required String title,
+    required String emoji,
+    required String unit,
+    required List<double> values,
+    required List<String> dates,
+    required Color color,
+  }) {
+    final hasData = values.length >= 2;
+    final latest = values.isNotEmpty ? values.last : null;
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 12, offset: const Offset(0, 4))],
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Text(emoji, style: const TextStyle(fontSize: 15)),
+          const SizedBox(width: 6),
+          Expanded(child: Text(title, style: const TextStyle(
+              fontSize: 13, fontWeight: FontWeight.w700, color: Color(0xFF1B1B1B)))),
+        ]),
+        const SizedBox(height: 2),
+        if (latest != null)
+          Text('${latest.toStringAsFixed(latest < 10 ? 2 : 1)}$unit',
+              style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: color)),
+        const SizedBox(height: 6),
+        if (!hasData)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 20),
+            child: Center(child: Text('Not enough data yet',
+                style: TextStyle(fontSize: 12, color: Colors.grey, fontStyle: FontStyle.italic))),
+          )
+        else
+          SizedBox(
+            height: 64,
+            child: LineChart(LineChartData(
+              gridData: const FlGridData(show: false),
+              titlesData: const FlTitlesData(show: false),
+              borderData: FlBorderData(show: false),
+              lineTouchData: const LineTouchData(enabled: false),
+              minY: values.reduce((a, b) => a < b ? a : b) * 0.9,
+              maxY: values.reduce((a, b) => a > b ? a : b) * 1.1,
+              lineBarsData: [
+                LineChartBarData(
+                  spots: List.generate(values.length, (i) => FlSpot(i.toDouble(), values[i])),
+                  isCurved: true,
+                  color: color,
+                  barWidth: 2.5,
+                  dotData: FlDotData(show: true, getDotPainter: (spot, pct, bar, idx) =>
+                      FlDotCirclePainter(radius: 2.5, color: color, strokeWidth: 0)),
+                  belowBarData: BarAreaData(show: true, color: color.withOpacity(0.12)),
+                ),
+              ],
+            )),
+          ),
+      ]),
+    );
+  }
+
+
 
 
   Widget _moistureLegend(String label, Color color) => Row(
@@ -1763,6 +1521,254 @@ class _RecommendationDetailSheet extends StatelessWidget {
 // ── Moisture line drawn in the ROOT band ─────────────────────────────────
 // Maps each moisture value into a vertical position within the root zone:
 // higher moisture sits nearer the surface (top), lower sits deeper (bottom).
+// ═══════════════════════════════════════════════════════════════════════
+//  ROOT-ZONE MOISTURE GARDEN — 7 plants, one per day, each showing a
+//  simple plant above a brown ground line and dark-brown roots below it,
+//  with an animated water level inside the root zone. The water surface
+//  has a gentle continuous ripple, and rises in smoothly from empty when
+//  the widget first appears — but the level itself is driven entirely by
+//  that day's real soilMoisture % and never crosses above the ground line.
+// ═══════════════════════════════════════════════════════════════════════
+class _RootMoistureGarden extends StatefulWidget {
+  final List<SoilMoistureDay?> days; // exactly 7, oldest→newest, null = no data that day
+  const _RootMoistureGarden({required this.days});
+  @override
+  State<_RootMoistureGarden> createState() => _RootMoistureGardenState();
+}
+
+class _RootMoistureGardenState extends State<_RootMoistureGarden> with TickerProviderStateMixin {
+  late final AnimationController _waveCtrl;
+  late final AnimationController _riseCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _waveCtrl = AnimationController(vsync: this, duration: const Duration(seconds: 3))..repeat();
+    _riseCtrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 1400))..forward();
+  }
+
+  @override
+  void didUpdateWidget(_RootMoistureGarden old) {
+    super.didUpdateWidget(old);
+    // Re-play the rise-in animation whenever the underlying data actually changes
+    final changed = old.days.length != widget.days.length ||
+        List.generate(widget.days.length, (i) => old.days[i]?.soilMoisture)
+            .toString() != List.generate(widget.days.length, (i) => widget.days[i]?.soilMoisture).toString();
+    if (changed) _riseCtrl.forward(from: 0);
+  }
+
+  @override
+  void dispose() {
+    _waveCtrl.dispose();
+    _riseCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: 230,
+      child: AnimatedBuilder(
+        animation: Listenable.merge([_waveCtrl, _riseCtrl]),
+        builder: (context, _) {
+          final riseT = Curves.easeOutCubic.transform(_riseCtrl.value);
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: List.generate(widget.days.length, (i) {
+              final day = widget.days[i];
+              final isToday = i == widget.days.length - 1;
+              return Expanded(child: Column(children: [
+                Expanded(child: SizedBox.expand(
+                  child: CustomPaint(
+                    painter: _PlantRootPainter(
+                      moisturePct: ((day?.soilMoisture ?? 0) / 100).clamp(0.0, 1.0),
+                      hasData: day != null,
+                      waveT: _waveCtrl.value,
+                      riseT: riseT,
+                      highlight: isToday,
+                    ),
+                  ),
+                )),
+                const SizedBox(height: 4),
+                Text(day?.shortLabel ?? '--',
+                    style: TextStyle(fontSize: 10.5, fontWeight: isToday ? FontWeight.w800 : FontWeight.w600,
+                        color: isToday ? const Color(0xFF0288D1) : Colors.grey.shade600)),
+                Text(day != null ? '${day.soilMoisture.toStringAsFixed(0)}%' : '—',
+                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800,
+                        color: day == null ? Colors.grey.shade400 : const Color(0xFF01579B))),
+              ]));
+            }),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Draws a single candlestick wick — a thin vertical line from the bottom
+/// of the candle body down to that day's ETo-loss extent, centered in
+/// whatever width it's given.
+class _CandleWickPainter extends CustomPainter {
+  final double bodyBotY;
+  final double wickBotY;
+  final Color color;
+  const _CandleWickPainter({required this.bodyBotY, required this.wickBotY, required this.color});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (wickBotY <= bodyBotY) return; // no visible extension
+    final x = size.width / 2;
+    canvas.drawLine(Offset(x, bodyBotY), Offset(x, wickBotY),
+        Paint()..color = color..strokeWidth = 2.2..strokeCap = StrokeCap.round);
+  }
+
+  @override
+  bool shouldRepaint(covariant _CandleWickPainter old) =>
+      old.bodyBotY != bodyBotY || old.wickBotY != wickBotY || old.color != color;
+}
+
+class _PlantRootPainter extends CustomPainter {
+  final double moisturePct; // 0..1, real value for this day
+  final bool hasData;
+  final double waveT;   // 0..1 continuous, drives the ripple phase
+  final double riseT;   // 0..1 one-shot, water level rise-in progress
+  final bool highlight; // true for "today" (rightmost) column
+
+  const _PlantRootPainter({
+    required this.moisturePct,
+    required this.hasData,
+    required this.waveT,
+    required this.riseT,
+    required this.highlight,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width, h = size.height;
+    final groundY = h * 0.40;
+
+    // ── Soil block (below ground) ──────────────────────────────────────
+    final soilRect = Rect.fromLTWH(0, groundY, w, h - groundY);
+    canvas.drawRect(soilRect, Paint()..color = const Color(0xFFD7B899));
+    // subtle darker soil texture bands
+    canvas.drawRect(Rect.fromLTWH(0, groundY, w, (h - groundY) * 0.5),
+        Paint()..color = const Color(0xFFC9A876).withOpacity(0.5));
+
+    // ── Animated water level within the root zone (never above ground) ──
+    final effectivePct = hasData ? moisturePct * riseT : 0.0;
+    final maxWaterHeight = (h - groundY) - 4; // small margin so it never touches the very bottom
+    final waterLevelY = h - (effectivePct * maxWaterHeight);
+    if (effectivePct > 0.01) {
+      final path = Path();
+      const waveAmp = 2.5;
+      const waveLen = 18.0;
+      path.moveTo(0, h);
+      path.lineTo(0, waterLevelY);
+      for (double x = 0; x <= w; x += 4) {
+        final y = waterLevelY + waveAmp * sin((x / waveLen) + (waveT * 2 * pi));
+        path.lineTo(x, y.clamp(groundY, h));
+      }
+      path.lineTo(w, h);
+      path.close();
+      canvas.save();
+      canvas.clipRect(soilRect); // water never renders above the ground line
+      canvas.drawPath(path, Paint()..color = const Color(0xFF1565C0).withOpacity(0.55));
+      canvas.restore();
+    }
+
+    // ── Roots (dark brown, branching down from the stem base) ───────────
+    final rootPaint = Paint()
+      ..color = const Color(0xFF4E342E)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.0
+      ..strokeCap = StrokeCap.round;
+    final stemBase = Offset(w / 2, groundY);
+    final rootDepth = h - groundY;
+    void drawRoot(Offset from, Offset to, double width) {
+      rootPaint.strokeWidth = width;
+      canvas.drawLine(from, to, rootPaint);
+    }
+    // Central taproot
+    final tapEnd = Offset(w / 2, groundY + rootDepth * 0.85);
+    drawRoot(stemBase, tapEnd, 2.4);
+    // Side branches, roughly symmetric
+    for (final side in [-1.0, 1.0]) {
+      drawRoot(Offset(w / 2, groundY + rootDepth * 0.25),
+          Offset(w / 2 + side * w * 0.28, groundY + rootDepth * 0.5), 1.8);
+      drawRoot(Offset(w / 2, groundY + rootDepth * 0.55),
+          Offset(w / 2 + side * w * 0.22, groundY + rootDepth * 0.8), 1.4);
+    }
+
+    // ── Ground line ───────────────────────────────────────────────────
+    canvas.drawLine(Offset(0, groundY), Offset(w, groundY),
+        Paint()..color = const Color(0xFF6D4C41)..strokeWidth = 2.2);
+
+    // ── Plant (above ground) ─────────────────────────────────────────
+    // Always clearly green when there's data — a plant that's just "a bit
+    // dry" shouldn't look brown/dead; that read is reserved for genuinely
+    // no data at all. Leaf/flower size uses a sensible minimum in logical
+    // pixels rather than a fraction of the column width, since narrow
+    // columns (7 plants sharing the screen) made percentage-sized leaves
+    // shrink down to unreadable slivers.
+    final stemColor = hasData ? const Color(0xFF2E7D32) : Colors.grey.shade400;
+    final stemTop = Offset(w / 2, groundY - (h * 0.34));
+    canvas.drawLine(stemBase, stemTop, Paint()..color = stemColor..strokeWidth = 3.2..strokeCap = StrokeCap.round);
+
+    final leafColor = hasData ? const Color(0xFF4CAF50) : Colors.grey.shade400;
+    final leafSize = w.clamp(0.0, 70.0) * 0.55; // proper minimum, not a tiny sliver
+
+    // A single rounded, unmistakably leaf-shaped path (almond/teardrop),
+    // pointing in `dir` (radians) from `base`, `len` long.
+    void leaf(Offset base, double dir, double len) {
+      final tip = base + Offset(cos(dir), sin(dir)) * len;
+      final mid = Offset.lerp(base, tip, 0.5)!;
+      final normal = Offset(-sin(dir), cos(dir)) * (len * 0.32);
+      final path = Path()
+        ..moveTo(base.dx, base.dy)
+        ..quadraticBezierTo(mid.dx + normal.dx, mid.dy + normal.dy, tip.dx, tip.dy)
+        ..quadraticBezierTo(mid.dx - normal.dx, mid.dy - normal.dy, base.dx, base.dy)
+        ..close();
+      canvas.drawPath(path, Paint()..color = leafColor.withOpacity(hasData ? 1.0 : 0.55));
+      // center vein for a bit of leaf detail
+      canvas.drawLine(base, tip, Paint()
+        ..color = (hasData ? const Color(0xFF2E7D32) : Colors.grey.shade500).withOpacity(0.6)
+        ..strokeWidth = 1.0);
+    }
+
+    final lowerPair = Offset.lerp(stemBase, stemTop, 0.5)!;
+    final upperPair = Offset.lerp(stemBase, stemTop, 0.8)!;
+    leaf(lowerPair, -2.5, leafSize);       // lower-left leaf
+    leaf(lowerPair, -0.6, leafSize);       // lower-right leaf
+    leaf(upperPair, -2.3, leafSize * 0.8); // upper-left leaf
+    leaf(upperPair, -0.8, leafSize * 0.8); // upper-right leaf
+
+    // A small bud/flower at the top — only when the plant actually has a
+    // healthy moisture reading, as a genuine "thriving" signal rather than
+    // decoration on every plant regardless of condition.
+    if (hasData && moisturePct >= 0.4) {
+      final budColor = Color.lerp(const Color(0xFFFFA000), const Color(0xFFEF5350), (moisturePct - 0.4) * 0.6)!;
+      canvas.drawCircle(stemTop, leafSize * 0.22, Paint()..color = budColor);
+      canvas.drawCircle(stemTop, leafSize * 0.10, Paint()..color = const Color(0xFFFFF176));
+    } else {
+      // still cap the stem with a small leaf bud so it doesn't look like
+      // a bare stick even when dry
+      canvas.drawCircle(stemTop, leafSize * 0.14,
+          Paint()..color = (hasData ? leafColor : Colors.grey.shade400));
+    }
+
+    if (highlight) {
+      canvas.drawRect(Rect.fromLTWH(0, 0, w, h),
+          Paint()..color = const Color(0xFF0288D1).withOpacity(0.06));
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _PlantRootPainter old) =>
+      old.moisturePct != moisturePct || old.waveT != waveT || old.riseT != riseT ||
+      old.hasData != hasData || old.highlight != highlight;
+}
+
+
 class _RootMoistureLinePainter extends CustomPainter {
   final List<double> data;
   final double minY, maxY;
@@ -3686,9 +3692,12 @@ class _WaterBalanceDetailWidgetState extends State<_WaterBalanceDetailWidget> {
                 style: TextStyle(fontSize: 12, color: Colors.grey.shade500)),
           ),
 
-          // Daily candle chart (scrollable)
+          // Daily water balance chart (scrollable) — diverging bars from a
+          // zero baseline: surplus days grow UP in blue, deficit days grow
+          // DOWN in red. Bar height is driven by the real magnitude of
+          // waterRemainLiters for that day, direction by its sign.
           if (ts.isNotEmpty) SizedBox(
-            height: 112,
+            height: 260,
             child: ListView.builder(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -3696,37 +3705,42 @@ class _WaterBalanceDetailWidgetState extends State<_WaterBalanceDetailWidget> {
               itemBuilder: (_, i) {
                 final day = ts[i];
                 final isSel = i == _selDay;
-                final remFrac = (day.waterRemainLiters.abs() / maxRemain).clamp(0.0, 1.0);
-                // Bar color by ETo level: high ETo = red (stressful), low = green
-                final maxEto = ts.map((d) => d.etoSumMm).reduce((a, b) => a > b ? a : b).clamp(0.01, double.infinity);
-                final etoFrac = (day.etoSumMm / maxEto).clamp(0.0, 1.0);
-                final barColor = Color.lerp(
-                  const Color(0xFF2E7D32), // green = low ETo (good)
-                  const Color(0xFFD32F2F), // red   = high ETo (stressful)
-                  etoFrac,
-                )!;
+                final isDeficit = day.waterRemainLiters < 0;
+                final frac = (day.waterRemainLiters.abs() / maxRemain).clamp(0.0, 1.0);
+                final barColor = isDeficit ? const Color(0xFFD32F2F) : const Color(0xFF1565C0);
                 return GestureDetector(
                   onTap: () => setState(() => _selDay = i),
                   child: Container(
-                    width: 46,
-                    margin: const EdgeInsets.symmetric(horizontal: 2),
+                    width: 62,
+                    margin: const EdgeInsets.symmetric(horizontal: 3),
                     decoration: BoxDecoration(
-                      color: isSel ? barColor.withOpacity(0.12) : Colors.transparent,
-                      borderRadius: BorderRadius.circular(8),
+                      color: isSel ? barColor.withOpacity(0.10) : Colors.transparent,
+                      borderRadius: BorderRadius.circular(10),
                       border: isSel ? Border.all(color: barColor.withOpacity(0.45), width: 1.5) : null,
                     ),
-                    child: Column(mainAxisAlignment: MainAxisAlignment.end, children: [
-                      if (isSel) Container(width: 6, height: 6,
-                          decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFF29B6F6))),
-                      const Spacer(),
-                      Container(
-                        width: 26,
-                        height: (remFrac * 54).clamp(4.0, 54.0),
-                        decoration: BoxDecoration(color: barColor, borderRadius: BorderRadius.circular(4)),
-                      ),
-                      const SizedBox(height: 4),
+                    child: Column(children: [
+                      if (isSel) Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Container(width: 7, height: 7,
+                            decoration: const BoxDecoration(shape: BoxShape.circle, color: Color(0xFF29B6F6)))),
+                      Expanded(child: LayoutBuilder(builder: (context, constraints) {
+                        final halfBarArea = constraints.maxHeight / 2;
+                        return Stack(alignment: Alignment.center, children: [
+                          // Zero baseline
+                          Container(height: 2, color: Colors.grey.shade300),
+                          // The diverging bar itself
+                          Positioned(
+                            top: isDeficit ? halfBarArea : halfBarArea - (frac * halfBarArea).clamp(4.0, halfBarArea),
+                            child: Container(
+                              width: 36,
+                              height: (frac * halfBarArea).clamp(4.0, halfBarArea),
+                              decoration: BoxDecoration(color: barColor, borderRadius: BorderRadius.circular(5)),
+                            ),
+                          ),
+                        ]);
+                      })),
                       Text(day.shortDate,
-                          style: TextStyle(fontSize: 11,
+                          style: TextStyle(fontSize: 12,
                               color: isSel ? barColor : Colors.grey.shade500,
                               fontWeight: isSel ? FontWeight.w800 : FontWeight.normal),
                           textAlign: TextAlign.center),
@@ -3736,6 +3750,18 @@ class _WaterBalanceDetailWidgetState extends State<_WaterBalanceDetailWidget> {
                 );
               },
             ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+            child: Row(children: [
+              Container(width: 10, height: 10, decoration: const BoxDecoration(color: Color(0xFF1565C0), shape: BoxShape.circle)),
+              const SizedBox(width: 4),
+              const Text('Surplus', style: TextStyle(fontSize: 11, color: Colors.black54)),
+              const SizedBox(width: 12),
+              Container(width: 10, height: 10, decoration: const BoxDecoration(color: Color(0xFFD32F2F), shape: BoxShape.circle)),
+              const SizedBox(width: 4),
+              const Text('Deficit', style: TextStyle(fontSize: 11, color: Colors.black54)),
+            ]),
           ),
 
           // Selected day header line
@@ -4253,49 +4279,122 @@ Widget _npkRangeLabel(String label, String range, Color c) => Column(children: [
   Text(range, style: TextStyle(fontSize: 11, color: Colors.grey.shade500)),
 ]);
 
-class _NpkGaugePainter extends CustomPainter {
-  final double frac;
-  final Color color;
-  final bool inRange;
-  _NpkGaugePainter(this.frac, this.color, this.inRange);
+// ═══════════════════════════════════════════════════════════════════════════
+//  NPK SPEEDOMETER GAUGE — color-banded semicircle + needle, styled after
+//  the reference risk-meter look. Unlike a generic 0-100 risk gauge (where
+//  "higher is worse" the whole way across), NPK's optimal zone sits in the
+//  MIDDLE of the scale — both deficient (too low) and excess (too high) are
+//  bad — so the five bands are mirrored around the optimal range instead of
+//  running low-to-high: red / orange / GREEN (optimal) / orange / red.
+// ═══════════════════════════════════════════════════════════════════════════
+/// Concentric ring chart showing each nutrient as its share of the total
+/// N+P+K reading — three rings (N outer, P middle, K inner), each a grey
+/// full-circle track with a colored arc swept clockwise from 12 o'clock
+/// proportional to that nutrient's real percentage of the total.
+class _NpkRatioRingsPainter extends CustomPainter {
+  final double nPct, pPct, kPct; // 0..100, real shares of N+P+K total
+  const _NpkRatioRingsPainter({required this.nPct, required this.pPct, required this.kPct});
+
+  static const _nColor = Color(0xFF2E7D32);
+  static const _pColor = Color(0xFF1565C0);
+  static const _kColor = Color(0xFFF57C00);
 
   @override
   void paint(Canvas canvas, Size size) {
-    final cx = size.width / 2, cy = size.height / 2;
-    final r = size.width * 0.42;
-    const startAngle = 3.14159 * 0.75; // 135°
-    const sweepTotal = 3.14159 * 1.5;  // 270°
+    final cx = size.width / 2;
+    final cy = size.height / 2;
+    final maxR = size.width / 2;
+    final strokeW = maxR * 0.16;
+    final gap = maxR * 0.06;
 
-    // Background arc
-    canvas.drawArc(Rect.fromCircle(center: Offset(cx, cy), radius: r),
-      startAngle, sweepTotal, false,
-      Paint()..color = Colors.grey.shade200..strokeWidth = 8..style = PaintingStyle.stroke
-          ..strokeCap = StrokeCap.round);
-
-    // Optimal zone highlight (green band)
-    const optFracStart = 0.5; // 50% = lower optimal bound
-    const optFracEnd   = 0.85;
-    canvas.drawArc(Rect.fromCircle(center: Offset(cx, cy), radius: r),
-      startAngle + sweepTotal * optFracStart,
-      sweepTotal * (optFracEnd - optFracStart), false,
-      Paint()..color = Colors.green.shade100..strokeWidth = 8..style = PaintingStyle.stroke);
-
-    // Value arc
-    if (frac > 0) {
-      canvas.drawArc(Rect.fromCircle(center: Offset(cx, cy), radius: r),
-        startAngle, sweepTotal * frac.clamp(0.0, 1.0), false,
-        Paint()..color = inRange ? color : color.withOpacity(0.7)
-            ..strokeWidth = 8..style = PaintingStyle.stroke..strokeCap = StrokeCap.round);
+    void ring(double radius, double pct, Color color) {
+      final rect = Rect.fromCircle(center: Offset(cx, cy), radius: radius);
+      canvas.drawArc(rect, 0, 2 * pi, false,
+          Paint()..color = color.withOpacity(0.12)..strokeWidth = strokeW..style = PaintingStyle.stroke);
+      final sweep = 2 * pi * (pct.clamp(0, 100) / 100);
+      canvas.drawArc(rect, -pi / 2, sweep, false,
+          Paint()..color = color..strokeWidth = strokeW..style = PaintingStyle.stroke..strokeCap = StrokeCap.round);
     }
 
-    // Center dot
-    canvas.drawCircle(Offset(cx, cy), 5,
-      Paint()..color = inRange ? color : Colors.orange..style = PaintingStyle.fill);
-    canvas.drawCircle(Offset(cx, cy), 5,
-      Paint()..color = Colors.white..style = PaintingStyle.stroke..strokeWidth = 2);
+    final rOuter = maxR - strokeW / 2;
+    final rMid   = rOuter - strokeW - gap;
+    final rInner = rMid - strokeW - gap;
+
+    ring(rOuter, nPct, _nColor);
+    ring(rMid,   pPct, _pColor);
+    ring(rInner, kPct, _kColor);
   }
 
-  @override bool shouldRepaint(_NpkGaugePainter o) => o.frac != frac;
+  @override
+  bool shouldRepaint(covariant _NpkRatioRingsPainter old) =>
+      old.nPct != nPct || old.pPct != pPct || old.kPct != kPct;
+}
+
+class _NpkSpeedometerPainter extends CustomPainter {
+  final double value;    // current reading, e.g. 40 (kg/ha)
+  final double maxScale; // top of the gauge, e.g. 500 for nitrogen
+  final double optLow;   // lower bound of the optimal band, e.g. 250
+  final double optHigh;  // upper bound of the optimal band, e.g. 425
+
+  _NpkSpeedometerPainter({
+    required this.value,
+    required this.maxScale,
+    required this.optLow,
+    required this.optHigh,
+  });
+
+  static const _startAngle = 3.14159265; // 180° — left end of the semicircle
+  static const _sweepTotal = 3.14159265; // 180° sweep to the right end
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final cx = size.width / 2;
+    final cy = size.height * 0.94;
+    final r = size.width * 0.46;
+    final strokeW = size.width * 0.13;
+
+    // Band boundaries, mirrored around the optimal zone.
+    final b1 = (optLow * 0.55).clamp(0.0, maxScale);
+    final b2 = optLow.clamp(0.0, maxScale);
+    final b3 = optHigh.clamp(0.0, maxScale);
+    final b4 = (optHigh + (maxScale - optHigh) * 0.55).clamp(0.0, maxScale);
+
+    final bands = <List<Object>>[
+      [0.0, b1, const Color(0xFFEF5350)],       // deficient — red
+      [b1, b2, const Color(0xFFFFA726)],        // low — orange
+      [b2, b3, const Color(0xFF66BB6A)],        // optimal — green
+      [b3, b4, const Color(0xFFFFA726)],        // high — orange
+      [b4, maxScale, const Color(0xFFEF5350)],  // excess — red
+    ];
+
+    for (final band in bands) {
+      final from = band[0] as double, to = band[1] as double, color = band[2] as Color;
+      if (to <= from) continue;
+      final a0 = _startAngle + _sweepTotal * (from / maxScale);
+      final sweep = _sweepTotal * ((to - from) / maxScale);
+      canvas.drawArc(Rect.fromCircle(center: Offset(cx, cy), radius: r),
+        a0, sweep, false,
+        Paint()..color = color..strokeWidth = strokeW..style = PaintingStyle.stroke);
+    }
+
+    // Needle
+    final frac = (value / maxScale).clamp(0.0, 1.0);
+    final angle = _startAngle + _sweepTotal * frac;
+    final tipLen = r * 0.86;
+    final tip = Offset(cx + tipLen * cos(angle), cy + tipLen * sin(angle));
+    final perp = angle + 3.14159265 / 2;
+    final baseHalf = size.width * 0.025;
+    final baseA = Offset(cx + baseHalf * cos(perp), cy + baseHalf * sin(perp));
+    final baseB = Offset(cx - baseHalf * cos(perp), cy - baseHalf * sin(perp));
+    canvas.drawPath(
+      Path()..moveTo(baseA.dx, baseA.dy)..lineTo(tip.dx, tip.dy)..lineTo(baseB.dx, baseB.dy)..close(),
+      Paint()..color = Colors.black87..style = PaintingStyle.fill);
+    canvas.drawCircle(Offset(cx, cy), size.width * 0.05, Paint()..color = Colors.black87);
+  }
+
+  @override
+  bool shouldRepaint(covariant _NpkSpeedometerPainter old) =>
+      old.value != value || old.maxScale != maxScale || old.optLow != optLow || old.optHigh != optHigh;
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -4533,22 +4632,30 @@ class FieldDetailScreenState extends State<FieldDetailScreen>
     _cropFetchAttempted = true;
     try {
       final plots = await ApiService.getPlots();
+      final wantedName = widget.plotName.trim().toLowerCase();
       for (final p in plots) {
-        final name = p['plot_name']?.toString() ?? p['name']?.toString() ?? '';
-        final id   = p['plot_id']?.toString() ?? p['id']?.toString() ?? '';
-        if ((widget.plotName.isNotEmpty && (name == widget.plotName || id == widget.plotName))) {
+        final name = (p['plot_name']?.toString() ?? p['name']?.toString() ?? '').trim().toLowerCase();
+        final id   = (p['plot_id']?.toString() ?? p['id']?.toString() ?? '').trim().toLowerCase();
+        if (wantedName.isNotEmpty && (name == wantedName || id == wantedName)) {
           final crop = p['cropType']?.toString()
               ?? p['crop_type']?.toString()
               ?? p['crop']?.toString();
           if (crop != null && crop.trim().isNotEmpty && crop.trim().toLowerCase() != 'crop') {
             if (mounted) setState(() => _fetchedCrop = crop.trim());
+          } else {
+            dev.log('⚠️ Fertilizer schedule: matched plot "$wantedName" but it has no crop set '
+                '(raw plot entry: $p)');
           }
-          break;
+          return;
         }
       }
-    } catch (_) {
-      // Fail quietly — the screen still works with whatever crop (if any)
-      // was already passed down; this is just a best-effort top-up.
+      dev.log('⚠️ Fertilizer schedule: no plot matching "$wantedName" found in '
+          '${plots.length} plots from getPlots() — available names: '
+          '${plots.map((p) => p['plot_name'] ?? p['name'] ?? p['plot_id'] ?? p['id']).toList()}');
+    } catch (e) {
+      dev.log('⚠️ Fertilizer schedule: getPlots() failed: $e');
+      // Fail quietly to the UI — the screen still works with whatever crop
+      // (if any) was already passed down; this is just a best-effort top-up.
     }
   }
 
@@ -4571,31 +4678,36 @@ class FieldDetailScreenState extends State<FieldDetailScreen>
 
   Future<void> _loadFertSchedule() async {
     if (_fertAttempted) return;
-    if (_effectiveCrop.isEmpty) return; // still no crop after backend fetch — nothing to look up
     _fertAttempted = true;
-    setState(() => _fertLoading = true);
-    try {
-      final entry = await FertilizerScheduleService.lookup(_effectiveCrop);
-      if (mounted) setState(() { _fertEntry = entry; _fertLoading = false; });
-      if (entry != null) {
-        final schedule = (entry['schedule'] as List?) ?? const [];
-        final idx = _currentStageIndex(schedule, widget.npkData?.daysSincePlantation);
-        if (idx >= 0) {
-          final stage = schedule[idx]['stage']?.toString() ?? '';
-          DiaryService.logIfChanged(
-            category: DiaryCategory.cropStage,
-            title: 'Crop growth stage',
-            detail: '${entry['crop_display'] ?? _effectiveCrop} — $stage',
-          );
+
+    if (_effectiveCrop.isNotEmpty) {
+      setState(() => _fertLoading = true);
+      try {
+        final entry = await FertilizerScheduleService.lookup(_effectiveCrop);
+        if (mounted) setState(() { _fertEntry = entry; _fertLoading = false; });
+        if (entry != null) {
+          final schedule = (entry['schedule'] as List?) ?? const [];
+          final idx = _currentStageIndex(schedule, widget.npkData?.daysSincePlantation);
+          if (idx >= 0) {
+            final stage = schedule[idx]['stage']?.toString() ?? '';
+            DiaryService.logIfChanged(
+              category: DiaryCategory.cropStage,
+              title: 'Crop growth stage',
+              detail: '${entry['crop_display'] ?? _effectiveCrop} — $stage',
+            );
+          }
         }
+      } catch (_) {
+        if (mounted) setState(() => _fertLoading = false);
       }
-    } catch (_) {
-      if (mounted) setState(() => _fertLoading = false);
     }
-    // Kick off the AI write-up regardless of whether an exact dataset
-    // match was found — it uses the excel data as grounding when
-    // available, and falls back to Gemini's own agronomy knowledge
-    // otherwise, per the "excel + AI intelligence" combination requested.
+    // Kick off the AI write-up regardless of whether a crop is known or an
+    // exact dataset match was found — it uses the excel data as grounding
+    // when available, the field's real NPK/pH numbers either way, and
+    // falls back to Gemini's own agronomy knowledge for the crop-specific
+    // parts when there's no crop to look up. This matches how the
+    // Water/Pest/Weather AI cards already behave — they don't block on
+    // crop being set either.
     _loadAiFertSchedule();
   }
 
@@ -4608,7 +4720,11 @@ class FieldDetailScreenState extends State<FieldDetailScreen>
   Future<void> _loadAiFertSchedule() async {
     if (_aiFertAttempted) return;
     _aiFertAttempted = true;
-    if (!AppEnv.geminiConfigured) return; // no key configured — skip quietly
+    if (!AppEnv.geminiConfigured) {
+      if (mounted) setState(() => _aiFertError =
+          'AI write-up needs a Gemini API key — add GEMINI_API_KEY to your .env file.');
+      return;
+    }
     setState(() { _aiFertLoading = true; _aiFertError = null; });
 
     try {
@@ -4651,11 +4767,17 @@ authoritative for dose/product/timing where it applies to the current stage;
 use your own knowledge to fill in anything it doesn't cover, and to project
 forward into next month):
 $scheduleContext
-''' : '''
+''' : (_effectiveCrop.isNotEmpty ? '''
 This crop is not in CropO's structured database — use your own general
 agronomy knowledge for the crop and growth stage instead. Say so briefly,
 then still give complete, specific guidance rather than being vague.
-'''}
+''' : '''
+No crop has been set for this field, so there's no growth stage to anchor
+to. Base every section purely on the soil N/P/K/pH levels and trend above —
+general soil-fertility guidance (what these absolute levels mean, what to
+correct first, realistic dosing) rather than crop-stage-specific advice.
+Do not invent a crop or a growth stage.
+''')}
 
 Write your answer in this exact structure, using plain text (no markdown
 headers, no asterisks for bold) — use simple line breaks and short
@@ -4712,23 +4834,288 @@ instead of giving an actual recommendation — you have the data, use it.
                 .trim();
           }
         }
+        if (text == null || text.isEmpty) {
+          dev.log('⚠️ Gemini fertilizer schedule: 200 OK but no usable text. '
+              'Full response: ${res.body}');
+        }
         if (mounted) setState(() {
           _aiFertText = (text != null && text.isNotEmpty) ? text : null;
           _aiFertError = (text == null || text.isEmpty) ? 'The AI didn\'t return a usable answer — tap to retry.' : null;
           _aiFertLoading = false;
         });
       } else {
+        dev.log('⚠️ Gemini fertilizer schedule failed — HTTP ${res.statusCode}: ${res.body}');
         if (mounted) setState(() {
           _aiFertError = 'Couldn\'t reach the AI right now (${res.statusCode}).';
           _aiFertLoading = false;
         });
       }
     } catch (e) {
+      dev.log('⚠️ Gemini fertilizer schedule threw: $e');
       if (mounted) setState(() {
         _aiFertError = 'Couldn\'t reach the AI right now.';
         _aiFertLoading = false;
       });
     }
+  }
+
+  // ── AI advice for Irrigation / Pest / Weather ─────────────────────────────
+  // Same one-shot-per-visit pattern as the fertilizer schedule above: built
+  // from this field's live data (the same numbers already shown in the
+  // "Field Analysis" card), sent to Gemini once, and cached in state.
+  String? _aiWaterText;   bool _aiWaterLoading = false;   bool _aiWaterAttempted = false;   String? _aiWaterError;
+  String? _aiPestText;    bool _aiPestLoading = false;    bool _aiPestAttempted = false;    String? _aiPestError;
+  String? _aiWeatherText; bool _aiWeatherLoading = false; bool _aiWeatherAttempted = false;  String? _aiWeatherError;
+
+  Future<void> _loadAiWaterAdvice() async {
+    if (_aiWaterAttempted) return;
+    _aiWaterAttempted = true;
+    if (!AppEnv.geminiConfigured) {
+      if (mounted) setState(() => _aiWaterError =
+          'AI recommendation needs a Gemini API key — add GEMINI_API_KEY to your .env file.');
+      return;
+    }
+    setState(() { _aiWaterLoading = true; _aiWaterError = null; });
+
+    final ins = widget.insight;
+    final prompt = '''
+You are an irrigation advisor for an Indian smallholder farmer using the CropO app. Be specific and practical — this is read on a phone screen.
+
+FIELD DATA (live, right now):
+- Crop: ${_effectiveCrop.isNotEmpty ? _effectiveCrop : "not set"}
+- Water status: ${ins['status']}
+- Detail: ${ins['detail']}
+- Quick guidance already shown to the farmer: ${ins['action']}
+
+Write a short, specific recommendation that builds on (doesn't just repeat) the quick guidance above — add real detail: best time of day, how long/how much if it's irrigation, and how to check it worked. Use plain text (no markdown asterisks), two short sections with these exact emoji headers:
+
+💧 RIGHT NOW
+1-2 sentences, specific and actionable.
+
+📅 NEXT FEW DAYS
+1-2 sentences on what to watch for and when to re-check.
+
+Keep the whole answer under 110 words. Never say "consult an expert" instead of giving an actual recommendation — you have the data, use it.
+''';
+    await _runAiAdvice(
+      prompt: prompt,
+      onText: (t) => setState(() { _aiWaterText = t; _aiWaterLoading = false; _aiWaterError = null; }),
+      onError: (e) => setState(() { _aiWaterError = e; _aiWaterLoading = false; }),
+    );
+  }
+
+  Future<void> _loadAiPestAdvice() async {
+    if (_aiPestAttempted) return;
+    _aiPestAttempted = true;
+    if (!AppEnv.geminiConfigured) {
+      if (mounted) setState(() => _aiPestError =
+          'AI recommendation needs a Gemini API key — add GEMINI_API_KEY to your .env file.');
+      return;
+    }
+    setState(() { _aiPestLoading = true; _aiPestError = null; });
+
+    final ins = widget.insight;
+    final prompt = '''
+You are a crop protection advisor for an Indian smallholder farmer using the CropO app. Be specific and practical — this is read on a phone screen.
+
+FIELD DATA (live, right now):
+- Crop: ${_effectiveCrop.isNotEmpty ? _effectiveCrop : "not set"}
+- Pest risk status: ${ins['status']} (${ins['riskPct'] ?? '?'}% risk score)
+- Temperature: ${ins['heatC'] ?? '?'}°C
+- Detail: ${ins['detail']}
+- Quick guidance already shown to the farmer: ${ins['action']}
+
+Write a short, specific recommendation that builds on (doesn't just repeat) the quick guidance above — name the pest(s) most likely at this temperature/crop combination, a specific treatment (chemical AND an organic/biological alternative), and what to check for while scouting. Use plain text (no markdown asterisks), two short sections with these exact emoji headers:
+
+🐛 RIGHT NOW
+1-2 sentences, specific and actionable.
+
+🛡️ PREVENTION
+1-2 sentences on avoiding a repeat/escalation.
+
+Keep the whole answer under 110 words. Never say "consult an expert" instead of giving an actual recommendation — you have the data, use it.
+''';
+    await _runAiAdvice(
+      prompt: prompt,
+      onText: (t) => setState(() { _aiPestText = t; _aiPestLoading = false; _aiPestError = null; }),
+      onError: (e) => setState(() { _aiPestError = e; _aiPestLoading = false; }),
+    );
+  }
+
+  Future<void> _loadAiWeatherAdvice() async {
+    if (_aiWeatherAttempted) return;
+    _aiWeatherAttempted = true;
+    if (!AppEnv.geminiConfigured) {
+      if (mounted) setState(() => _aiWeatherError =
+          'AI recommendation needs a Gemini API key — add GEMINI_API_KEY to your .env file.');
+      return;
+    }
+    setState(() { _aiWeatherLoading = true; _aiWeatherError = null; });
+
+    final ins = widget.insight;
+    final w = widget.weather;
+    final prompt = '''
+You are a farm operations advisor for an Indian smallholder farmer using the CropO app. Be specific and practical — this is read on a phone screen.
+
+FIELD DATA (live, right now):
+- Crop: ${_effectiveCrop.isNotEmpty ? _effectiveCrop : "not set"}
+- Weather status: ${ins['status']}
+${w != null ? '- Temperature ${w.tempC.toStringAsFixed(1)}°C, humidity ${w.humidity}%, wind ${w.windSpeedMs.toStringAsFixed(1)} m/s, conditions: ${w.description}' : ''}
+- Detail: ${ins['detail']}
+- Quick guidance already shown to the farmer: ${ins['action']}
+
+Write a short, specific recommendation that builds on (doesn't just repeat) the quick guidance above — which field operations (spraying, irrigation, harvest, sowing) are safe or unsafe right now given the actual numbers, and the best window in the next few days. Use plain text (no markdown asterisks), two short sections with these exact emoji headers:
+
+🌤️ TODAY
+1-2 sentences, specific and actionable.
+
+📆 NEXT FEW DAYS
+1-2 sentences on the outlook and best windows for field work.
+
+Keep the whole answer under 110 words. Never say "consult an expert" instead of giving an actual recommendation — you have the data, use it.
+''';
+    await _runAiAdvice(
+      prompt: prompt,
+      onText: (t) => setState(() { _aiWeatherText = t; _aiWeatherLoading = false; _aiWeatherError = null; }),
+      onError: (e) => setState(() { _aiWeatherError = e; _aiWeatherLoading = false; }),
+    );
+  }
+
+  /// Shared Gemini call used by the three advice loaders above (same
+  /// request shape as the fertilizer one, factored out since only the
+  /// prompt differs).
+  Future<void> _runAiAdvice({
+    required String prompt,
+    required void Function(String text) onText,
+    required void Function(String error) onError,
+  }) async {
+    try {
+      final url = AppEnv.geminiGenerateContentUrl(model: 'gemini-2.5-flash');
+      final res = await http.post(
+        Uri.parse(url),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'contents': [{'parts': [{'text': prompt}]}],
+          'generationConfig': {'temperature': 0.3, 'maxOutputTokens': 2048},
+        }),
+      ).timeout(const Duration(seconds: 30));
+
+      if (res.statusCode == 200) {
+        final j = jsonDecode(res.body) as Map<String, dynamic>;
+        final candidates = j['candidates'] as List?;
+        String? text;
+        if (candidates != null && candidates.isNotEmpty) {
+          final parts = candidates.first['content']?['parts'] as List?;
+          if (parts != null) {
+            text = parts.map((p) => (p as Map)['text']?.toString() ?? '').join().trim();
+          }
+        }
+        if (mounted) {
+          if (text != null && text.isNotEmpty) {
+            onText(text);
+          } else {
+            dev.log('⚠️ Gemini advice call: 200 OK but no usable text. Full response: ${res.body}');
+            onError('The AI didn\'t return a usable answer — tap to retry.');
+          }
+        }
+      } else {
+        dev.log('⚠️ Gemini advice call failed — HTTP ${res.statusCode}: ${res.body}');
+        if (mounted) onError('Couldn\'t reach the AI right now (${res.statusCode}).');
+      }
+    } catch (e) {
+      dev.log('⚠️ Gemini advice call threw: $e');
+      if (mounted) onError('Couldn\'t reach the AI right now.');
+    }
+  }
+
+  // Tracks which AI recommendations have already been saved to the diary
+  // this session, so the card can show a confirmed state instead of
+  // re-logging a duplicate entry every time the farmer taps it again.
+  final Set<String> _loggedAdvice = {};
+
+  void _logAdviceToDiary({
+    required String adviceKey,
+    required DiaryCategory category,
+    required String title,
+    required String text,
+  }) {
+    if (_loggedAdvice.contains(adviceKey)) return;
+    setState(() => _loggedAdvice.add(adviceKey));
+    DiaryService.log(category: category, title: title, detail: text);
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+      content: Text('Saved to your diary'),
+      duration: Duration(seconds: 2),
+      behavior: SnackBarBehavior.floating,
+    ));
+  }
+
+  Widget _buildAiAdviceCard({
+    required IconData icon,
+    required String label,
+    required List<Color> gradColors,
+    required Color color,
+    required bool loading,
+    required String? error,
+    required String? text,
+    required VoidCallback onRetry,
+    required String adviceKey,
+    required DiaryCategory logCategory,
+    required String logTitle,
+  }) {
+    final saved = _loggedAdvice.contains(adviceKey);
+    return _sectionCard(
+      header: _cardHeader(icon, label, gradColors),
+      child: loading
+          ? Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: Row(children: [
+                const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+                const SizedBox(width: 10),
+                Text('Analyzing your field\'s live data…',
+                    style: TextStyle(fontSize: 14, color: Colors.grey.shade500)),
+              ]),
+            )
+          : error != null
+              ? Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(color: Colors.red.shade50, borderRadius: BorderRadius.circular(10)),
+                  child: Row(children: [
+                    Icon(Icons.error_outline_rounded, size: 14, color: Colors.red.shade400),
+                    const SizedBox(width: 8),
+                    Expanded(child: Text(error, style: TextStyle(fontSize: 14, color: Colors.red.shade600))),
+                    GestureDetector(onTap: onRetry,
+                        child: Icon(Icons.refresh_rounded, size: 16, color: Colors.red.shade400)),
+                  ]),
+                )
+              : (text != null && text.isNotEmpty)
+                  ? GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => _logAdviceToDiary(
+                          adviceKey: adviceKey, category: logCategory, title: logTitle, text: text),
+                      child: Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: color.withOpacity(0.04),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: color.withOpacity(0.15)),
+                        ),
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Text(text, style: const TextStyle(fontSize: 14, color: AppColors.textDark, height: 1.6)),
+                          const SizedBox(height: 10),
+                          Row(children: [
+                            Icon(saved ? Icons.check_circle_rounded : Icons.bookmark_add_outlined,
+                                size: 14, color: saved ? const Color(0xFF2E7D32) : Colors.grey.shade400),
+                            const SizedBox(width: 5),
+                            Text(saved ? 'Saved to your diary' : 'Tap to save to your diary',
+                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700,
+                                    color: saved ? const Color(0xFF2E7D32) : Colors.grey.shade400)),
+                          ]),
+                        ]),
+                      ),
+                    )
+                  : const SizedBox.shrink(),
+    );
   }
 
   /// Picks which schedule row is "current" based on days since planting,
@@ -4748,6 +5135,12 @@ instead of giving an actual recommendation — you have the data, use it.
   }
 
   Widget _buildFertScheduleCard(Color color, List<Color> gradColors) {
+    // Safe to call every build — _loadFertSchedule() early-returns once it's
+    // already attempted (or if the crop still isn't known yet), so this
+    // just catches the case where initState fired before _effectiveCrop
+    // was resolved by the backend crop lookup.
+    _loadFertSchedule();
+
     if (_fertLoading || (_effectiveCrop.isEmpty && !_cropFetchAttempted)) {
       return _sectionCard(
         header: _cardHeader(Icons.science_rounded, 'AI FERTILIZER SCHEDULE', gradColors),
@@ -4758,20 +5151,11 @@ instead of giving an actual recommendation — you have the data, use it.
       );
     }
 
-    if (_effectiveCrop.isEmpty) {
-      return _sectionCard(
-        header: _cardHeader(Icons.science_rounded, 'AI FERTILIZER SCHEDULE', gradColors),
-        child: const Text(
-          'Set a crop for this field to see its full micronutrient schedule.',
-          style: TextStyle(fontSize: 14, color: AppColors.textLight),
-        ),
-      );
-    }
-
     final schedule = _fertEntry != null ? ((_fertEntry!['schedule'] as List?) ?? const []) : const [];
     final currentIdx = _fertEntry != null
         ? _currentStageIndex(schedule, widget.npkData?.daysSincePlantation) : -1;
-    final display  = _fertEntry?['crop_display']?.toString() ?? _effectiveCrop;
+    final display  = _fertEntry?['crop_display']?.toString()
+        ?? (_effectiveCrop.isNotEmpty ? _effectiveCrop : 'General Soil Analysis');
     final category = _fertEntry?['category']?.toString() ?? '';
     final duration = _fertEntry?['duration']?.toString() ?? '';
 
@@ -4820,16 +5204,33 @@ instead of giving an actual recommendation — you have the data, use it.
             ]),
           )
         else if (_aiFertText != null && _aiFertText!.isNotEmpty)
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              color: color.withOpacity(0.04),
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: color.withOpacity(0.15)),
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => _logAdviceToDiary(
+                adviceKey: 'nutrient', category: DiaryCategory.recommendation,
+                title: 'Fertilizer recommendation noted', text: _aiFertText!),
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: color.withOpacity(0.04),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: color.withOpacity(0.15)),
+              ),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(_aiFertText!,
+                    style: const TextStyle(fontSize: 14, color: AppColors.textDark, height: 1.6)),
+                const SizedBox(height: 10),
+                Row(children: [
+                  Icon(_loggedAdvice.contains('nutrient') ? Icons.check_circle_rounded : Icons.bookmark_add_outlined,
+                      size: 14, color: _loggedAdvice.contains('nutrient') ? const Color(0xFF2E7D32) : Colors.grey.shade400),
+                  const SizedBox(width: 5),
+                  Text(_loggedAdvice.contains('nutrient') ? 'Saved to your diary' : 'Tap to save to your diary',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700,
+                          color: _loggedAdvice.contains('nutrient') ? const Color(0xFF2E7D32) : Colors.grey.shade400)),
+                ]),
+              ]),
             ),
-            child: Text(_aiFertText!,
-                style: const TextStyle(fontSize: 14, color: AppColors.textDark, height: 1.6)),
           ),
         const SizedBox(height: 14),
 
@@ -4846,8 +5247,11 @@ instead of giving an actual recommendation — you have the data, use it.
               'Validate against your local soil test and state package-of-practices.',
               style: TextStyle(fontSize: 12, color: Colors.grey.shade400, height: 1.4)),
         ] else if (_aiFertText != null)
-          Text('This crop isn\'t in CropO\'s structured database — the plan above is from '
-              'AI general agronomy knowledge combined with this field\'s live NPK data.',
+          Text(_effectiveCrop.isNotEmpty
+              ? 'This crop isn\'t in CropO\'s structured database — the plan above is from '
+                  'AI general agronomy knowledge combined with this field\'s live NPK data.'
+              : 'No crop is set for this field — the analysis above is based on this field\'s '
+                  'live NPK/pH readings alone. Set a crop for stage-specific dosing.',
               style: TextStyle(fontSize: 12, color: Colors.grey.shade400, height: 1.4)),
       ]),
     );
@@ -5016,7 +5420,28 @@ instead of giving an actual recommendation — you have the data, use it.
     _animCtrl = AnimationController(vsync: this,
         duration: const Duration(milliseconds: 600))..forward();
     _fadeAnim = CurvedAnimation(parent: _animCtrl, curve: Curves.easeOut);
-    // AI Fertilizer Schedule card removed — no need to fetch/call for it.
+
+    // Kick off the relevant AI recommendation for whichever detail screen
+    // this is — each loader is a no-op if Gemini isn't configured, and
+    // only ever fires once per screen visit (guarded by its own
+    // "_attempted" flag).
+    switch (widget.insight['apiType'] as String?) {
+      case 'nutrient':
+        dev.log('🌾 Nutrients tab opened — widget.crop="${widget.crop}", '
+            'widget.plotName="${widget.plotName}"');
+        _fetchCropFromBackend();
+        _loadFertSchedule();
+        break;
+      case 'water':
+        _loadAiWaterAdvice();
+        break;
+      case 'pest':
+        _loadAiPestAdvice();
+        break;
+      case 'weather':
+        _loadAiWeatherAdvice();
+        break;
+    }
   }
   @override void dispose() { _animCtrl.dispose(); super.dispose(); }
 
@@ -5334,6 +5759,37 @@ instead of giving an actual recommendation — you have the data, use it.
                 const SizedBox(height: 14),
               ],
 
+              // ── AI Recommendation — built from this field's live data ──
+              if (apiType == 'water')
+                _buildAiAdviceCard(
+                  icon: Icons.auto_awesome, label: 'AI RECOMMENDATION',
+                  gradColors: gradColors, color: color,
+                  loading: _aiWaterLoading, error: _aiWaterError, text: _aiWaterText,
+                  onRetry: () { setState(() => _aiWaterAttempted = false); _loadAiWaterAdvice(); },
+                  adviceKey: 'water', logCategory: DiaryCategory.recommendation,
+                  logTitle: 'Irrigation recommendation noted',
+                ),
+              if (apiType == 'pest')
+                _buildAiAdviceCard(
+                  icon: Icons.auto_awesome, label: 'AI RECOMMENDATION',
+                  gradColors: gradColors, color: color,
+                  loading: _aiPestLoading, error: _aiPestError, text: _aiPestText,
+                  onRetry: () { setState(() => _aiPestAttempted = false); _loadAiPestAdvice(); },
+                  adviceKey: 'pest', logCategory: DiaryCategory.recommendation,
+                  logTitle: 'Pest control recommendation noted',
+                ),
+              if (apiType == 'weather')
+                _buildAiAdviceCard(
+                  icon: Icons.auto_awesome, label: 'AI RECOMMENDATION',
+                  gradColors: gradColors, color: color,
+                  loading: _aiWeatherLoading, error: _aiWeatherError, text: _aiWeatherText,
+                  onRetry: () { setState(() => _aiWeatherAttempted = false); _loadAiWeatherAdvice(); },
+                  adviceKey: 'weather', logCategory: DiaryCategory.recommendation,
+                  logTitle: 'Weather recommendation noted',
+                ),
+              if (apiType == 'water' || apiType == 'pest' || apiType == 'weather')
+                const SizedBox(height: 14),
+
               // ── For water: full water balance with daily candle + hourly trend ──
               if (apiType == 'water') ...[
                 _WaterBalanceDetailWidget(
@@ -5480,48 +5936,76 @@ instead of giving an actual recommendation — you have the data, use it.
 
               // ── Nutrient graphs (current + historical) ─────────────────
               if (apiType == 'nutrient') ...[
-                // Current NPK levels — circular gauge design
+                _buildFertScheduleCard(color, gradColors),
+                const SizedBox(height: 14),
+
+                // NPK Ratio — concentric ring design (replaces the gauge dials)
                 _sectionCard(
-                  header: Text('Current NPK Levels',
+                  header: Text('NPK Ratio',
                       style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: color)),
                   child: Builder(builder: (ctx) {
                     final npk = widget.npkData;
                     final soilN = npk?.soilN ?? widget.soilData.nitrogen;
                     final soilP = npk?.soilP ?? widget.soilData.phosphorus;
                     final soilK = npk?.soilK ?? widget.soilData.potassium;
-                    // Optimal ranges
-                    const nOpt = (250.0, 425.0, 500.0); // min optimal, max optimal, max
-                    const pOpt = (100.0, 170.0, 200.0);
-                    const kOpt = (200.0, 340.0, 400.0);
-                    Widget gauge(String el, double val, (double,double,double) opts, Color c) {
-                      final frac = (val / opts.$3).clamp(0.0, 1.0);
-                      final inRange = val >= opts.$1 && val <= opts.$2;
-                      final label = val < opts.$1 ? 'Low' : val > opts.$2 ? 'High' : 'Optimal';
-                      final labelC = val < opts.$1 ? Colors.orange : val > opts.$2 ? Colors.red : Colors.green;
-                      return Column(children: [
-                        SizedBox(width: 80, height: 80,
-                          child: CustomPaint(painter: _NpkGaugePainter(frac, c, inRange))),
-                        const SizedBox(height: 4),
-                        Text(el, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: c)),
-                        Text('${val.toStringAsFixed(0)} kg/ha',
-                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Colors.grey.shade700)),
-                        Container(
-                          margin: const EdgeInsets.only(top: 2),
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: labelC.withOpacity(0.12),
-                            borderRadius: BorderRadius.circular(6)),
-                          child: Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: labelC)),
-                        ),
-                      ]);
+                    final total = soilN + soilP + soilK;
+                    // Real percentages — each nutrient's honest share of the
+                    // actual N+P+K total, not a fabricated fertilizer-label ratio.
+                    final nPct = total > 0 ? (soilN / total) * 100 : 0.0;
+                    final pPct = total > 0 ? (soilP / total) * 100 : 0.0;
+                    final kPct = total > 0 ? (soilK / total) * 100 : 0.0;
+                    // Optimal ranges — still real, still shown, just below the rings now
+                    const nOpt = (250.0, 425.0);
+                    const pOpt = (100.0, 170.0);
+                    const kOpt = (200.0, 340.0);
+                    String statusFor(double val, (double,double) opt) =>
+                        val < opt.$1 ? 'Low' : val > opt.$2 ? 'High' : 'Optimal';
+                    Color statusColorFor(double val, (double,double) opt) =>
+                        val < opt.$1 ? Colors.orange : val > opt.$2 ? Colors.red : Colors.green;
+
+                    Widget legendRow(String label, double pct, double val, Color c, (double,double) opt) {
+                      final status = statusFor(val, opt);
+                      final statusC = statusColorFor(val, opt);
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          Row(children: [
+                            Container(width: 12, height: 12,
+                                decoration: BoxDecoration(color: c, shape: BoxShape.circle)),
+                            const SizedBox(width: 8),
+                            Expanded(child: Text(label, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: c),
+                                overflow: TextOverflow.ellipsis)),
+                            Text('${pct.toStringAsFixed(0)}%', style: const TextStyle(
+                                fontSize: 15, fontWeight: FontWeight.w900, color: Color(0xFF1A1A2E))),
+                          ]),
+                          Padding(
+                            padding: const EdgeInsets.only(left: 20, top: 2),
+                            child: Row(children: [
+                              Text('${val.toStringAsFixed(0)} kg/ha', style: TextStyle(
+                                  fontSize: 11.5, color: Colors.grey.shade600)),
+                              const SizedBox(width: 8),
+                              Container(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(color: statusC.withOpacity(0.12), borderRadius: BorderRadius.circular(6)),
+                                child: Text(status, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: statusC))),
+                            ]),
+                          ),
+                        ]),
+                      );
                     }
+
                     return Column(children: [
-                      Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
-                        gauge('N', soilN, nOpt, const Color(0xFF2E7D32)),
-                        gauge('P', soilP, pOpt, const Color(0xFF1565C0)),
-                        gauge('K', soilK, kOpt, const Color(0xFFF57C00)),
+                      Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+                        SizedBox(width: 130, height: 130,
+                          child: CustomPaint(painter: _NpkRatioRingsPainter(
+                              nPct: nPct, pPct: pPct, kPct: kPct))),
+                        const SizedBox(width: 16),
+                        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          legendRow('Nitrogen',   nPct, soilN, const Color(0xFF2E7D32), nOpt),
+                          legendRow('Phosphorous',pPct, soilP, const Color(0xFF1565C0), pOpt),
+                          legendRow('Potassium',  kPct, soilK, const Color(0xFFF57C00), kOpt),
+                        ])),
                       ]),
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 12),
                       Container(
                         padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(
@@ -5537,7 +6021,7 @@ instead of giving an actual recommendation — you have the data, use it.
                 ),
                 const SizedBox(height: 14),
 
-                // Historical NPK trend — grouped bar chart
+                // Historical NPK trend — line chart, new color scheme
                 _sectionCard(
                   header: Text('NPK Trend (Historical)',
                       style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: color)),
@@ -5554,30 +6038,43 @@ instead of giving an actual recommendation — you have the data, use it.
                                 style: TextStyle(fontSize: 12, color: Colors.grey.shade400)),
                           ]),
                         )
-                      : SizedBox(
-                          height: 160,
-                          child: BarChart(BarChartData(
-                            alignment: BarChartAlignment.spaceAround,
+                      : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                          // Legend — top, line-swatches (not circles), matching the new reference
+                          Row(children: [
+                            Container(width: 16, height: 3, color: const Color(0xFFC0392B)),
+                            const SizedBox(width: 5),
+                            const Text('N', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFFC0392B))),
+                            const SizedBox(width: 14),
+                            Container(width: 16, height: 3, color: const Color(0xFF2E86AB)),
+                            const SizedBox(width: 5),
+                            const Text('P', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF2E86AB))),
+                            const SizedBox(width: 14),
+                            Container(width: 16, height: 3, color: const Color(0xFFE67E22)),
+                            const SizedBox(width: 5),
+                            const Text('K', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFFE67E22))),
+                          ]),
+                          const SizedBox(height: 10),
+                          SizedBox(
+                          height: 190,
+                          child: LineChart(LineChartData(
                             maxY: ([...nSpots, ...pSpots, ...kSpots]
                                 .map((s) => s.y).fold(0.0, (a, b) => a > b ? a : b) * 1.25)
                                 .clamp(10.0, double.infinity),
-                            barTouchData: BarTouchData(
-                              touchTooltipData: BarTouchTooltipData(
-                                getTooltipItem: (group, gi, rod, ri) {
+                            minY: 0,
+                            lineTouchData: LineTouchData(
+                              touchTooltipData: LineTouchTooltipData(
+                                getTooltipItems: (spots) => spots.map((s) {
                                   final labels = ['N', 'P', 'K'];
-                                  final colors = [const Color(0xFF2E7D32), const Color(0xFF1565C0), const Color(0xFFF57C00)];
-                                  return BarTooltipItem(
-                                    '${labels[ri]}: ${rod.toY.toStringAsFixed(1)}',
-                                    TextStyle(color: colors[ri], fontWeight: FontWeight.w700, fontSize: 13),
+                                  final colors = [const Color(0xFFC0392B), const Color(0xFF2E86AB), const Color(0xFFE67E22)];
+                                  return LineTooltipItem(
+                                    '${labels[s.barIndex]}: ${s.y.toStringAsFixed(1)}',
+                                    TextStyle(color: colors[s.barIndex], fontWeight: FontWeight.w700, fontSize: 13),
                                   );
-                                },
+                                }).toList(),
                               ),
                             ),
                             titlesData: FlTitlesData(
-                              bottomTitles: AxisTitles(sideTitles: SideTitles(
-                                showTitles: true, reservedSize: 22,
-                                getTitlesWidget: (v, _) => Text('R${v.toInt() + 1}',
-                                    style: const TextStyle(fontSize: 12, color: AppColors.textLight)))),
+                              bottomTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
                               leftTitles: AxisTitles(sideTitles: SideTitles(
                                 showTitles: true, reservedSize: 34,
                                 getTitlesWidget: (v, _) => Text('${v.toInt()}',
@@ -5590,64 +6087,35 @@ instead of giving an actual recommendation — you have the data, use it.
                               getDrawingHorizontalLine: (_) =>
                                   const FlLine(color: Color(0xFFF0F0F0), strokeWidth: 1)),
                             borderData: FlBorderData(show: false),
-                            barGroups: List.generate(
-                              [nSpots.length, pSpots.length, kSpots.length].reduce((a, b) => a > b ? a : b),
-                              (i) => BarChartGroupData(
-                                x: i,
-                                barRods: [
-                                  if (i < nSpots.length)
-                                    BarChartRodData(
-                                      toY: nSpots[i].y,
-                                      color: const Color(0xFF2E7D32),
-                                      width: 7,
-                                      borderRadius: const BorderRadius.vertical(top: Radius.circular(4)),
-                                    ),
-                                  if (i < pSpots.length)
-                                    BarChartRodData(
-                                      toY: pSpots[i].y,
-                                      color: const Color(0xFF1565C0),
-                                      width: 7,
-                                      borderRadius: const BorderRadius.vertical(top: Radius.circular(4)),
-                                    ),
-                                  if (i < kSpots.length)
-                                    BarChartRodData(
-                                      toY: kSpots[i].y,
-                                      color: const Color(0xFFF57C00),
-                                      width: 7,
-                                      borderRadius: const BorderRadius.vertical(top: Radius.circular(4)),
-                                    ),
-                                ],
-                                barsSpace: 3,
+                            lineBarsData: [
+                              LineChartBarData(
+                                spots: nSpots, isCurved: true, curveSmoothness: 0.35,
+                                color: const Color(0xFFC0392B), barWidth: 2.5,
+                                dotData: FlDotData(show: true, getDotPainter: (spot, pct, bar, idx) =>
+                                    FlDotCirclePainter(radius: 3, color: const Color(0xFFC0392B), strokeWidth: 0)),
+                                belowBarData: BarAreaData(show: false),
                               ),
-                            ),
+                              LineChartBarData(
+                                spots: pSpots, isCurved: true, curveSmoothness: 0.35,
+                                color: const Color(0xFF2E86AB), barWidth: 2.5,
+                                dotData: FlDotData(show: true, getDotPainter: (spot, pct, bar, idx) =>
+                                    FlDotCirclePainter(radius: 3, color: const Color(0xFF2E86AB), strokeWidth: 0)),
+                                belowBarData: BarAreaData(show: false),
+                              ),
+                              LineChartBarData(
+                                spots: kSpots, isCurved: true, curveSmoothness: 0.35,
+                                color: const Color(0xFFE67E22), barWidth: 2.5,
+                                dotData: FlDotData(show: true, getDotPainter: (spot, pct, bar, idx) =>
+                                    FlDotCirclePainter(radius: 3, color: const Color(0xFFE67E22), strokeWidth: 0)),
+                                belowBarData: BarAreaData(show: false),
+                              ),
+                            ],
                           )),
-                        ),
+                          ),
+                        ]),
                 ),
                 const SizedBox(height: 14),
-                // Legend
-                Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                  Container(width: 10, height: 10, decoration: const BoxDecoration(color: Color(0xFF2E7D32), shape: BoxShape.circle)),
-                  const SizedBox(width: 4),
-                  const Text('N', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-                  const SizedBox(width: 12),
-                  Container(width: 10, height: 10, decoration: const BoxDecoration(color: Color(0xFF1565C0), shape: BoxShape.circle)),
-                  const SizedBox(width: 4),
-                  const Text('P', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-                  const SizedBox(width: 12),
-                  Container(width: 10, height: 10, decoration: const BoxDecoration(color: Color(0xFFF57C00), shape: BoxShape.circle)),
-                  const SizedBox(width: 4),
-                  const Text('K', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-                ]),
-                const SizedBox(height: 14),
               ],
-
-              // AI Action Plan with checkbox
-              _AiActionPlanCard(
-                insight: ins,
-                color: color,
-                gradColors: gradColors,
-              ),
-              const SizedBox(height: 14),
 
             ]),
           ),

@@ -11,8 +11,8 @@ class AppColors {
   static const warning = Color(0xFFFBC02D);
   static const cardWhite = Colors.white;
   static const textDark = Color(0xFF292524);
-  static const textMedium = Color(0xFF78716C);
-  static const textLight = Color(0xFFA8A29E);
+  static const textMedium = Color(0xFF44403C);
+  static const textLight = Color(0xFF6B7280);
   static const borderLight = Color(0xFFF5F5F4);
   static const greenLight = Color(0xFFE8F5E9);
   static const darkBg = Color(0xFF0A0A0A);

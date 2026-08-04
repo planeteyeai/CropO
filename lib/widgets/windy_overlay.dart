@@ -66,7 +66,7 @@ class WindyInfoBadge extends StatelessWidget {
         Text(
           w.tempLabel,
           style: const TextStyle(
-            fontSize: 13,
+            fontSize: 14,
             fontWeight: FontWeight.w900,
             color: Colors.white,
             shadows: [Shadow(color: Colors.black54, blurRadius: 6)],

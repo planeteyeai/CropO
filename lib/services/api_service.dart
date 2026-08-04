@@ -1648,34 +1648,6 @@ class ApiService {
     }
     return jsonDecode(r.body) as Map<String, dynamic>;
   }
-
-  // ─────────────────────────────────────────────────────────────────
-  // TODAY'S PLAN
-  // ─────────────────────────────────────────────────────────────────
-  static Future<Map<String, dynamic>?> getTodaysPlan({
-    required String plotName,
-    required String crop,
-    required double lat,
-    required double lon,
-  }) async {
-    try {
-      final uri = Uri.parse('$baseUrl/todays-plan/').replace(
-        queryParameters: {
-          'plot_name': plotName,
-          'crop': crop,
-          'lat': lat.toString(),
-          'lon': lon.toString(),
-        },
-      );
-      final res = await http.get(uri, headers: _authHeaders)
-          .timeout(const Duration(seconds: 20));
-      if (res.statusCode == 200) {
-        final body = jsonDecode(res.body);
-        if (body is Map<String, dynamic>) return body;
-      }
-    } catch (_) {}
-    return null;
-  }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

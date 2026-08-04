@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
@@ -525,7 +526,7 @@ class _FaceAuthScreenState extends State<FaceAuthScreen>
                   ? 'Capture $_enrollTarget photos from different angles'
                   : 'Look at the camera and tap Scan Face',
               style: TextStyle(
-                  color: Colors.white.withOpacity(0.5), fontSize: 13),
+                  color: Colors.white.withOpacity(0.5), fontSize: 14),
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 20),
@@ -640,7 +641,7 @@ class _FaceAuthScreenState extends State<FaceAuthScreen>
                     color: AppColors.primary, size: 13),
                 SizedBox(width: 5),
                 Text('ML Kit Face Detection',
-                    style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700,
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700,
                         color: AppColors.primary, letterSpacing: 0.4)),
               ]),
             ),
@@ -685,7 +686,7 @@ class _FaceAuthScreenState extends State<FaceAuthScreen>
                           color: _succeeded
                               ? Colors.greenAccent
                               : _isError ? Colors.redAccent : Colors.white70,
-                          fontSize: 13,
+                          fontSize: 14,
                           fontWeight: FontWeight.w600,
                         ))),
                   ]),
@@ -766,7 +767,7 @@ class _FaceAuthScreenState extends State<FaceAuthScreen>
                     isEnroll ? '← Back to Login' : 'Skip  →  Use Password',
                     style: const TextStyle(
                         color: Colors.white60,
-                        fontSize: 14,
+                        fontSize: 15,
                         fontWeight: FontWeight.w600),
                   ),
                 ),

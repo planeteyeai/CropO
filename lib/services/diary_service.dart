@@ -39,6 +39,7 @@ enum DiaryCategory {
   fertilizer,
   spraying,
   irrigation,
+  aiPlan,
   other,
 }
 
@@ -69,6 +70,7 @@ extension DiaryCategoryX on DiaryCategory {
       case DiaryCategory.fertilizer:     return '🌾';
       case DiaryCategory.spraying:       return '🧴';
       case DiaryCategory.irrigation:     return '🚿';
+      case DiaryCategory.aiPlan:         return '🤖';
       case DiaryCategory.other:          return '📝';
     }
   }
@@ -98,6 +100,7 @@ extension DiaryCategoryX on DiaryCategory {
       case DiaryCategory.fertilizer:     return const Color(0xFF8D6E63);
       case DiaryCategory.spraying:       return const Color(0xFF7CB342);
       case DiaryCategory.irrigation:     return const Color(0xFF0277BD);
+      case DiaryCategory.aiPlan:         return const Color(0xFF5E35B1);
       case DiaryCategory.other:          return const Color(0xFF616161);
     }
   }
@@ -128,6 +131,7 @@ extension DiaryCategoryX on DiaryCategory {
       case DiaryCategory.fertilizer:     return 'Fertilizer';
       case DiaryCategory.spraying:       return 'Spraying';
       case DiaryCategory.irrigation:     return 'Irrigation';
+      case DiaryCategory.aiPlan:         return 'AI Suggested Plan';
       case DiaryCategory.other:          return 'Other';
     }
   }
@@ -161,6 +165,7 @@ class DiaryEntry {
   final num? value;     // structured numeric amount, e.g. 250
   final String? unit;   // unit for value, e.g. "ml/acre"
   final bool manual;    // true if the farmer typed/edited this entry themselves
+  final String? plot;   // plotNameForAnalysis this entry belongs to, if scoped to one field
 
   const DiaryEntry({
     required this.id,
@@ -171,6 +176,7 @@ class DiaryEntry {
     this.value,
     this.unit,
     this.manual = false,
+    this.plot,
   });
 
   /// Value + unit combined for display, e.g. "250 ml/acre". Empty if no value set.
@@ -189,6 +195,7 @@ class DiaryEntry {
     bool clearValue = false,
     String? unit,
     bool? manual,
+    String? plot,
   }) => DiaryEntry(
     id: id,
     timestamp: timestamp ?? this.timestamp,
@@ -198,6 +205,7 @@ class DiaryEntry {
     value: clearValue ? null : (value ?? this.value),
     unit: unit ?? this.unit,
     manual: manual ?? this.manual,
+    plot: plot ?? this.plot,
   );
 
   Map<String, dynamic> toJson() => {
@@ -209,6 +217,7 @@ class DiaryEntry {
     if (value != null) 'value': value,
     if (unit != null) 'unit': unit,
     'manual': manual,
+    if (plot != null) 'plot': plot,
   };
 
   factory DiaryEntry.fromJson(Map<String, dynamic> j) => DiaryEntry(
@@ -220,6 +229,7 @@ class DiaryEntry {
     value: j['value'] as num?,
     unit: j['unit'] as String?,
     manual: j['manual'] as bool? ?? false,
+    plot: j['plot'] as String?,
   );
 
   String get formattedTime {
@@ -237,7 +247,7 @@ class DiaryService {
   /// Categories the farmer sees in the diary calendar. Live market prices
   /// and alert notifications are recorded elsewhere in the app already —
   /// they're deliberately excluded from the personal diary view.
-  static const excludedFromDiary = {DiaryCategory.marketPrice, DiaryCategory.alert};
+  static const excludedFromDiary = {DiaryCategory.marketPrice, DiaryCategory.alert, DiaryCategory.aiPlan};
 
   /// Categories a farmer can pick from when adding a manual diary entry.
   static const manualCategories = [
@@ -305,6 +315,7 @@ class DiaryService {
     String detail = '',
     num? value,
     String? unit,
+    String? plot,
   }) async {
     final prefs = await SharedPreferences.getInstance();
     final existing = await getEntries();
@@ -317,6 +328,7 @@ class DiaryService {
       value: value,
       unit: unit,
       manual: true,
+      plot: plot,
     );
     final updated = [entry, ...existing]
       ..sort((a, b) => b.timestamp.compareTo(a.timestamp));

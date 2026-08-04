@@ -13,7 +13,7 @@ class PathLogEntry {
   final double distanceM;       // total path length in metres
   final List<List<double>> points; // [[lat,lng], ...]
   final String label;           // e.g. "Tractor Path 1", "Distance 2"
-  final String note;            // optional user note attached to the path
+  final String note;            // optional farmer-written note about this walk
 
   const PathLogEntry({
     required this.id,

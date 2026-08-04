@@ -1,151 +1,280 @@
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'api_service.dart';
 import 'weather_service.dart';
 
 // ═══════════════════════════════════════════════════════════════════════════
-//  NOTIFICATION CENTER SERVICE
-//  Manages in-app notifications (weather alerts, system messages, etc.)
-//  and tracks read/unread counts locally.
+//  NOTIFICATION CENTER — in-app feed behind the bell icon next to the
+//  profile avatar.
+//
+//  IMPORTANT: booking/quotation notifications come from the REAL backend
+//  feed (GET /api/farmers/notifications/, via ApiService.getFarmerNotifications())
+//  — the same endpoint market_storage_screen.dart's own bell already uses.
+//  An earlier version of this service tried to detect booking changes by
+//  polling and diffing the farmer's booking list client-side; that was
+//  disconnected from the real notification the backend already generates
+//  (and only fired after two separate app opens, never on the first
+//  change). This version fetches the real feed directly instead.
+//
+//  Only weather alerts are still generated locally, since there's no
+//  weather-alert concept on the backend — those are derived from the
+//  field's live WeatherData, once per day.
+//
+//  Two more categories are modeled below (subsidyNews, youtubeVideo) but
+//  are NOT wired to any generator — there's no subsidy/news feed or
+//  YouTube API configured in this project, and inventing fake notifications
+//  for those would mislead the farmer.
 // ═══════════════════════════════════════════════════════════════════════════
 
-enum NotifCategory { weather, market, pest, soil, system }
+enum AppNotificationType {
+  bookingAccepted,
+  bookingRejected,
+  quotationReceived,
+  weatherAlert,
+  subsidyNews,   // modeled, not yet generated — see note above
+  youtubeVideo,  // modeled, not yet generated — see note above
+  other,
+}
+
+extension AppNotificationTypeX on AppNotificationType {
+  String get emoji {
+    switch (this) {
+      case AppNotificationType.bookingAccepted:   return '✅';
+      case AppNotificationType.bookingRejected:   return '❌';
+      case AppNotificationType.quotationReceived: return '💰';
+      case AppNotificationType.weatherAlert:      return '🌧️';
+      case AppNotificationType.subsidyNews:       return '📰';
+      case AppNotificationType.youtubeVideo:      return '▶️';
+      case AppNotificationType.other:             return '🔔';
+    }
+  }
+}
+
+/// Maps the backend's free-text `notification_type` field (e.g.
+/// "booking_accepted", "quote_requested", "rejected") onto our type enum.
+AppNotificationType _typeFromBackend(String raw) {
+  final t = raw.toLowerCase();
+  if (t.contains('accept')) return AppNotificationType.bookingAccepted;
+  if (t.contains('reject') || t.contains('cancel')) return AppNotificationType.bookingRejected;
+  if (t.contains('quot') || t.contains('price')) return AppNotificationType.quotationReceived;
+  return AppNotificationType.other;
+}
 
 class AppNotification {
   final String id;
+  final AppNotificationType type;
   final String title;
   final String body;
-  final NotifCategory category;
   final DateTime timestamp;
-  bool isRead;
+  final bool read;
+  final int? backendId; // non-null for notifications sourced from the real API — needed to mark them read there
+  final String? source; // 'vehicle' or 'rack' — which endpoint this came from (they're independent id spaces)
 
-  AppNotification({
+  const AppNotification({
     required this.id,
+    required this.type,
     required this.title,
     required this.body,
-    required this.category,
     required this.timestamp,
-    this.isRead = false,
+    this.read = false,
+    this.backendId,
+    this.source,
   });
 
+  AppNotification copyWith({bool? read}) => AppNotification(
+    id: id, type: type, title: title, body: body, timestamp: timestamp,
+    read: read ?? this.read, backendId: backendId, source: source,
+  );
+
   Map<String, dynamic> toJson() => {
-        'id':        id,
-        'title':     title,
-        'body':      body,
-        'category':  category.name,
-        'timestamp': timestamp.toIso8601String(),
-        'isRead':    isRead,
-      };
+    'id': id,
+    'type': type.name,
+    'title': title,
+    'body': body,
+    'timestamp': timestamp.toIso8601String(),
+    'read': read,
+  };
 
   factory AppNotification.fromJson(Map<String, dynamic> j) => AppNotification(
-        id:        j['id'] as String,
-        title:     j['title'] as String,
-        body:      j['body'] as String,
-        category:  NotifCategory.values.firstWhere(
-            (e) => e.name == j['category'],
-            orElse: () => NotifCategory.system),
-        timestamp: DateTime.parse(j['timestamp'] as String),
-        isRead:    j['isRead'] as bool? ?? false,
-      );
+    id: j['id'] as String,
+    type: AppNotificationType.values.firstWhere(
+        (t) => t.name == (j['type'] as String? ?? ''), orElse: () => AppNotificationType.other),
+    title: j['title'] as String? ?? '',
+    body: j['body'] as String? ?? '',
+    timestamp: DateTime.tryParse(j['timestamp'] as String? ?? '') ?? DateTime.now(),
+    read: j['read'] as bool? ?? false,
+  );
+
+  /// Builds a notification from one item of ApiService.getAllFarmerNotifications()
+  /// (already tagged with '_source': 'vehicle' | 'rack').
+  factory AppNotification.fromBackend(Map<String, dynamic> j) {
+    final rawType = j['notification_type']?.toString() ?? '';
+    final type = _typeFromBackend(rawType);
+    final rawId = j['id'];
+    final backendId = rawId is int ? rawId : int.tryParse(rawId?.toString() ?? '');
+    final source = j['_source']?.toString();
+    return AppNotification(
+      id: 'backend_${source}_${backendId ?? j.hashCode}',
+      type: type,
+      title: switch (type) {
+        AppNotificationType.bookingAccepted   => 'Booking accepted',
+        AppNotificationType.bookingRejected   => 'Booking update',
+        AppNotificationType.quotationReceived => 'Quotation received',
+        _                                     => 'Notification',
+      },
+      body: j['message']?.toString() ?? '',
+      timestamp: DateTime.tryParse(j['created_at']?.toString() ?? '') ?? DateTime.now(),
+      read: j['is_read'] == true,
+      backendId: backendId,
+      source: source,
+    );
+  }
+
+  String get timeAgo {
+    final d = DateTime.now().difference(timestamp);
+    if (d.inMinutes < 1) return 'Just now';
+    if (d.inMinutes < 60) return '${d.inMinutes}m ago';
+    if (d.inHours < 24) return '${d.inHours}h ago';
+    if (d.inDays < 7) return '${d.inDays}d ago';
+    return '${timestamp.day}/${timestamp.month}/${timestamp.year}';
+  }
 }
 
 class NotificationCenterService {
-  static const _kNotifs  = 'notif_center_v1';
-  static const _maxItems = 50;
+  static const _kLocalAlerts = 'app_notifications_local_v2'; // weather alerts only now
+  static const _kWeatherAlertDate = 'notif_weather_alert_date_v1';
+  static const _maxStored = 100;
 
-  // ── Refresh notifications based on latest weather data ─────────────
-  static Future<void> refreshAll({WeatherData? weather}) async {
-    if (weather == null) return;
-    final all = await getAll();
-
-    // Dedupe by date — only add one weather alert per calendar day
-    final today = DateTime.now().toIso8601String().substring(0, 10);
-    final alreadyHasToday = all.any((n) =>
-        n.category == NotifCategory.weather &&
-        n.timestamp.toIso8601String().startsWith(today));
-    if (alreadyHasToday) return;
-
-    // Generate a weather alert if conditions are notable
-    String? alertTitle;
-    String? alertBody;
-
-    if (weather.tempC >= 40) {
-      alertTitle = 'Extreme Heat Warning';
-      alertBody  = 'Temperature is ${weather.tempC.toStringAsFixed(0)}°C — protect crops from heat stress.';
-    } else if (weather.tempC <= 5) {
-      alertTitle = 'Cold Wave Alert';
-      alertBody  = 'Temperature dropped to ${weather.tempC.toStringAsFixed(0)}°C — risk of frost damage.';
-    } else if (weather.humidity >= 90) {
-      alertTitle = 'High Humidity Alert';
-      alertBody  = 'Humidity at ${weather.humidity}% — high risk of fungal disease.';
-    } else if (weather.windSpeedMs >= 10) {
-      alertTitle = 'Strong Wind Advisory';
-      alertBody  = 'Wind speed ${weather.windSpeedMs.toStringAsFixed(1)} m/s — secure loose structures.';
+  /// Full merged feed: real backend notifications + local weather alerts,
+  /// newest first.
+  static Future<List<AppNotification>> getAll() async {
+    List<AppNotification> backend = [];
+    try {
+      final raw = await ApiService.getAllFarmerNotifications();
+      backend = raw.map(AppNotification.fromBackend).toList();
+    } catch (_) {
+      // Network hiccup — fall through with just the local alerts below
+      // rather than showing an error for the whole feed.
     }
 
-    if (alertTitle != null) {
-      await _add(AppNotification(
-        id:        'weather_${DateTime.now().millisecondsSinceEpoch}',
-        title:     alertTitle,
-        body:      alertBody!,
-        category:  NotifCategory.weather,
-        timestamp: DateTime.now(),
-      ));
-    }
+    final local = await _getLocalAlerts();
+    final all = [...backend, ...local]
+      ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
+    return all;
   }
 
-  /// Returns count of unread notifications.
+  // ── Unread tracking — driven by a local "last seen" timestamp ───────────
+  // The backend's own is_read flag isn't used for the badge count anymore.
+  // We still call markNotificationRead() best-effort (in case anything else
+  // relies on it), but the badge itself is computed purely from "how many
+  // notifications are newer than the last time this farmer opened the
+  // notification screen" — a value we control end-to-end, so the badge
+  // can't get stuck showing a stale count if that backend call doesn't
+  // behave the way we expect.
+  static const _kLastSeenAt = 'notif_last_seen_at_v1';
+
+  static Future<DateTime?> _lastSeenAt() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_kLastSeenAt);
+    return raw == null ? null : DateTime.tryParse(raw);
+  }
+
   static Future<int> unreadCount() async {
     final all = await getAll();
-    return all.where((n) => !n.isRead).length;
+    final lastSeen = await _lastSeenAt();
+    if (lastSeen == null) {
+      // Never opened the notification screen before — fall back to
+      // whatever the backend says is unread for the very first check.
+      return all.where((n) => !n.read).length;
+    }
+    return all.where((n) => n.timestamp.isAfter(lastSeen)).length;
   }
 
-  /// Returns all stored notifications, newest first.
-  static Future<List<AppNotification>> getAll() async {
+  /// Call when the farmer opens/views the notification list. Immediately
+  /// and reliably zeroes the badge (local timestamp write — no network
+  /// round-trip needed), and best-effort informs the backend too.
+  static Future<void> markAllRead() async {
     final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getStringList(_kNotifs) ?? [];
-    final list = raw.map((s) {
+    await prefs.setString(_kLastSeenAt, DateTime.now().toIso8601String());
+
+    // Best-effort backend sync — doesn't block or affect our own badge,
+    // since that's now driven by the local timestamp above. Kept so any
+    // other screen reading the backend's is_read flag directly (e.g.
+    // market_storage_screen's own bell) can benefit too.
+    () async {
+      final all = await getAll();
+      for (final n in all.where((n) => !n.read && n.backendId != null)) {
+        if (n.source == 'rack') {
+          ApiService.markRackNotificationRead(n.backendId!);
+        } else {
+          ApiService.markNotificationRead(n.backendId!);
+        }
+      }
+    }();
+
+    await _markLocalAllRead();
+  }
+
+  // ── Local weather alerts ──────────────────────────────────────────────
+  static Future<List<AppNotification>> _getLocalAlerts() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getStringList(_kLocalAlerts) ?? [];
+    return raw.map((s) {
       try {
         return AppNotification.fromJson(jsonDecode(s) as Map<String, dynamic>);
       } catch (_) {
         return null;
       }
     }).whereType<AppNotification>().toList();
-    list.sort((a, b) => b.timestamp.compareTo(a.timestamp));
-    return list;
   }
 
-  /// Mark all notifications as read.
-  static Future<void> markAllRead() async {
-    final all = await getAll();
-    for (final n in all) {
-      n.isRead = true;
-    }
-    await _saveAll(all);
-  }
-
-  /// Mark a single notification as read by id.
-  static Future<void> markRead(String id) async {
-    final all = await getAll();
-    for (final n in all) {
-      if (n.id == id) n.isRead = true;
-    }
-    await _saveAll(all);
-  }
-
-  static Future<void> _add(AppNotification notif) async {
-    final all = await getAll();
-    final updated = [notif, ...all].take(_maxItems).toList();
-    await _saveAll(updated);
-  }
-
-  static Future<void> _saveAll(List<AppNotification> list) async {
+  static Future<void> _saveLocalAlerts(List<AppNotification> all) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList(
-        _kNotifs, list.map((n) => jsonEncode(n.toJson())).toList());
+    final json = all.take(_maxStored).map((n) => jsonEncode(n.toJson())).toList();
+    await prefs.setStringList(_kLocalAlerts, json);
   }
 
-  static Future<void> clearAll() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_kNotifs);
+  static Future<void> _markLocalAllRead() async {
+    final all = await _getLocalAlerts();
+    await _saveLocalAlerts(all.map((n) => n.copyWith(read: true)).toList());
+  }
+
+  /// Once-a-day rain/storm check against the field's current live weather.
+  static Future<void> checkWeatherAlert(WeatherData weather) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final today = DateTime.now();
+      final todayKey = '${today.year}-${today.month.toString().padLeft(2, '0')}-${today.day.toString().padLeft(2, '0')}';
+      if (prefs.getString(_kWeatherAlertDate) == todayKey) return;
+
+      final desc = weather.description.toLowerCase();
+      final looksWet = desc.contains('rain') || desc.contains('storm') ||
+          desc.contains('drizzle') || desc.contains('thunder') ||
+          (weather.rainMmLastHour ?? 0) > 0;
+      if (!looksWet) return;
+
+      final all = await _getLocalAlerts();
+      await _saveLocalAlerts([
+        AppNotification(
+          id: 'weather_${DateTime.now().microsecondsSinceEpoch}',
+          type: AppNotificationType.weatherAlert,
+          title: 'Rain in the forecast',
+          body: 'Current conditions: ${weather.description}. Consider delaying spraying '
+              'and protecting any harvested produce.',
+          timestamp: DateTime.now(),
+        ),
+        ...all,
+      ]);
+      await prefs.setString(_kWeatherAlertDate, todayKey);
+    } catch (_) {}
+  }
+
+  /// Convenient one-call refresh — fire from the dashboard on load /
+  /// pull-to-refresh. (Backend notifications don't need a "check" step,
+  /// they're just fetched live in getAll()/unreadCount() — this only
+  /// handles the locally-generated weather alert.)
+  static Future<void> refreshAll({WeatherData? weather}) async {
+    if (weather != null) await checkWeatherAlert(weather);
   }
 }

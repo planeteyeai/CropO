@@ -150,7 +150,7 @@ class _ApiDebugPanelState extends State<ApiDebugPanel> {
                   'API Debug  •  farmer=${ApiService.farmerId ?? "null"}  '
                   '${ApiService.accessToken != null ? "🔑" : "🔒"}',
                   style: const TextStyle(color: Colors.greenAccent,
-                      fontWeight: FontWeight.w800, fontSize: 11,
+                      fontWeight: FontWeight.w800, fontSize: 13,
                       fontFamily: 'monospace'),
                 ),
               ),
@@ -189,7 +189,7 @@ class _ApiDebugPanelState extends State<ApiDebugPanel> {
                     ? const Center(
                         child: Text('Tap a button to probe the server',
                             style: TextStyle(color: Colors.white38,
-                                fontSize: 11, fontFamily: 'monospace')))
+                                fontSize: 13, fontFamily: 'monospace')))
                     : ListView.builder(
                         padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
                         itemCount: _entries.length,
@@ -216,13 +216,13 @@ class _ApiDebugPanelState extends State<ApiDebugPanel> {
                                     style: TextStyle(
                                         color: e.ok ? Colors.greenAccent : Colors.redAccent,
                                         fontWeight: FontWeight.w800,
-                                        fontSize: 10,
+                                        fontSize: 12,
                                         fontFamily: 'monospace')),
                                 const SizedBox(height: 4),
                                 SelectableText(e.body,
                                     style: const TextStyle(
                                         color: Colors.white70,
-                                        fontSize: 9,
+                                        fontSize: 12,
                                         height: 1.5,
                                         fontFamily: 'monospace')),
                               ],
@@ -248,7 +248,7 @@ class _ApiDebugPanelState extends State<ApiDebugPanel> {
           ),
           child: Text(label,
               style: TextStyle(color: color,
-                  fontWeight: FontWeight.w800, fontSize: 10,
+                  fontWeight: FontWeight.w800, fontSize: 12,
                   fontFamily: 'monospace')),
         ),
       );

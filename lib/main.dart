@@ -1067,6 +1067,7 @@ class _AppNavigatorState extends State<AppNavigator> {
         return AlertFeedScreen(
           alerts: _actionableAlerts,
           activeFieldId: _currentField?.id,
+          currentField: _currentField,
           onSkip: () => setState(() => _view = AppView.dashboard),
           onAlertTap: _onAlertTap,
           onRefreshAlerts: () => _refreshAlertsForSelectedPlot(force: true),
@@ -1187,7 +1188,7 @@ class _FaceEnrollOptionalScreen extends StatelessWidget {
                   'Skip for Now →',
                   style: TextStyle(
                     color: Colors.white54,
-                    fontSize: 14,
+                    fontSize: 15,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -1210,7 +1211,7 @@ class _FaceEnrollOptionalScreen extends StatelessWidget {
               Text('OPTIONAL — You can do this later',
                   style: TextStyle(
                       color: Colors.amber,
-                      fontSize: 11,
+                      fontSize: 13,
                       fontWeight: FontWeight.w700,
                       letterSpacing: 0.5)),
             ]),
@@ -1224,7 +1225,7 @@ class _FaceEnrollOptionalScreen extends StatelessWidget {
               textAlign: TextAlign.center,
               style: TextStyle(
                 color: Colors.white38,
-                fontSize: 12,
+                fontSize: 14,
               ),
             ),
           ),

@@ -760,12 +760,12 @@ class WeatherBadge extends StatelessWidget {
           Text(w.tempLabel,
               style: const TextStyle(
                   color: Colors.white,
-                  fontSize: 14,
+                  fontSize: 15,
                   fontWeight: FontWeight.w900)),
           Text(w.description,
               style: TextStyle(
                   color: Colors.white.withOpacity(0.7),
-                  fontSize: 9,
+                  fontSize: 12,
                   fontWeight: FontWeight.w600,
                   letterSpacing: 0.5)),
         ]),
@@ -776,7 +776,7 @@ class WeatherBadge extends StatelessWidget {
           Text(w.humidityLabel,
               style: TextStyle(
                   color: Colors.white.withOpacity(0.75),
-                  fontSize: 9,
+                  fontSize: 12,
                   fontWeight: FontWeight.w700)),
         ]),
       ]),

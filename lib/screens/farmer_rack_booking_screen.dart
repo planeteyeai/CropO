@@ -1,4 +1,7 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+import '../config/app_env.dart';
 import '../services/api_service.dart';
 import '../utils/vehicle_helpers.dart';
 
@@ -82,7 +85,7 @@ class _FarmerRackBookingScreenState extends State<FarmerRackBookingScreen>
                           color: Colors.red, shape: BoxShape.circle),
                       child: Center(child: Text('$_notifCount',
                           style: const TextStyle(
-                              color: Colors.white, fontSize: 9,
+                              color: Colors.white, fontSize: 12,
                               fontWeight: FontWeight.w900))))),
               ]),
             ]),
@@ -94,7 +97,7 @@ class _FarmerRackBookingScreenState extends State<FarmerRackBookingScreen>
               indicatorColor: Colors.white,
               labelColor: Colors.white,
               unselectedLabelColor: Colors.white54,
-              labelStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+              labelStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
               tabs: const [
                 Tab(text: 'VEHICLES'),
                 Tab(text: 'MY BOOKINGS'),
@@ -199,15 +202,15 @@ class _AvailableRacksTabState extends State<_AvailableRacksTab> {
                 Text(rack['rack_code']?.toString() ?? '',
                     style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
                 Text('${rack["warehouse_name"] ?? ""} · ${rack["warehouse_location"] ?? ""}',
-                    style: const TextStyle(fontSize: 12, color: Colors.black54)),
+                    style: const TextStyle(fontSize: 14, color: Colors.black54)),
                 Text('Capacity: ${rack["capacity_tons"] ?? "--"} tons',
-                    style: const TextStyle(fontSize: 11, color: Color(0xFF2E7D32),
+                    style: const TextStyle(fontSize: 13, color: Color(0xFF2E7D32),
                         fontWeight: FontWeight.w700)),
               ])),
             ]),
             const SizedBox(height: 20),
             const Text('Your Note (optional)',
-                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
             const SizedBox(height: 8),
             TextField(
               controller: noteCtrl,
@@ -297,7 +300,7 @@ class _RackCard extends StatelessWidget {
               Text(rack['rack_code']?.toString() ?? '',
                   style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900)),
               Text(rack['warehouse_name']?.toString() ?? '',
-                  style: const TextStyle(fontSize: 12, color: Colors.black54)),
+                  style: const TextStyle(fontSize: 14, color: Colors.black54)),
             ])),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -305,7 +308,7 @@ class _RackCard extends StatelessWidget {
                   color: const Color(0xFF2E7D32).withOpacity(0.10),
                   borderRadius: BorderRadius.circular(8)),
               child: const Text('AVAILABLE',
-                  style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900,
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900,
                       color: Color(0xFF2E7D32)))),
           ]),
           const SizedBox(height: 12),
@@ -337,7 +340,7 @@ class _RackCard extends StatelessWidget {
   Widget _chip(IconData icon, String label) => Row(mainAxisSize: MainAxisSize.min, children: [
     Icon(icon, size: 13, color: Colors.black45),
     const SizedBox(width: 3),
-    Text(label, style: const TextStyle(fontSize: 11, color: Colors.black54)),
+    Text(label, style: const TextStyle(fontSize: 13, color: Colors.black54)),
   ]);
 }
 
@@ -470,7 +473,7 @@ class _AvailableVehiclesTabState extends State<_AvailableVehiclesTab> {
               Text(number, style: const TextStyle(fontSize: 16,
                   fontWeight: FontWeight.w900, letterSpacing: 0.5)),
               Text(vehicleCategoryLabel(cat),
-                  style: const TextStyle(fontSize: 12, color: Colors.black54)),
+                  style: const TextStyle(fontSize: 14, color: Colors.black54)),
             ])),
           ]),
           const SizedBox(height: 10),
@@ -505,7 +508,7 @@ class _AvailableVehiclesTabState extends State<_AvailableVehiclesTab> {
       Icon(icon, size: 14, color: Colors.black38),
       const SizedBox(width: 8),
       Expanded(child: Text(text, style: const TextStyle(
-          fontSize: 12.5, color: Colors.black54))),
+          fontSize: 14, color: Colors.black54))),
     ]));
 }
 
@@ -715,13 +718,13 @@ class _MyBookingsTabState extends State<_MyBookingsTab> {
                           decoration: BoxDecoration(
                             color: const Color(0xFF2E7D32).withOpacity(0.12),
                             borderRadius: BorderRadius.circular(6)),
-                          child: const Text('VEHICLE', style: TextStyle(fontSize: 8,
+                          child: const Text('VEHICLE', style: TextStyle(fontSize: 11,
                               fontWeight: FontWeight.w900, color: Color(0xFF2E7D32)))),
                       Flexible(child: Text(title,
                           style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900))),
                     ]),
                     Text(subtitle,
-                        style: const TextStyle(fontSize: 12, color: Colors.black54)),
+                        style: const TextStyle(fontSize: 14, color: Colors.black54)),
                   ])),
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -730,13 +733,13 @@ class _MyBookingsTabState extends State<_MyBookingsTab> {
                         borderRadius: BorderRadius.circular(8),
                         border: Border.all(color: color.withOpacity(0.3))),
                     child: Text(status.toUpperCase(),
-                        style: TextStyle(fontSize: 10,
+                        style: TextStyle(fontSize: 12,
                             fontWeight: FontWeight.w900, color: color))),
                 ]),
                 if ((b['farmer_note'] ?? '').toString().isNotEmpty) ...[
                   const SizedBox(height: 8),
                   Text('Your note: ${b["farmer_note"]}',
-                      style: const TextStyle(fontSize: 12, color: Colors.black45)),
+                      style: const TextStyle(fontSize: 14, color: Colors.black45)),
                 ],
                 if (providerNote.isNotEmpty) ...[
                   const SizedBox(height: 6),
@@ -750,7 +753,7 @@ class _MyBookingsTabState extends State<_MyBookingsTab> {
                           : Icons.warehouse_rounded, size: 13, color: color),
                       const SizedBox(width: 6),
                       Expanded(child: Text('Provider: $providerNote',
-                          style: TextStyle(fontSize: 11, color: color,
+                          style: TextStyle(fontSize: 13, color: color,
                               fontWeight: FontWeight.w700))),
                     ]),
                   ),
@@ -779,7 +782,7 @@ class _MyBookingsTabState extends State<_MyBookingsTab> {
                               ? 'Booking Accepted!'
                               : 'Booking Rejected',
                           style: TextStyle(
-                            fontSize: 13, fontWeight: FontWeight.w900,
+                            fontSize: 14, fontWeight: FontWeight.w900,
                             color: status == 'accepted'
                                 ? const Color(0xFF1B5E20)
                                 : const Color(0xFFB71C1C))),
@@ -793,7 +796,7 @@ class _MyBookingsTabState extends State<_MyBookingsTab> {
                                   ? providerNote
                                   : 'The warehouse was unable to fulfil your request.'),
                           style: TextStyle(
-                            fontSize: 11, height: 1.4,
+                            fontSize: 13, height: 1.4,
                             color: status == 'accepted'
                                 ? const Color(0xFF2E7D32)
                                 : const Color(0xFFD32F2F))),
@@ -803,7 +806,7 @@ class _MyBookingsTabState extends State<_MyBookingsTab> {
                 ],
                 const SizedBox(height: 8),
                 Text(whenLine,
-                    style: const TextStyle(fontSize: 10, color: Colors.black38)),
+                    style: const TextStyle(fontSize: 12, color: Colors.black38)),
               ]),
             ),
           );
@@ -897,12 +900,12 @@ class _NotificationsTabState extends State<_NotificationsTab> {
               const SizedBox(width: 12),
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(n['message']?.toString() ?? '',
-                    style: TextStyle(fontSize: 13,
+                    style: TextStyle(fontSize: 14,
                         fontWeight: read ? FontWeight.w500 : FontWeight.w800,
                         color: Colors.black87)),
                 const SizedBox(height: 3),
                 Text(_formatDate(n['created_at']?.toString()),
-                    style: const TextStyle(fontSize: 10, color: Colors.black38)),
+                    style: const TextStyle(fontSize: 12, color: Colors.black38)),
               ])),
               if (!read)
                 Container(width: 8, height: 8,
@@ -988,7 +991,7 @@ class _VehicleNotificationsSheetState extends State<_VehicleNotificationsSheet> 
                     Text('🔔', style: TextStyle(fontSize: 40)),
                     SizedBox(height: 8),
                     Text('No notifications yet',
-                        style: TextStyle(fontSize: 14, color: Colors.black45,
+                        style: TextStyle(fontSize: 15, color: Colors.black45,
                             fontWeight: FontWeight.w700)),
                   ]))
                 : RefreshIndicator(
@@ -1025,12 +1028,12 @@ class _VehicleNotificationsSheetState extends State<_VehicleNotificationsSheet> 
                             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                               Text(n['message']?.toString() ?? '',
-                                  style: TextStyle(fontSize: 13,
+                                  style: TextStyle(fontSize: 14,
                                       fontWeight: read ? FontWeight.w500 : FontWeight.w800,
                                       color: Colors.black87)),
                               const SizedBox(height: 3),
                               Text(_formatDate(n['created_at']?.toString()),
-                                  style: const TextStyle(fontSize: 10, color: Colors.black38)),
+                                  style: const TextStyle(fontSize: 12, color: Colors.black38)),
                             ])),
                             if (!read)
                               Container(width: 8, height: 8,
@@ -1059,7 +1062,7 @@ Widget _errWidget(String err, VoidCallback onRetry) => Center(child: Padding(
     const Text('⚠️', style: TextStyle(fontSize: 48)),
     const SizedBox(height: 12),
     Text(err, textAlign: TextAlign.center,
-        style: const TextStyle(fontSize: 12, color: Colors.black45)),
+        style: const TextStyle(fontSize: 14, color: Colors.black45)),
     const SizedBox(height: 16),
     ElevatedButton.icon(onPressed: onRetry,
         icon: const Icon(Icons.refresh_rounded, size: 16),

@@ -14,6 +14,8 @@ import 'package:latlong2/latlong.dart';
 import 'package:http/http.dart' as http;
 import 'package:http_parser/http_parser.dart';
 import '../services/api_service.dart' show ApiService;
+import 'soil_3d_panel.dart' show Soil3DPanel;
+import 'soil_dashboard_screen.dart' show SoilDashboardScreen;
 import 'package:image_picker/image_picker.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
 import 'package:camera/camera.dart';
@@ -159,13 +161,18 @@ class SidePanelController extends StatelessWidget {
             orElse: () => fields.first);
 
     switch (type) {
-      case ActivePanel.soil: return SoilPanel(
+      case ActivePanel.soil: return SoilDashboardScreen(
         soilData:        soilData,
         onClose:         onClose,
         plotName:        currentField?.plotNameForAnalysis ?? '',
         polygon:         currentField?.polygon ?? const [],
         center:          currentField?.center  ?? const [20.5937, 78.9629],
         plantationDate:  currentField?.plantationDate,
+        fieldDisplayName: currentField?.name ?? '',
+        cropType:        currentField?.crop ?? '',
+        cropVariety:     currentField?.cropVariety,
+        cropStage:       currentField?.stage ?? '',
+        areaText:        currentField?.area ?? '',
         initialSection:  'npk',
       );
       case ActivePanel.insights: return InsightsPanel(
@@ -5976,6 +5983,81 @@ enum _GrapeMode { idle, camera, recording, video, processing }
 /// If the plot crop isn't in the supported set the panel shows a friendly
 /// "Detector not yet trained for X" notice and the action buttons stay
 /// disabled until the user opens AI CAM from a plot with a supported crop.
+/// Parsed shape of every /*/image and /*/video response — confirmed against
+/// the live Swagger docs: {"fruit":"...", "counts":{...}, "total":N,
+/// "annotated_image_base64":"..."}. Same shape for dedicated (mango, banana,
+/// guava, papaya) and merged (fruits.pt) endpoints alike.
+class _FruitCountResult {
+  final String fruit;
+  final Map<String, int> counts;
+  final int total;
+  final Uint8List? annotatedImageBytes;
+  const _FruitCountResult({
+    required this.fruit,
+    required this.counts,
+    required this.total,
+    this.annotatedImageBytes,
+  });
+}
+
+/// Semi-circular speedometer for the HEALTH card — 4 coloured zones
+/// (Poor/Fair/Good/Excellent, matching _qualityColor) with a needle that
+/// sweeps into position on reveal.
+class _HealthGaugePainter extends CustomPainter {
+  final double score;    // 0-100
+  final double progress; // 0-1 sweep-in animation
+  const _HealthGaugePainter({required this.score, required this.progress});
+
+  static const _zoneColors = [
+    Color(0xFFD32F2F), // Poor      0-25
+    Color(0xFFF57C00), // Fair      25-50
+    Color(0xFF43A047), // Good      50-75
+    Color(0xFF2E7D32), // Excellent 75-100
+  ];
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height - 6);
+    final radius = min(size.width / 2, size.height) - 16;
+    const startAngle = pi;   // pointing left
+    const sweep = pi;        // 180° total, clockwise to pointing right
+    final rect = Rect.fromCircle(center: center, radius: radius);
+
+    const strokeW = 16.0;
+    for (int i = 0; i < 4; i++) {
+      final zonePaint = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = strokeW
+        ..strokeCap = StrokeCap.round
+        ..color = _zoneColors[i].withOpacity(0.9);
+      final gap = 0.02; // small gap between zones for a segmented look
+      canvas.drawArc(rect, startAngle + sweep * (i / 4) + gap, sweep * 0.25 - gap * 2,
+          false, zonePaint);
+    }
+
+    // Needle — sweeps from the "Poor" end into position as `progress` runs.
+    final needleAngle = startAngle + sweep * (score / 100).clamp(0.0, 1.0) * progress;
+    final needleLen = radius - 4;
+    final needleEnd = Offset(
+      center.dx + needleLen * cos(needleAngle),
+      center.dy + needleLen * sin(needleAngle),
+    );
+    canvas.drawLine(center, needleEnd, Paint()
+      ..color = const Color(0xFF2D2D3A)
+      ..strokeWidth = 4
+      ..strokeCap = StrokeCap.round);
+    canvas.drawCircle(center, 8, Paint()..color = const Color(0xFF2D2D3A));
+    canvas.drawCircle(center, 8, Paint()
+      ..color = Colors.white
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2);
+  }
+
+  @override
+  bool shouldRepaint(_HealthGaugePainter old) =>
+      old.score != score || old.progress != progress;
+}
+
 class _FruitDetector {
   /// Canonical fruit slug used in the URL (e.g. `mango`, `dragonfruit`).
   final String slug;
@@ -6102,6 +6184,62 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
   // subtle highlighted pill, for the figures that combine a real detection
   // count with Gemini's reference weight/rate (as opposed to the plain
   // reference-only rows).
+  double _qualityScore(String q) {
+    switch (q.toLowerCase()) {
+      case 'excellent': return 90;
+      case 'good':       return 70;
+      case 'fair':       return 45;
+      case 'poor':       return 20;
+      default:           return 50;
+    }
+  }
+
+  Widget _healthGauge(String quality) {
+    final score = _qualityScore(quality);
+    return AnimatedBuilder(
+      animation: _revealAnim,
+      builder: (_, __) => SizedBox(
+        width: 190, height: 118,
+        child: CustomPaint(
+          painter: _HealthGaugePainter(score: score, progress: _revealAnim.value),
+          child: Align(
+            alignment: Alignment.bottomCenter,
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 2),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Text(score.toStringAsFixed(0), style: TextStyle(
+                    fontSize: 26, fontWeight: FontWeight.w900,
+                    color: _qualityColor(quality))),
+                Text(quality, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800,
+                    color: _qualityColor(quality))),
+              ]),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Color _qualityColor(String q) {
+    switch (q.toLowerCase()) {
+      case 'excellent': return const Color(0xFF2E7D32);
+      case 'good':       return const Color(0xFF43A047);
+      case 'fair':       return const Color(0xFFF57C00);
+      case 'poor':       return const Color(0xFFD32F2F);
+      default:           return Colors.grey;
+    }
+  }
+
+  IconData _qualityIcon(String q) {
+    switch (q.toLowerCase()) {
+      case 'excellent': return Icons.sentiment_very_satisfied_rounded;
+      case 'good':       return Icons.sentiment_satisfied_rounded;
+      case 'fair':       return Icons.sentiment_neutral_rounded;
+      case 'poor':       return Icons.sentiment_dissatisfied_rounded;
+      default:           return Icons.help_outline_rounded;
+    }
+  }
+
   Widget _yieldRow(String label, String value, {bool measured = false}) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 5),
     child: Row(children: [
@@ -6214,6 +6352,11 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
   double? _avgFruitWeightG;
   double? _typicalYieldPerPlantKg;
   double? _typicalPlantsPerAcre;
+  // Quality/health call — this ONE is based on what's actually visible in
+  // the first frame (unlike the three reference figures above, which are
+  // general crop knowledge, not measured from the photo).
+  String? _quality;
+  String? _qualityNote;
 
   /// Real measured figure: weight of every fruit actually detected in the
   /// scan, using Gemini's per-fruit weight estimate as the multiplier.
@@ -6258,6 +6401,11 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
   late AnimationController _pulseCtrl;
   late Animation<double>   _pulseAnim;
 
+  // Results dashboard entrance — fades/slides the whole results section in
+  // and sweeps the health gauge needle into position once a scan finishes.
+  late AnimationController _revealCtrl;
+  late Animation<double>   _revealAnim;
+
   @override
   void initState() {
     super.initState();
@@ -6268,12 +6416,16 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
       ..repeat(reverse: true);
     _pulseAnim = Tween<double>(begin: 0.85, end: 1.0).animate(
         CurvedAnimation(parent: _pulseCtrl, curve: Curves.easeInOut));
+    _revealCtrl = AnimationController(
+        vsync: this, duration: const Duration(milliseconds: 900));
+    _revealAnim = CurvedAnimation(parent: _revealCtrl, curve: Curves.easeOutCubic);
     _checkApi();
   }
 
   @override
   void dispose() {
     _pulseCtrl.dispose();
+    _revealCtrl.dispose();
     _stopCamera(); // fire-and-forget is fine in dispose
     _vidCtrl?.dispose();
     super.dispose();
@@ -6856,7 +7008,9 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
             {'text': 'Look carefully at this image and identify the specific fruit or crop you see. '
               'Also give your best general-knowledge reference figures for that crop — typical '
               'values for a healthy, mature plant under normal Indian growing conditions, NOT '
-              'measured from this specific photo. '
+              'measured from this specific photo — PLUS a quality/health assessment of the actual '
+              'fruit(s) visible in THIS photo (this one IS based on what you can see: color, '
+              'visible blemishes, ripeness, size consistency). '
               'Respond with ONLY a valid JSON object — no markdown, no backticks, no extra text. '
               'Use this exact structure: '
               '{"fruit":"<one word from this list: strawberry, watermelon, lemon, orange, apple, '
@@ -6865,8 +7019,12 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
               '"avgFruitWeightGrams":<typical weight of ONE fruit of this type, in grams>,'
               '"typicalYieldPerPlantKg":<typical total yield of ONE mature plant/tree/vine per '
               'season, in kg>,'
-              '"typicalPlantsPerAcre":<typical planting density for this crop, plants per acre>}. '
-              'If fruit is "unknown", set the three numeric fields to 0.'}
+              '"typicalPlantsPerAcre":<typical planting density for this crop, plants per acre>,'
+              '"quality":"<Excellent|Good|Fair|Poor, based on what is actually visible in the photo>",'
+              '"qualityNote":"<one short sentence explaining the quality call — e.g. ripeness, '
+              'color, visible blemishes or damage>"}. '
+              'If fruit is "unknown", set the three numeric fields to 0 and quality to "Fair" with '
+              'an empty qualityNote.'}
           ]}],
           // FOUND IT: every other working Gemini call in this file uses
           // maxOutputTokens: 8192. These two fruit-ID calls were the ONLY
@@ -6880,7 +7038,7 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
           // sane ceiling — bumped from 50 to 200 now that the reply is a
           // small JSON object instead of one word.
           'generationConfig': {
-            'maxOutputTokens': 200,
+            'maxOutputTokens': 260,
             'temperature': 0.1,
             'thinkingConfig': {'thinkingBudget': 0},
           },
@@ -6919,6 +7077,8 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
                 _avgFruitWeightG        = (parsed['avgFruitWeightGrams'] as num?)?.toDouble();
                 _typicalYieldPerPlantKg = (parsed['typicalYieldPerPlantKg'] as num?)?.toDouble();
                 _typicalPlantsPerAcre   = (parsed['typicalPlantsPerAcre'] as num?)?.toDouble();
+                _quality     = parsed['quality']?.toString();
+                _qualityNote = parsed['qualityNote']?.toString();
               });
             }
           } catch (_) {
@@ -7045,136 +7205,88 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
   }
 
   // ── Upload video bytes: count + annotated MP4 in parallel ────────
+  // ── Real API response shape, confirmed against the live Swagger docs ──
+  // Every endpoint (dedicated AND merged /fruits/*) returns ONE JSON body
+  // for BOTH /image and /video calls:
+  //   {"fruit": "...", "counts": {"Pomegranate": 20}, "total": 20,
+  //    "annotated_image_base64": "<jpeg bytes, base64>"}
+  // This was NOT what the old code assumed — it fired two separate
+  // requests (one parsed as JSON, one treated as a raw MP4 stream) to the
+  // same endpoint, which both wasted a duplicate upload AND meant the
+  // "annotated video" was never real video bytes; the API only ever
+  // returns a single annotated image, even for /video calls.
+  Future<_FruitCountResult?> _fetchFruitCountResult(
+      String endpoint, Uint8List bytes, String filename, MediaType mimeType) async {
+    for (int attempt = 1; attempt <= 3; attempt++) {
+      try {
+        final r = http.MultipartRequest('POST', Uri.parse(endpoint))
+          ..headers.addAll(_ngrokHeader)
+          ..files.add(http.MultipartFile.fromBytes(
+              'file', bytes, filename: filename, contentType: mimeType));
+        final s = await r.send().timeout(const Duration(seconds: 300));
+        final body = await s.stream.bytesToString();
+        if (s.statusCode == 200) {
+          final j = jsonDecode(body) as Map<String, dynamic>;
+          final rawCounts = (j['counts'] as Map?) ?? {};
+          final counts = <String, int>{
+            for (final e in rawCounts.entries)
+              e.key.toString(): (e.value as num).toInt(),
+          };
+          final total = (j['total'] as num?)?.toInt() ??
+              counts.values.fold<int>(0, (a, b) => a + b);
+          Uint8List? img;
+          final b64 = j['annotated_image_base64']?.toString();
+          if (b64 != null && b64.isNotEmpty) {
+            try { img = base64Decode(b64); } catch (_) {}
+          }
+          return _FruitCountResult(
+              fruit: j['fruit']?.toString() ?? '', counts: counts,
+              total: total, annotatedImageBytes: img);
+        }
+        if (_isModelNotActive(s.statusCode, body) && attempt < 3) {
+          _showSnack(attempt == 1
+              ? 'Server is waking up — this can take up to a minute on the first request...'
+              : 'Still waking up — trying once more...');
+          await Future.delayed(Duration(seconds: attempt == 1 ? 20 : 25));
+          continue;
+        }
+        _showSnack('Analysis failed (HTTP ${s.statusCode}).');
+        return null;
+      } catch (e) {
+        debugPrint('[fruit count] request threw: $e');
+        if (attempt == 3) {
+          _showSnack('Analysis failed — check your connection and try again.');
+          return null;
+        }
+      }
+    }
+    return null;
+  }
+
   Future<void> _uploadVideoBytes(Uint8List bytes, String filename, String ext) async {
     final mimeType = MediaType('video', ext == 'mp4' ? 'mp4' : 'octet-stream');
+    setState(() => _mode = _GrapeMode.processing);
+    _showSnack('Processing video — counting + annotating...');
 
-    Future<Map<String, dynamic>> fetchCount() async {
-      final r = http.MultipartRequest('POST', Uri.parse(_countVideoEndpoint))
-        ..headers.addAll(_ngrokHeader)
-        ..files.add(http.MultipartFile.fromBytes(
-            'file', bytes, filename: filename, contentType: mimeType));
-      final s = await r.send().timeout(const Duration(seconds: 300));
-      final body = await s.stream.bytesToString();
-      if (s.statusCode == 200) {
-        try { return jsonDecode(body) as Map<String, dynamic>; } catch (_) {}
-      }
-      if (_isModelNotActive(s.statusCode, body)) {
-        // A sleeping HF Space needs real time to wake up — retrying
-        // instantly (the old behavior) almost always just hits the same
-        // 503 again. Wait first, and say so, so "Processing..." doesn't
-        // sit there silently for 20+ extra seconds with no explanation.
-        _showSnack('Server is waking up — this can take up to a minute on the first request...');
-        await Future.delayed(const Duration(seconds: 20));
-        final fallbackUrl = '${AppEnv.scannerApiBase}/fruits/video';
-        final r2 = http.MultipartRequest('POST', Uri.parse(fallbackUrl))
-          ..headers.addAll(_ngrokHeader)
-          ..files.add(http.MultipartFile.fromBytes(
-              'file', bytes, filename: filename, contentType: mimeType));
-        final s2 = await r2.send().timeout(const Duration(seconds: 300));
-        final b2 = await s2.stream.bytesToString();
-        if (s2.statusCode == 200) {
-          try { return jsonDecode(b2) as Map<String, dynamic>; } catch (_) {}
-        } else if (_isModelNotActive(s2.statusCode, b2)) {
-          // Still cold after 20s — one more, longer wait before giving up.
-          _showSnack('Still waking up — trying once more...');
-          await Future.delayed(const Duration(seconds: 25));
-          final r3 = http.MultipartRequest('POST', Uri.parse(fallbackUrl))
-            ..headers.addAll(_ngrokHeader)
-            ..files.add(http.MultipartFile.fromBytes(
-                'file', bytes, filename: filename, contentType: mimeType));
-          final s3 = await r3.send().timeout(const Duration(seconds: 300));
-          final b3 = await s3.stream.bytesToString();
-          if (s3.statusCode == 200) {
-            try { return jsonDecode(b3) as Map<String, dynamic>; } catch (_) {}
-          }
-        }
-      }
-      return {};
+    final result = await _fetchFruitCountResult(_countVideoEndpoint, bytes, filename, mimeType);
+    if (!mounted) return;
+    if (result == null) {
+      setState(() => _mode = _GrapeMode.idle);
+      return;
     }
-
-    Future<Uint8List?> fetchAnnotated() async {
-      try {
-        final r = http.MultipartRequest('POST', Uri.parse(_annotatedVideoEndpoint))
-          ..headers.addAll(_ngrokHeader)
-          ..fields['conf'] = '0.25'
-          ..fields['iou']  = '0.45'
-          ..files.add(http.MultipartFile.fromBytes(
-              'file', bytes, filename: filename, contentType: mimeType));
-        final s = await r.send().timeout(const Duration(seconds: 360));
-        if (s.statusCode == 200) {
-          final mp4 = await s.stream.toBytes();
-          if (mp4.length > 8) return mp4;
-        }
-        // Retry with fruits endpoint if specific model failed — same
-        // wait-first reasoning as fetchCount above; a cold Space won't be
-        // any less cold on an instant retry.
-        if (s.statusCode == 503 || s.statusCode == 404) {
-          await Future.delayed(const Duration(seconds: 20));
-          final r2 = http.MultipartRequest(
-              'POST', Uri.parse('${AppEnv.scannerApiBase}/fruits/video'))
-            ..headers.addAll(_ngrokHeader)
-            ..fields['conf'] = '0.25'
-            ..fields['iou']  = '0.45'
-            ..files.add(http.MultipartFile.fromBytes(
-                'file', bytes, filename: filename, contentType: mimeType));
-          final s2 = await r2.send().timeout(const Duration(seconds: 360));
-          if (s2.statusCode == 200) {
-            final mp4 = await s2.stream.toBytes();
-            if (mp4.length > 8) return mp4;
-          }
-        }
-      } catch (_) {}
-      return null;
-    }
-
-    try {
-      _showSnack('Processing video — counting + annotating...');
-      final results = await Future.wait([fetchCount(), fetchAnnotated()]);
-      final countData    = results[0] as Map<String, dynamic>;
-      final annotatedMp4 = results[1] as Uint8List?;
-
-      if (!mounted) return;
-
-      final count  = _extractCountFromBothResponse(countData);
-      final counts = _extractCountsFromBothResponse(countData);
-
-      // Save and play annotated MP4 (mobile) or show sentinel (web)
-      if (annotatedMp4 != null && !kIsWeb) {
-        try {
-          final tmpDir  = await getTemporaryDirectory();
-          final outPath = '${tmpDir.path}/annotated_${DateTime.now().millisecondsSinceEpoch}.mp4';
-          await File(outPath).writeAsBytes(annotatedMp4);
-          _vidCtrl?.removeListener(_vidListener);
-          await _vidCtrl?.dispose();
-          _vidCtrl = VideoPlayerController.file(File(outPath));
-          await _vidCtrl!.initialize();
-          if (!mounted) return;
-          _vidCtrl!.setLooping(true);
-          _vidCtrl!.addListener(_vidListener);
-        } catch (_) {}
-      }
-
-      setState(() {
-        _count          = count;
-        _counts         = counts;
-        _dets           = [];
-        _annotatedImage = annotatedMp4 != null ? Uint8List(1) : null;
-        _vidReady       = annotatedMp4 != null && !kIsWeb;
-        _mode           = annotatedMp4 != null && !kIsWeb
-            ? _GrapeMode.video
-            : _GrapeMode.idle;
-      });
-
-      if (!kIsWeb && annotatedMp4 != null) _vidCtrl?.play();
-      _showSnack('Found $count ${_unitWord(count)} · annotated video ready 🎬');
-
-    } catch (e) {
-      final _emsg = e.toString().contains('TimeoutException')
-          ? 'Server warming up. Please try again in a moment.'
-          : ApiService.friendlyError(e);
-      if (mounted) { _showErr(_emsg); setState(() => _mode = _GrapeMode.idle); }
-    }
+    setState(() {
+      _counts = result.counts;
+      _count = result.total;
+      _annotatedImage = result.annotatedImageBytes;
+      // .idle is where the actual results dashboard lives (_idleBody shows
+      // the YIELD OVERVIEW card + annotated image once these are set) —
+      // .video/_videoBody was for the old (never-really-working) MP4
+      // playback assumption and is unreachable from here now.
+      _mode = _GrapeMode.idle;
+    });
+    _revealCtrl.forward(from: 0);
   }
+
 
   void _vidListener() {
     if (_vidCtrl == null) return;
@@ -7309,119 +7421,29 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
       return;
     }
     setState(() { _mode = _GrapeMode.processing; _count = 0; _dets = []; _annotatedImage = null; });
-    try {
-      final ext      = _savedVideoPath!.split('.').last.toLowerCase();
-      final mimeType = MediaType('video', ext == 'mp4' ? 'mp4' : 'octet-stream');
-      final videoBytes = await file.readAsBytes();
 
-      // ── Request 1: /both/video — JSON count (run first, fast) ───
-      Future<Map<String, dynamic>> fetchCount() async {
-        final r = http.MultipartRequest('POST', Uri.parse(_countVideoEndpoint))
-          ..headers.addAll(_ngrokHeader)
-          ..files.add(http.MultipartFile.fromBytes(
-              'file', videoBytes, filename: 'video.$ext', contentType: mimeType));
-        final s = await r.send().timeout(const Duration(seconds: 300));
-        final body = await s.stream.bytesToString();
-        if (s.statusCode == 200) {
-          try { return jsonDecode(body) as Map<String, dynamic>; } catch (_) {}
-        }
-        // This path previously had no retry at all — any non-200 (including
-        // a cold Hugging Face Space's 503) silently came back as {}, which
-        // then displayed as "0 detected" instead of a real error. Same
-        // wait-then-retry as the gallery-picked-video flow.
-        if (_isModelNotActive(s.statusCode, body)) {
-          _showSnack('Server is waking up — this can take up to a minute on the first request...');
-          await Future.delayed(const Duration(seconds: 20));
-          final r2 = http.MultipartRequest('POST', Uri.parse(_countVideoEndpoint))
-            ..headers.addAll(_ngrokHeader)
-            ..files.add(http.MultipartFile.fromBytes(
-                'file', videoBytes, filename: 'video.$ext', contentType: mimeType));
-          final s2 = await r2.send().timeout(const Duration(seconds: 300));
-          final b2 = await s2.stream.bytesToString();
-          if (s2.statusCode == 200) {
-            try { return jsonDecode(b2) as Map<String, dynamic>; } catch (_) {}
-          }
-        }
-        return {};
-      }
+    final ext      = _savedVideoPath!.split('.').last.toLowerCase();
+    final mimeType = MediaType('video', ext == 'mp4' ? 'mp4' : 'octet-stream');
+    final videoBytes = await file.readAsBytes();
 
-      // ── Request 2: /grape/video or /fruits/video — annotated MP4 ─
-      Future<Uint8List?> fetchAnnotated() async {
-        final r = http.MultipartRequest('POST', Uri.parse(_annotatedVideoEndpoint))
-          ..headers.addAll(_ngrokHeader)
-          ..fields['conf']   = '0.25'   // lower confidence threshold = more detections
-          ..fields['iou']    = '0.45'   // IoU threshold for NMS
-          ..files.add(http.MultipartFile.fromBytes(
-              'file', videoBytes, filename: 'video.$ext', contentType: mimeType));
-        final s = await r.send().timeout(const Duration(seconds: 360));
-        if (s.statusCode == 200) {
-          final bytes = await s.stream.toBytes();
-          // Check it's actually an MP4 (starts with ftyp box or moov/mdat)
-          if (bytes.length > 8) return bytes;
-        } else if (s.statusCode == 503 || s.statusCode == 502 || s.statusCode == 504) {
-          await Future.delayed(const Duration(seconds: 20));
-          final r2 = http.MultipartRequest('POST', Uri.parse(_annotatedVideoEndpoint))
-            ..headers.addAll(_ngrokHeader)
-            ..fields['conf']   = '0.25'
-            ..fields['iou']    = '0.45'
-            ..files.add(http.MultipartFile.fromBytes(
-                'file', videoBytes, filename: 'video.$ext', contentType: mimeType));
-          final s2 = await r2.send().timeout(const Duration(seconds: 360));
-          if (s2.statusCode == 200) {
-            final bytes = await s2.stream.toBytes();
-            if (bytes.length > 8) return bytes;
-          }
-        }
-        return null;
-      }
-
-      // Run both in parallel
-      final results = await Future.wait([fetchCount(), fetchAnnotated()]);
-      final countData     = results[0] as Map<String, dynamic>;
-      final annotatedMp4  = results[1] as Uint8List?;
-
-      if (!mounted) return;
-
-      final count  = _extractCountFromBothResponse(countData);
-      final counts = _extractCountsFromBothResponse(countData);
-
-      // Play annotated video if we got valid MP4 bytes
-      if (annotatedMp4 != null && !kIsWeb) {
-        try {
-          final tmpDir  = await getTemporaryDirectory();
-          final outPath = '${tmpDir.path}/annotated_${DateTime.now().millisecondsSinceEpoch}.mp4';
-          await File(outPath).writeAsBytes(annotatedMp4);
-          _vidCtrl?.removeListener(_vidListener);
-          await _vidCtrl?.dispose();
-          _vidCtrl = VideoPlayerController.file(File(outPath));
-          await _vidCtrl!.initialize();
-          if (!mounted) return;
-          _vidCtrl!.setLooping(true);
-          _vidCtrl!.addListener(_vidListener);
-        } catch (_) {}
-      }
-
-      setState(() {
-        _count          = count;
-        _counts         = counts;
-        _dets           = [];
-        _annotatedImage = (kIsWeb && count > 0) ? Uint8List(1) : null;
-        _vidReady       = annotatedMp4 != null && !kIsWeb;
-        _mode           = annotatedMp4 != null && !kIsWeb
-            ? _GrapeMode.video
-            : _GrapeMode.idle;
-      });
-      if (!kIsWeb && annotatedMp4 != null) _vidCtrl?.play();
-
-      final label = '$count ${_unitWord(count)}';
-      _showSnack('Detected $label · annotated video ready 🍇');
-
-    } catch (e) {
-      final _emsg = e.toString().contains('TimeoutException')
-          ? 'Server warming up. Please try again in a moment.'
-          : ApiService.friendlyError(e);
-      if (mounted) { _showErr(_emsg); setState(() => _mode = _GrapeMode.idle); }
+    final result = await _fetchFruitCountResult(
+        _countVideoEndpoint, videoBytes, 'video.$ext', mimeType);
+    if (!mounted) return;
+    if (result == null) {
+      setState(() => _mode = _GrapeMode.idle);
+      return;
     }
+    setState(() {
+      _counts = result.counts;
+      _count = result.total;
+      _annotatedImage = result.annotatedImageBytes;
+      // .idle is where the actual results dashboard lives (_idleBody shows
+      // the YIELD OVERVIEW card + annotated image once these are set) —
+      // .video/_videoBody was for the old (never-really-working) MP4
+      // playback assumption and is unreachable from here now.
+      _mode = _GrapeMode.idle;
+    });
+    _revealCtrl.forward(from: 0);
   }
 
   void _showErr(String msg) {
@@ -7877,48 +7899,56 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
       ],
 
       // Show last annotated result with count + breakdown
-      if (_annotatedImage != null || _count > 0) ...[        const SizedBox(height: 24),
-        // Total count badge
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-          decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              colors: [Color(0xFF6B21A8), Color(0xFF9333EA)],
-              begin: Alignment.topLeft, end: Alignment.bottomRight,
-            ),
-            borderRadius: BorderRadius.circular(20),
-            boxShadow: [BoxShadow(color: const Color(0xFF9333EA).withOpacity(0.4),
-                blurRadius: 12, offset: const Offset(0, 4))],
-          ),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            const Text('🍎', style: TextStyle(fontSize: 22)),
-            const SizedBox(width: 10),
-            Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('$_count', style: const TextStyle(
-                  color: Colors.white, fontSize: 28,
-                  fontWeight: FontWeight.w900, height: 1)),
-              const Text('detected', style: TextStyle(
-                  color: Colors.white70, fontSize: 13, fontWeight: FontWeight.w600)),
-            ]),
-          ]),
-        ),
-        // Per-class breakdown
-        if (_counts.isNotEmpty) ...[          const SizedBox(height: 10),
-          Wrap(
-            spacing: 8, runSpacing: 6, alignment: WrapAlignment.center,
-            children: _counts.entries.map((e) => Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              decoration: BoxDecoration(
-                color: const Color(0xFF6B21A8).withOpacity(0.25),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: const Color(0xFF9333EA).withOpacity(0.5)),
+      if (_annotatedImage != null || _count > 0)
+        FadeTransition(
+          opacity: _revealAnim,
+          child: SlideTransition(
+            position: Tween<Offset>(begin: const Offset(0, 0.04), end: Offset.zero)
+                .animate(_revealAnim),
+            child: Column(children: [
+              const SizedBox(height: 24),
+              // Hero result card — fruit emoji, big count, breakdown chips
+              // all in one cohesive card instead of separate floating pieces.
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.fromLTRB(22, 22, 22, 20),
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    colors: [Color(0xFF4C1D95), Color(0xFF9333EA), Color(0xFFC026D3)],
+                    begin: Alignment.topLeft, end: Alignment.bottomRight,
+                  ),
+                  borderRadius: BorderRadius.circular(26),
+                  boxShadow: [BoxShadow(color: const Color(0xFF9333EA).withOpacity(0.45),
+                      blurRadius: 24, offset: const Offset(0, 10))],
+                ),
+                child: Column(children: [
+                  Text(_detector?.emoji ?? '🍇', style: const TextStyle(fontSize: 40)),
+                  const SizedBox(height: 6),
+                  Text('$_count', style: const TextStyle(
+                      color: Colors.white, fontSize: 52,
+                      fontWeight: FontWeight.w900, height: 1)),
+                  Text(_unitWord(_count).toUpperCase(), style: const TextStyle(
+                      color: Colors.white70, fontSize: 13,
+                      fontWeight: FontWeight.w800, letterSpacing: 2)),
+                  if (_counts.length > 1) ...[
+                    const SizedBox(height: 16),
+                    Wrap(
+                      spacing: 8, runSpacing: 8, alignment: WrapAlignment.center,
+                      children: _counts.entries.map((e) => Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withOpacity(0.15),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: Colors.white.withOpacity(0.3)),
+                        ),
+                        child: Text('${e.key}: ${e.value}',
+                            style: const TextStyle(color: Colors.white,
+                                fontSize: 13, fontWeight: FontWeight.w700)),
+                      )).toList(),
+                    ),
+                  ],
+                ]),
               ),
-              child: Text('${e.key}: ${e.value}',
-                  style: const TextStyle(color: Colors.white,
-                      fontSize: 14, fontWeight: FontWeight.w700)),
-            )).toList(),
-          ),
-        ],
 
         // ── Yield Overview dashboard ─────────────────────────────────
         // Rows only appear when their underlying figure is actually
@@ -7967,42 +7997,56 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
             ]),
           ),
         ],
-        // Annotated image full-width — only show on mobile (image results)
-        // On web, video responses return MP4 bytes which can't be shown as Image
-        if (_annotatedImage != null && !kIsWeb) ...[
+        // ── Health — from Gemini looking at the actual first frame ────
+        if (_quality != null) ...[
           const SizedBox(height: 14),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter, end: Alignment.bottomCenter,
+                colors: [Colors.white, _qualityColor(_quality!).withOpacity(0.05)],
+              ),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: _qualityColor(_quality!).withOpacity(0.3)),
+              boxShadow: [BoxShadow(color: _qualityColor(_quality!).withOpacity(0.12),
+                  blurRadius: 16, offset: const Offset(0, 6))],
+            ),
+            child: Column(children: [
+              const Text('CROP HEALTH', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w900,
+                  color: Color(0xFF6B21A8), letterSpacing: 1.4)),
+              const SizedBox(height: 6),
+              _healthGauge(_quality!),
+              if (_qualityNote != null && _qualityNote!.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: Text(_qualityNote!, textAlign: TextAlign.center,
+                      style: const TextStyle(fontSize: 12.5, color: Colors.black54, height: 1.3)),
+                ),
+              ],
+            ]),
+          ),
+        ],
+        // Annotated frame — the API returns ONE annotated image even for
+        // /video calls (not a playable video), so this is shown honestly
+        // as a frame, not a video player.
+        if (_annotatedImage != null) ...[
+          const SizedBox(height: 20),
+          const Text('ANNOTATED FRAME  ·  scroll to view', style: TextStyle(
+              fontSize: 11, fontWeight: FontWeight.w900,
+              color: Colors.white38, letterSpacing: 1.2)),
+          const SizedBox(height: 8),
           ClipRRect(
             borderRadius: BorderRadius.circular(20),
             child: Image.memory(_annotatedImage!, fit: BoxFit.contain,
                 width: double.infinity),
           ),
         ],
-        // On web after video upload: show a clear result card
-        if (_annotatedImage != null && kIsWeb) ...[
-          const SizedBox(height: 20),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: const Color(0xFF6B21A8).withOpacity(0.20),
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: const Color(0xFF9333EA).withOpacity(0.5)),
-            ),
-            child: Column(children: [
-              const Icon(Icons.check_circle_rounded, color: Color(0xFF9333EA), size: 36),
-              const SizedBox(height: 10),
-              Text(
-                '$_count ${_unitWord(_count)} detected',
-                style: const TextStyle(color: Colors.white,
-                    fontSize: 22, fontWeight: FontWeight.w900),
-              ),
-              const SizedBox(height: 6),
-              Text(AppStrings.of(context).annotatedProcessed,
-                  style: const TextStyle(color: Colors.white54, fontSize: 14)),
             ]),
           ),
-        ],
-      ],
+        ),
     ]),
   );
 

@@ -182,7 +182,7 @@ class _RegisterViewState extends State<_RegisterView> {
                   child: Row(mainAxisSize: MainAxisSize.min, children: [
                     Text(rec.$2, style: const TextStyle(fontSize: 16)),
                     const SizedBox(width: 6),
-                    Text(rec.$3, style: TextStyle(fontSize: 12,
+                    Text(rec.$3, style: TextStyle(fontSize: 14,
                         fontWeight: FontWeight.w700,
                         color: sel ? Colors.white : Colors.black87)),
                   ])));
@@ -226,7 +226,7 @@ class _RegisterViewState extends State<_RegisterView> {
   );
 
   Widget _sec(String t) => Padding(padding: const EdgeInsets.symmetric(vertical: 12),
-    child: Text(t, style: const TextStyle(fontSize: 14,
+    child: Text(t, style: const TextStyle(fontSize: 15,
         fontWeight: FontWeight.w900, color: _kBlueDark)));
 
   Widget _f(TextEditingController ctrl, String label, IconData icon,
@@ -244,7 +244,7 @@ class _RegisterViewState extends State<_RegisterView> {
               borderSide: BorderSide(color: Colors.grey.shade200)),
           focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12),
               borderSide: const BorderSide(color: _kBlue, width: 2)),
-          labelStyle: const TextStyle(fontSize: 13),
+          labelStyle: const TextStyle(fontSize: 14),
           contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14))));
 }
 
@@ -312,7 +312,7 @@ class _LoginViewState extends State<_LoginView> {
             fontSize: 22, fontWeight: FontWeight.w900, color: _kBlueDark))),
         const SizedBox(height: 4),
         const Center(child: Text('Login to your transport account',
-            style: TextStyle(fontSize: 13, color: Colors.black45))),
+            style: TextStyle(fontSize: 14, color: Colors.black45))),
         const SizedBox(height: 32),
         TextField(controller: _userCtrl,
             keyboardType: TextInputType.text,
@@ -326,7 +326,7 @@ class _LoginViewState extends State<_LoginView> {
                     onPressed: () => setState(() => _obscure = !_obscure)))),
         if (_error != null) ...[
           const SizedBox(height: 12),
-          Text(_error!, style: TextStyle(color: Colors.red.shade600, fontSize: 13)),
+          Text(_error!, style: TextStyle(color: Colors.red.shade600, fontSize: 14)),
         ],
         const SizedBox(height: 24),
         SizedBox(width: double.infinity,
@@ -444,7 +444,7 @@ class _ProfileViewState extends State<_ProfileView> {
                       const Icon(Icons.location_on_rounded, size: 12, color: Colors.white70),
                       const SizedBox(width: 4),
                       Flexible(child: Text(loc, style: const TextStyle(
-                          fontSize: 12, color: Colors.white70))),
+                          fontSize: 14, color: Colors.white70))),
                     ]),
                     const SizedBox(height: 4),
                     Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
@@ -454,7 +454,7 @@ class _ProfileViewState extends State<_ProfileView> {
                         const Icon(Icons.circle, size: 7, color: Color(0xFF69F0AE)),
                         const SizedBox(width: 5),
                         Text('Active — $vehCat', style: const TextStyle(
-                            fontSize: 10, color: Colors.white, fontWeight: FontWeight.w700)),
+                            fontSize: 12, color: Colors.white, fontWeight: FontWeight.w700)),
                       ])),
                   ])),
                 ]),
@@ -499,7 +499,7 @@ class _ProfileViewState extends State<_ProfileView> {
   }
 
   Widget _sectionLabel(String t) => Text(t, style: const TextStyle(
-      fontSize: 14, fontWeight: FontWeight.w900, color: _kBlueDark));
+      fontSize: 15, fontWeight: FontWeight.w900, color: _kBlueDark));
 
   Widget _infoCard(String title, List<Widget> rows) => Container(
     decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16),
@@ -507,7 +507,7 @@ class _ProfileViewState extends State<_ProfileView> {
     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Padding(padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
         child: Text(title, style: const TextStyle(
-            fontSize: 13, fontWeight: FontWeight.w800, color: _kBlueDark))),
+            fontSize: 14, fontWeight: FontWeight.w800, color: _kBlueDark))),
       const Divider(height: 1, indent: 16, endIndent: 16),
       Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
         child: Column(children: rows)),
@@ -518,9 +518,9 @@ class _ProfileViewState extends State<_ProfileView> {
     child: Row(children: [
       Icon(icon, size: 16, color: _kBlue),
       const SizedBox(width: 10),
-      Text('$label: ', style: const TextStyle(fontSize: 12, color: Colors.black45,
+      Text('$label: ', style: const TextStyle(fontSize: 14, color: Colors.black45,
           fontWeight: FontWeight.w600)),
-      Expanded(child: Text(value, style: const TextStyle(fontSize: 12,
+      Expanded(child: Text(value, style: const TextStyle(fontSize: 14,
           fontWeight: FontWeight.w700, color: Colors.black87),
           overflow: TextOverflow.ellipsis)),
     ]));
@@ -535,7 +535,7 @@ class _ProfileViewState extends State<_ProfileView> {
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         Icon(icon, color: _kBlue, size: 16),
         const SizedBox(width: 7),
-        Flexible(child: Text(label, style: const TextStyle(fontSize: 11,
+        Flexible(child: Text(label, style: const TextStyle(fontSize: 13,
             fontWeight: FontWeight.w700, color: _kBlue),
             overflow: TextOverflow.ellipsis)),
       ])));

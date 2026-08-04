@@ -28,6 +28,8 @@ import '../services/plot_api_prefetch.dart';
 import '../services/soil_param_api.dart';
 import '../utils/map_tile_provider.dart';
 import 'side_panels.dart';
+import 'soil_3d_panel.dart';
+import 'soil_dashboard_screen.dart';
 import 'face_auth_screen.dart';
 import 'chatbot_screen.dart';
 import 'measure_screen.dart';
@@ -2427,12 +2429,17 @@ class _DashboardScreenState extends State<DashboardScreen>
                   break;
                 case ActivePanel.soil:
                   // N-P-K → Soil Nutrients panel
-                  _pushFullScreen(context, SoilPanel(
+                  _pushFullScreen(context, SoilDashboardScreen(
                     soilData: widget.field.soilData,
                     polygon:  widget.field.polygon,
                     center:   widget.field.center,
                     plotName: widget.field.plotNameForAnalysis,
                     plantationDate: widget.field.plantationDate,
+                    fieldDisplayName: widget.field.name,
+                    cropType: widget.field.crop,
+                    cropVariety: widget.field.cropVariety,
+                    cropStage: widget.field.stage,
+                    areaText: widget.field.area,
                     onClose: () => Navigator.of(context).pop(),
                   ));
                   break;
@@ -2988,12 +2995,17 @@ class _DashboardScreenState extends State<DashboardScreen>
                                         )),
                                   ),
 
-                                  // AI CAM temporarily removed from the menu —
-                                  // the fruit/grape-counter HF backend isn't
-                                  // reliable right now. GrapeCountPanel itself
-                                  // is untouched, just not linked from here,
-                                  // so re-adding this once the backend's
-                                  // fixed is just restoring this ClusterFabItem.
+                                  ClusterFabItem(
+                                    icon: Icons.camera_enhance_outlined,
+                                    iconImage: 'assets/images/ai_cam.png',
+                                    label: 'AI CAM',
+                                    color: const Color(0xFF7C3AED),
+                                    onTap: () => _pushFullScreen(context,
+                                        GrapeCountPanel(
+                                            cropName: widget.field.crop,
+                                            fieldArea: widget.field.area,
+                                            onClose: () => Navigator.of(context).pop())),
+                                  ),
                                 ],
                               ),
 
@@ -3035,12 +3047,17 @@ class _DashboardScreenState extends State<DashboardScreen>
                                     label: 'SOIL',
                                     color: AppColors.secondary,
                                     onTap: () => _pushFullScreen(context,
-                                        SoilPanel(
+                                        SoilDashboardScreen(
                                           soilData:       widget.field.soilData,
                                           polygon:        widget.field.polygon,
                                           center:         widget.field.center,
                                           plotName:       widget.field.plotNameForAnalysis,
                                           plantationDate: widget.field.plantationDate,
+                                          fieldDisplayName: widget.field.name,
+                                          cropType: widget.field.crop,
+                                          cropVariety: widget.field.cropVariety,
+                                          cropStage: widget.field.stage,
+                                          areaText: widget.field.area,
                                           onClose: () => Navigator.of(context).pop(),
                                         )),
                                   ),
