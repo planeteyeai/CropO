@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../services/diary_service.dart';
+import '../services/analytics_service.dart';
 
 import '../widgets/tx.dart';
 // ═══════════════════════════════════════════════════════════════════════════
@@ -27,6 +28,7 @@ class _DiaryScreenState extends State<DiaryScreen> {
   @override
   void initState() {
     super.initState();
+    AnalyticsService.instance.logScreen('diary');
     _load();
   }
 

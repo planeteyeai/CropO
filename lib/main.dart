@@ -7,6 +7,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'firebase_options.dart';
+import 'services/analytics_service.dart';
 import 'constants/app_constants.dart';
 import 'screens/onboarding_screen.dart';
 import 'screens/registration_screen.dart';
@@ -45,6 +48,7 @@ Future<Locale> loadLocale() async {
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await dotenv.load(fileName: 'assets/app.env', isOptional: true);
+  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
   SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
     statusBarColor: Colors.transparent,
@@ -54,6 +58,7 @@ Future<void> main() async {
   // Load persisted locale before first frame
   appLocale.value = await loadLocale();
 
+  unawaited(AnalyticsService.instance.logAppOpen());
   runApp(const CropEyeApp());
 
   // Defer heavy notification setup so first frame paints quickly on mobile.
@@ -609,6 +614,13 @@ class _AppNavigatorState extends State<AppNavigator> {
     final fullName  = '$firstName $lastName'.trim();
     if (fullName.isNotEmpty) _userName = fullName;
 
+    // Analytics: log login
+    final farmerId = ApiService.farmerId;
+    unawaited(AnalyticsService.instance.logLogin(method: 'phone'));
+    if (farmerId != null) {
+      unawaited(AnalyticsService.instance.setUser(farmerId: farmerId));
+    }
+
     setState(() => _loading = true);
     // CRITICAL: restore farmerId FIRST before clearing cache
     // so the API call uses the correct farmer filter
@@ -677,7 +689,12 @@ class _AppNavigatorState extends State<AppNavigator> {
     final rawId = data['farmer_id'] ?? data['id'];
     if (rawId != null) {
       final id = rawId is int ? rawId : int.tryParse(rawId.toString());
-      if (id != null) await ApiService.saveFarmerId(id);
+      if (id != null) {
+        await ApiService.saveFarmerId(id);
+        // Analytics: sign up + set user
+        unawaited(AnalyticsService.instance.logSignUp(method: 'phone'));
+        unawaited(AnalyticsService.instance.setUser(farmerId: id));
+      }
     }
 
     // Build local field immediately so farmer never sees "No Plots" right away
@@ -840,7 +857,9 @@ class _AppNavigatorState extends State<AppNavigator> {
       return;
     }
 
-    final deletedName = _fields.firstWhere((f) => f.id == id, orElse: () => _fields.first).name;
+    final deleted = _fields.firstWhere((f) => f.id == id, orElse: () => _fields.first);
+    final deletedName = deleted.name;
+    final deletedCrop = deleted.crop;
 
     // Optimistically remove from UI immediately
     final updated = _fields.where((f) => f.id != id).toList();
@@ -857,6 +876,9 @@ class _AppNavigatorState extends State<AppNavigator> {
     if (!mounted) return;
 
     if (success) {
+      // Log analytics event
+      AnalyticsService.instance.logPlotDeleted(cropType: deletedCrop);
+      
       DiaryService.log(
         category: DiaryCategory.plot,
         title: 'Plot deleted',

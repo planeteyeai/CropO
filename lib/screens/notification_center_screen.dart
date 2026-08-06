@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../constants/app_constants.dart';
 import '../services/notification_center_service.dart';
 import '../services/notification_api_service.dart';
+import '../services/analytics_service.dart';
 
 import '../widgets/tx.dart';
 // ═══════════════════════════════════════════════════════════════════════════
@@ -22,6 +23,7 @@ class _NotificationCenterScreenState extends State<NotificationCenterScreen> {
   @override
   void initState() {
     super.initState();
+    AnalyticsService.instance.logScreen('notification_center');
     _load();
   }
 

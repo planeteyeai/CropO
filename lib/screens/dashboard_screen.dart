@@ -52,6 +52,7 @@ import '../services/path_log_service.dart';
 import '../services/diary_service.dart';
 import '../services/todays_plan_service.dart';
 import '../services/notification_center_service.dart';
+import '../services/analytics_service.dart';
 import 'notification_center_screen.dart';
 import 'diary_calendar_screen.dart';
 import '../services/api_service.dart';
@@ -331,6 +332,9 @@ class _DashboardScreenState extends State<DashboardScreen>
   @override
   void initState() {
     super.initState();
+    // Analytics: screen view + plot view
+    AnalyticsService.instance.logScreen('dashboard');
+    AnalyticsService.instance.logPlotViewed(cropType: widget.field.crop);
     _cinemaCtrl = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 320));
     _slideLeft  = Tween<Offset>(begin: Offset.zero, end: const Offset(-1.5, 0))
@@ -4760,6 +4764,8 @@ class _ProfilePanelState extends State<_ProfilePanel>
                                       title: 'App language changed',
                                       detail: 'Switched to $lang',
                                     );
+                                    AnalyticsService.instance.logLanguageChanged(
+                                        languageCode: _localeCodes[idx]);
                                   }
                                   setState(() {
                                     _language = lang;

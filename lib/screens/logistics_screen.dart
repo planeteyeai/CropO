@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../services/api_service.dart';
+import '../services/analytics_service.dart';
 
 import '../widgets/tx.dart';
 // ═══════════════════════════════════════════════════════════════════════════
@@ -23,7 +24,11 @@ class _LogisticsScreenState extends State<LogisticsScreen> {
   Map<String,dynamic> _profile = {};
 
   @override
-  void initState() { super.initState(); _view = widget.startView; }
+  void initState() { 
+    super.initState(); 
+    AnalyticsService.instance.logScreen('logistics');
+    _view = widget.startView; 
+  }
 
   @override
   Widget build(BuildContext context) => switch (_view) {
@@ -118,6 +123,7 @@ class _RegisterViewState extends State<_RegisterView> {
           _error = msg is Map ? msg.values.join(', ') : msg?.toString() ?? 'Registration failed'; });
       } else {
         setState(() => _loading = false);
+        AnalyticsService.instance.logLogisticsRequested();
         widget.onSuccess(res['data'] as Map<String,dynamic>? ?? res);
       }
     } catch (e) {

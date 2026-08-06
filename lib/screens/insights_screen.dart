@@ -17,6 +17,7 @@ import '../services/water_remain_api.dart';
 import '../services/fertilizer_schedule_service.dart';
 import '../services/diary_service.dart';
 import '../services/api_service.dart' show ApiService;
+import '../services/analytics_service.dart';
 import 'ai_recommendation_centre.dart';
 import 'alert_feed_screen.dart' show ActionableAlert;
 import 'market_storage_screen.dart';
@@ -188,6 +189,9 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
   void initState() {
     super.initState();
     _loadAll();
+    // Analytics
+    AnalyticsService.instance.logScreen('insights');
+    AnalyticsService.instance.logInsightsOpened(cropType: widget.field?.crop ?? '');
     _entryCtrl = AnimationController(vsync: this,
         duration: const Duration(milliseconds: 1000))..forward();
     _fadeAnims = List.generate(9, (i) {
