@@ -11,6 +11,7 @@ import '../config/app_env.dart';
 import '../constants/app_constants.dart';
 import '../utils/map_tile_provider.dart';
 
+import '../widgets/tx.dart';
 // ── Field Boundary Detector API ──────────────────────────────────────────
 class _FieldBoundaryService {
   static String get _base => AppEnv.fieldBoundaryBaseUrl;
@@ -329,7 +330,7 @@ class _MapPlotScreenState extends State<MapPlotScreen>
         setState(() => _locating = false);
         return;
       }
-      final pos = await Geolocator.getCurrentPosition();
+      final pos = await _bestEffortFix();
       if (!mounted) return;
       final loc = LatLng(pos.latitude, pos.longitude);
       setState(() {
@@ -340,6 +341,38 @@ class _MapPlotScreenState extends State<MapPlotScreen>
     } catch (_) {
       if (mounted) setState(() => _locating = false);
     }
+  }
+
+  /// A single getCurrentPosition() call often returns the FIRST fix the
+  /// OS has on hand, which right after GPS wakes up (cold start, or just
+  /// switching screens) is commonly the least accurate one of the bunch
+  /// — a real problem here since this position becomes the starting
+  /// point for drawing the field boundary itself. Instead, sample fixes
+  /// for a short window and keep the most accurate one that arrived,
+  /// falling back to a plain getCurrentPosition() if the stream doesn't
+  /// produce anything in time.
+  Future<Position> _bestEffortFix({
+    Duration window = const Duration(seconds: 4),
+  }) async {
+    Position? best;
+    final sub = Geolocator.getPositionStream(
+      locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.bestForNavigation),
+    ).listen((pos) {
+      if (best == null || pos.accuracy < best!.accuracy) best = pos;
+    }, onError: (_) {});
+
+    final deadline = DateTime.now().add(window);
+    while (DateTime.now().isBefore(deadline)) {
+      // Good enough — stop sampling early rather than making the user wait
+      // out the full window for no benefit.
+      if (best != null && best!.accuracy <= 8.0) break;
+      await Future.delayed(const Duration(milliseconds: 200));
+    }
+    await sub.cancel();
+
+    if (best != null) return best!;
+    return Geolocator.getCurrentPosition();
   }
 
   // ── Plot drawing ──────────────────────────────────────────────────────
@@ -399,7 +432,7 @@ class _MapPlotScreenState extends State<MapPlotScreen>
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('✅ Field boundary detected — drag dots to adjust'),
+          content: TX('✅ Field boundary detected — drag dots to adjust'),
           backgroundColor: Color(0xFF2E7D32),
           behavior: SnackBarBehavior.floating,
           duration: Duration(seconds: 3),
@@ -469,9 +502,9 @@ class _MapPlotScreenState extends State<MapPlotScreen>
 
   Future<void> _finish() async {
     if (_pts.length < _minPoints) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content:
-              Text('Mark at least $_minPoints points to define your plot.'),
+              Text('${tr('Mark at least ')}$_minPoints${tr(' points to define your plot.')}'),
           backgroundColor: AppColors.primary));
       return;
     }
@@ -562,7 +595,7 @@ class _MapPlotScreenState extends State<MapPlotScreen>
             child: isDraggingThis
                 ? Icon(Icons.open_with,
                     color: baseColor, size: markerSize * 0.42)
-                : Text(
+                : TX(
                     '${idx + 1}',
                     style: TextStyle(
                         color: Colors.white,
@@ -679,7 +712,7 @@ class _MapPlotScreenState extends State<MapPlotScreen>
                     fontWeight: FontWeight.w600,
                     color: Color(0xFF111111)),
                 decoration: InputDecoration(
-                  hintText: 'Search village, city, district...',
+                  hintText: tr('Search village, city, district...'),
                   hintStyle: TextStyle(
                       fontSize: 14,
                       color: Colors.grey.shade400,
@@ -811,13 +844,13 @@ class _MapPlotScreenState extends State<MapPlotScreen>
                                             crossAxisAlignment:
                                                 CrossAxisAlignment.start,
                                             children: [
-                                          Text('Use My Current Location',
+                                          TX('Use My Current Location',
                                               style: TextStyle(
                                                   fontSize: 14,
                                                   fontWeight: FontWeight.w700,
                                                   color: AppColors.primary)),
                                           SizedBox(height: 2),
-                                          Text('Navigate map to your GPS position',
+                                          TX('Navigate map to your GPS position',
                                               style: TextStyle(
                                                   fontSize: 13,
                                                   color: Color(0xFF888888),
@@ -985,14 +1018,14 @@ class _MapPlotScreenState extends State<MapPlotScreen>
                     child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                      Text(widget.title,
+                      TX(widget.title,
                           style: const TextStyle(
                               fontSize: 15,
                               fontWeight: FontWeight.w900,
                               color: Colors.white,
                               letterSpacing: 0.3)),
                       const SizedBox(height: 2),
-                      Text(_statusText,
+                      TX(_statusText,
                           style: TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w600,
@@ -1013,7 +1046,7 @@ class _MapPlotScreenState extends State<MapPlotScreen>
                               : Colors.white24),
                     ),
                     child: Text(
-                      '${_pts.length} pts',
+                      '${_pts.length}${tr(' pts')}',
                       style: TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w900,
@@ -1049,7 +1082,7 @@ class _MapPlotScreenState extends State<MapPlotScreen>
                       child: CircularProgressIndicator(
                           strokeWidth: 2, color: Colors.white)),
                   SizedBox(width: 10),
-                  Text('Locking GPS...',
+                  TX('Locking GPS...',
                       style: TextStyle(
                           color: Colors.white,
                           fontWeight: FontWeight.w700,
@@ -1085,7 +1118,7 @@ class _MapPlotScreenState extends State<MapPlotScreen>
                           children: [
                         Icon(Icons.open_with, color: Colors.white, size: 14),
                         SizedBox(width: 8),
-                        Text('Hold & drag any point to adjust',
+                        TX('Hold & drag any point to adjust',
                             style: TextStyle(
                                 color: Colors.white,
                                 fontWeight: FontWeight.w700,
@@ -1138,9 +1171,9 @@ class _MapPlotScreenState extends State<MapPlotScreen>
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('⚠️', style: TextStyle(fontSize: 14)),
+                    const TX('⚠️', style: TextStyle(fontSize: 14)),
                     const SizedBox(width: 6),
-                    Flexible(child: Text(_detectError!,
+                    Flexible(child: TX(_detectError!,
                         style: const TextStyle(
                             color: Colors.white, fontSize: 13,
                             fontWeight: FontWeight.w600, height: 1.4),
@@ -1189,10 +1222,10 @@ class _MapPlotScreenState extends State<MapPlotScreen>
                         child: CircularProgressIndicator(
                             color: Colors.white, strokeWidth: 2))
                     : Row(mainAxisSize: MainAxisSize.min, children: [
-                        Text(_autoDetectMode ? '🎯' : '✨',
+                        TX(_autoDetectMode ? '🎯' : '✨',
                             style: const TextStyle(fontSize: 16)),
                         const SizedBox(width: 6),
-                        Text(
+                        TX(
                           _autoDetectMode
                               ? 'Tap your field'
                               : 'Auto-detect',
@@ -1224,11 +1257,11 @@ class _MapPlotScreenState extends State<MapPlotScreen>
                     const CircularProgressIndicator(
                         color: Color(0xFF9C27B0), strokeWidth: 3),
                     const SizedBox(height: 14),
-                    const Text('Detecting field boundary…',
+                    const TX('Detecting field boundary…',
                         style: TextStyle(color: Colors.white,
                             fontWeight: FontWeight.w700, fontSize: 14)),
                     const SizedBox(height: 4),
-                    Text('AI analysis in progress',
+                    TX('AI analysis in progress',
                         style: TextStyle(color: Colors.white.withOpacity(0.6),
                             fontSize: 13)),
                   ]),
@@ -1273,7 +1306,7 @@ class _MapPlotScreenState extends State<MapPlotScreen>
                     : Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                  Text(
+                  TX(
                     _canFinish
                         ? 'Confirm Plot  ·  ${_pts.length} points'
                         : 'Add at least $_minPoints points',
@@ -1329,7 +1362,7 @@ class _MapPlotScreenState extends State<MapPlotScreen>
             border: Border.all(color: Colors.white24),
           ),
           alignment: Alignment.center,
-          child: Text(label.toUpperCase(),
+          child: TX(label.toUpperCase(),
               style: const TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w900,
@@ -1371,7 +1404,7 @@ class _SuggestionTile extends StatelessWidget {
             child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-              Text(
+              TX(
                 place.shortName,
                 style: const TextStyle(
                     fontSize: 14,
@@ -1381,7 +1414,7 @@ class _SuggestionTile extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
               ),
               const SizedBox(height: 2),
-              Text(
+              TX(
                 place.displayName,
                 style: TextStyle(
                     fontSize: 13,

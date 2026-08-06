@@ -30,6 +30,9 @@ import '../utils/map_tile_provider.dart';
 import 'side_panels.dart';
 import 'soil_3d_panel.dart';
 import 'soil_dashboard_screen.dart';
+import '../models/field_marker.dart';
+import '../services/field_marker_service.dart';
+import '../widgets/field_marker_widgets.dart';
 import 'face_auth_screen.dart';
 import 'chatbot_screen.dart';
 import 'measure_screen.dart';
@@ -56,6 +59,7 @@ import '../config/app_env.dart';
 import 'alert_feed_screen.dart' show ActionableAlert;
 import '../widgets/farmer_animations.dart';
 
+import '../widgets/tx.dart';
 class DashboardScreen extends StatefulWidget {
   final FieldModel field;
   final List<FieldModel> fields;
@@ -140,6 +144,7 @@ class _DashboardScreenState extends State<DashboardScreen>
   double _deviceHeading = 0; // device compass heading (like Google Maps arrow)
   bool _isMoving = false;     // true when walking speed > 0.5 m/s
   String? _distance;
+  double? _lastFixAccuracyM;  // horizontal accuracy (m) of the last accepted GPS fix
 
   // ── Auto GPS path recording — last 5 paths ───────────────────────
   // Points accumulate whenever the user moves. After _pathIdleSeconds of
@@ -148,7 +153,7 @@ class _DashboardScreenState extends State<DashboardScreen>
   DateTime? _lastMovementTime;
   static const int _pathIdleSeconds = 60;  // save after 60s of stillness
   static const double _pathMinDistM  = 50; // only save if path > 50m
-  int _autoPathCounter = 0;
+  final int _autoPathCounter = 0;
 
   // ── Manual "Start Path / End Path" recording (from Profile panel) ────
   // While active, GPS fixes accumulate here instead of the auto-idle
@@ -245,6 +250,10 @@ class _DashboardScreenState extends State<DashboardScreen>
   // ── Main map field-data popup ────────────────────────────────────
   bool _showFieldPopup    = false;
   DateTime _lastInteractionTime = DateTime.now();  // for 1-min idle check
+
+  // ── Field markers (well, pump, tree, etc.) — loaded per-plot from
+  // on-device storage; see FieldMarkerService.
+  List<FieldMarker> _fieldMarkers = [];
   // Alert pin — shown on map when farmer taps an alert card
   LatLng? _alertPinPos;
   String? _alertPinType;
@@ -334,6 +343,7 @@ class _DashboardScreenState extends State<DashboardScreen>
     // Fetch weather for the field center immediately
     _fetchWeather(widget.field.center[0], widget.field.center[1]);
     _fetchWaterRemain();
+    _loadFieldMarkers();
     ApiService.getFarmerProfile().then((profile) {
       if (mounted && profile != null) {
         setState(() => _profilePhotoUrl = profile['profile_picture_url']?.toString());
@@ -513,7 +523,7 @@ class _DashboardScreenState extends State<DashboardScreen>
         accentColor: const Color(0xFFF57C00),
         typeLabel: 'Weather',
         title: '${_weather?.tempC.toStringAsFixed(0) ?? '—'}°C — Check Forecast',
-        message: 'Tap to see humidity, wind, and 7-day weather for your field.',
+        message: tr('Tap to see humidity, wind, and 7-day weather for your field.'),
         ctaLabel: 'View Forecast',
         onCta: _openWeatherSheet,
         source: BubbleSource.weather,
@@ -527,7 +537,7 @@ class _DashboardScreenState extends State<DashboardScreen>
         accentColor: const Color(0xFF0288D1),
         typeLabel: 'Irrigation',
         title: 'Soil Moisture Low',
-        message: 'Water uptake dropping — tap to open soil moisture layer.',
+        message: tr('Water uptake dropping — tap to open soil moisture layer.'),
         ctaLabel: 'Open Water Layer',
         onCta: () => _openEngageLayer('WATER'),
         source: BubbleSource.farmStatus,
@@ -540,7 +550,7 @@ class _DashboardScreenState extends State<DashboardScreen>
         accentColor: const Color(0xFFE53935),
         typeLabel: 'Pest Risk',
         title: 'Pest Activity Detected',
-        message: 'High-risk zone found near field boundary. Tap to open pest layer.',
+        message: tr('High-risk zone found near field boundary. Tap to open pest layer.'),
         ctaLabel: 'Open Pest Layer',
         onCta: () => _openEngageLayer('PESTS'),
         source: BubbleSource.farmStatus,
@@ -554,7 +564,7 @@ class _DashboardScreenState extends State<DashboardScreen>
         accentColor: const Color(0xFF2E7D32),
         typeLabel: 'Growth',
         title: 'Canopy Stress Alert',
-        message: 'Growth stress detected in your $crop plot. Tap to view.',
+        message: '${tr('Growth stress detected in your ')}$crop${tr(' plot. Tap to view.')}',
         ctaLabel: 'Open Growth Layer',
         onCta: () => _openEngageLayer('GROWTH'),
         source: BubbleSource.farmStatus,
@@ -568,7 +578,7 @@ class _DashboardScreenState extends State<DashboardScreen>
         accentColor: const Color(0xFF8D6E63),
         typeLabel: 'Soil',
         title: 'Moisture Dropped 1%',
-        message: 'Soil moisture below optimal range. Open soil layer to check.',
+        message: tr('Soil moisture below optimal range. Open soil layer to check.'),
         ctaLabel: 'Open Soil Layer',
         onCta: () => _openEngageLayer('SOIL'),
         source: BubbleSource.farmStatus,
@@ -582,7 +592,7 @@ class _DashboardScreenState extends State<DashboardScreen>
         accentColor: const Color(0xFF43A047),
         typeLabel: 'Mandi Prices',
         title: '$crop Price Update',
-        message: 'Latest mandi rates updated for your region. Tap to check.',
+        message: tr('Latest mandi rates updated for your region. Tap to check.'),
         ctaLabel: 'Check Rates',
         onCta: () => setState(() => _panel = ActivePanel.market),
         source: BubbleSource.market,
@@ -596,7 +606,7 @@ class _DashboardScreenState extends State<DashboardScreen>
         accentColor: const Color(0xFF1565C0),
         typeLabel: 'AI Assistant',
         title: 'Ask Your Farm AI',
-        message: 'Get personalised advice for $crop in Hindi, Marathi or English.',
+        message: '${tr('Get personalised advice for ')}$crop${tr(' in Hindi, Marathi or English.')}',
         ctaLabel: 'Open Chat',
         onCta: () => _pushFullScreen(context, ChatbotScreen(
             field: widget.field,
@@ -611,7 +621,7 @@ class _DashboardScreenState extends State<DashboardScreen>
         accentColor: const Color(0xFF7B1FA2),
         typeLabel: 'Vision AI',
         title: 'Scan Your Crop',
-        message: 'Point camera at your $crop and let AI detect disease or pests instantly.',
+        message: '${tr('Point camera at your ')}$crop${tr(' and let AI detect disease or pests instantly.')}',
         ctaLabel: 'Open AI Camera',
         onCta: () => _pushFullScreen(context, AiRecommendationCentre(
             field: widget.field,
@@ -627,7 +637,7 @@ class _DashboardScreenState extends State<DashboardScreen>
         accentColor: const Color(0xFF00897B),
         typeLabel: 'Field Insights',
         title: 'Explore Your Field',
-        message: 'Detailed soil, growth and irrigation analytics ready to view.',
+        message: tr('Detailed soil, growth and irrigation analytics ready to view.'),
         ctaLabel: 'Open Insights',
         onCta: () => _pushFullScreen(context, InsightsFullScreen(
             soilData: widget.field.soilData,
@@ -670,7 +680,7 @@ class _DashboardScreenState extends State<DashboardScreen>
     final dateLabel = DateFormat('EEEE, MMMM d, y').format(DateTime.now());
 
     Widget shadowText(String text, {required double size, required FontWeight weight, Color color = Colors.white}) {
-      return Text(text, style: TextStyle(
+      return TX(text, style: TextStyle(
         fontSize: size, fontWeight: weight, color: color,
         shadows: [Shadow(color: Colors.black.withOpacity(0.45), blurRadius: 8, offset: const Offset(0, 1))],
       ));
@@ -1316,8 +1326,8 @@ class _DashboardScreenState extends State<DashboardScreen>
                 : const Color(0xFFE53935),
             typeLabel:   'LAYER ACTIVE',
             title:       '$emoji $label Layer is still on',
-            message:     'Your field\'s $label analysis is still visible. '
-                'Tap to close the overlay.',
+            message:     tr('Your field\'s $label analysis is still visible. '
+                'Tap to close the overlay.'),
             ctaLabel:    'Close Layer',
             onCta:       () {
               if (_plotAnalysisTileUrls.isNotEmpty) {
@@ -1520,6 +1530,31 @@ class _DashboardScreenState extends State<DashboardScreen>
     }
   }
 
+  // ── Field markers (well, pump, tree, problem spot, etc.) ────────────
+  Future<void> _loadFieldMarkers() async {
+    final markers = await FieldMarkerService.load(widget.field.plotNameForAnalysis);
+    if (mounted) setState(() => _fieldMarkers = markers);
+  }
+
+  Future<void> _addFieldMarker(LatLng at, FieldMarkerType type, String label) async {
+    final marker = FieldMarker(
+      id: DateTime.now().microsecondsSinceEpoch.toString(),
+      plotName: widget.field.plotNameForAnalysis,
+      type: type,
+      lat: at.latitude,
+      lng: at.longitude,
+      label: label,
+      createdAt: DateTime.now(),
+    );
+    final markers = await FieldMarkerService.add(widget.field.plotNameForAnalysis, marker);
+    if (mounted) setState(() => _fieldMarkers = markers);
+  }
+
+  Future<void> _deleteFieldMarker(String markerId) async {
+    final markers = await FieldMarkerService.remove(widget.field.plotNameForAnalysis, markerId);
+    if (mounted) setState(() => _fieldMarkers = markers);
+  }
+
   /// Build fence post markers every ~25m along the field boundary
   List<Marker> _buildFencePosts(List<LatLng> polygon, [double breathe = 1.0]) {
     if (polygon.length < 2) return [];
@@ -1561,7 +1596,7 @@ class _DashboardScreenState extends State<DashboardScreen>
         Container(width: 5, height: 11,
           decoration: BoxDecoration(
             gradient: LinearGradient(
-              colors: [Color(0xFFFFC107).withOpacity(breathe), Color(0xFFFFF8E1).withOpacity(breathe), Color(0xFFFFC107).withOpacity(breathe)],
+              colors: [const Color(0xFFFFC107).withOpacity(breathe), const Color(0xFFFFF8E1).withOpacity(breathe), const Color(0xFFFFC107).withOpacity(breathe)],
               begin: Alignment.centerLeft, end: Alignment.centerRight),
             borderRadius: BorderRadius.circular(1),
             boxShadow: [
@@ -1749,9 +1784,33 @@ class _DashboardScreenState extends State<DashboardScreen>
         return;
       }
       Geolocator.getPositionStream(
-        locationSettings: const LocationSettings(accuracy: LocationAccuracy.high),
+        // bestForNavigation asks the OS to fuse GPS with sensors more
+        // aggressively — this stream drives the live position dot,
+        // bearing, and path recording, which is exactly that use case.
+        locationSettings: const LocationSettings(
+            accuracy: LocationAccuracy.bestForNavigation),
       ).listen((pos) async {
         if (!mounted) return;
+
+        // ── Accuracy gate ──────────────────────────────────────────────
+        // pos.accuracy is the OS's own estimated horizontal error radius
+        // in meters. Consumer GPS is commonly 5-15m off outdoors and can
+        // be much worse near buildings (signal reflection/multipath) —
+        // that's a hardware/environment limit no app can fully correct.
+        // What we CAN do is stop the marker from jumping to a fix that's
+        // clearly unreliable: reject anything worse than a fixed "good
+        // enough" bound, unless we have no fix at all yet (so the marker
+        // still appears promptly on a cold start instead of waiting
+        // indefinitely for a perfect one). This is a fixed threshold, not
+        // "best fix ever" — a ratcheting rule would freeze the dot in
+        // place if accuracy legitimately worsens later (e.g. walking
+        // under trees/indoors), which defeats live tracking entirely.
+        const acceptableAccuracyM = 20.0;
+        final acc = pos.accuracy;
+        final hasFix = _userPos != null;
+        if (hasFix && acc > acceptableAccuracyM) return;
+        _lastFixAccuracyM = acc;
+
         final bearing = _calcBearing(pos.latitude, pos.longitude,
             widget.field.center[0], widget.field.center[1]);
         final dist = _calcDistance(pos.latitude, pos.longitude,
@@ -1836,24 +1895,24 @@ class _DashboardScreenState extends State<DashboardScreen>
       note = await showDialog<String>(
             context: context,
             builder: (dialogCtx) => AlertDialog(
-              title: const Text('Add a note? (optional)'),
+              title: const TX('Add a note? (optional)'),
               content: TextField(
                 controller: noteCtrl,
                 autofocus: true,
                 maxLines: 3,
-                decoration: const InputDecoration(
-                  hintText: 'e.g. Checked north irrigation line',
-                  border: OutlineInputBorder(),
+                decoration: InputDecoration(
+                  hintText: tr('e.g. Checked north irrigation line'),
+                  border: const OutlineInputBorder(),
                 ),
               ),
               actions: [
                 TextButton(
                   onPressed: () => Navigator.of(dialogCtx).pop(''),
-                  child: const Text('Skip'),
+                  child: const TX('Skip'),
                 ),
                 ElevatedButton(
                   onPressed: () => Navigator.of(dialogCtx).pop(noteCtrl.text.trim()),
-                  child: const Text('Save'),
+                  child: const TX('Save'),
                 ),
               ],
             ),
@@ -1866,7 +1925,7 @@ class _DashboardScreenState extends State<DashboardScreen>
       timestamp:  start,
       distanceM:  dist,
       points:     points.map((ll) => [ll.latitude, ll.longitude]).toList(),
-      label:      'Recorded Path',
+      label:      tr('Recorded Path'),
       note:       note,
     ));
     final distLabel = dist >= 1000
@@ -2035,10 +2094,15 @@ class _DashboardScreenState extends State<DashboardScreen>
               maxZoom: _plotAnalysisTileUrls.isNotEmpty ? 19.0 : 22.0,
               // ── Smooth interactive zoom/pan ──────────────────────
               interactionOptions: const InteractionOptions(
-                flags: InteractiveFlag.all,   // pinch, double-tap, scroll, drag
+                // All the usual gestures EXCEPT rotate — the crop grid
+                // is laid out true north/east-aligned so it always
+                // reads as clean horizontal/vertical rows; letting the
+                // map itself rotate (easy to trigger by accident with
+                // a low threshold during normal pinch-zoom) would make
+                // that same straight grid look tilted on screen.
+                flags: InteractiveFlag.all & ~InteractiveFlag.rotate,
                 pinchZoomThreshold: 0.1,      // very sensitive pinch-to-zoom
                 scrollWheelVelocity: 0.005,   // smooth scroll wheel speed
-                rotationThreshold: 5.0,
                 pinchMoveThreshold: 5.0,
               ),
               onMapReady: () {
@@ -2112,6 +2176,25 @@ class _DashboardScreenState extends State<DashboardScreen>
                       ),
                     ]);
                   },
+                ),
+              // ── Field markers (well, pump, tree, problem spot, etc.) ──
+              // Farmer-placed points of interest — always shown regardless
+              // of which analysis layer is active.
+              if (_fieldMarkers.isNotEmpty)
+                MarkerLayer(
+                  markers: _fieldMarkers.map((m) => Marker(
+                    point: LatLng(m.lat, m.lng),
+                    width: 40, height: 50,
+                    alignment: Alignment.topCenter,
+                    child: FieldMarkerPin(
+                      type: m.type,
+                      onTap: () => showFieldMarkerDetail(
+                        context,
+                        marker: m,
+                        onDelete: () => _deleteFieldMarker(m.id),
+                      ),
+                    ),
+                  )).toList(),
                 ),
               // ── Crop animation (normal field view — no analysis layer) ──
               if (_showCrops &&
@@ -2377,6 +2460,17 @@ class _DashboardScreenState extends State<DashboardScreen>
               _popupDismissTimer?.cancel();
               setState(() => _showFieldPopup = false);
             },
+            onAddMark: _popupTapLatLng == null ? null : () {
+              debugPrint('[Add a Mark] tapped — lat=${_popupTapLatLng!.latitude} '
+                  'lng=${_popupTapLatLng!.longitude}');
+              final at = _popupTapLatLng!;
+              _popupDismissTimer?.cancel();
+              setState(() => _showFieldPopup = false);
+              showFieldMarkerTypePicker(context, onPicked: (type, label) {
+                debugPrint('[Add a Mark] type picked: $type, label: tr("$label"');
+                _addFieldMarker(at, type, label);
+              });
+            },
             onRetry: () {
               setState(() {
                 _bgReady = false;
@@ -2400,7 +2494,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                     plotName: widget.field.plotNameForAnalysis,
                 field: widget.field,
                 actionableAlerts: widget.actionableAlerts,
-                    initialSection: 'moisture',
+                    initialSection: ')moisture',
                   ));
                   break;
                 case ActivePanel.waterUptake:
@@ -2541,13 +2635,13 @@ class _DashboardScreenState extends State<DashboardScreen>
                 ),
                 // Labels
                 Row(children: [
-                  Expanded(child: Center(child: Text('3D',
+                  Expanded(child: Center(child: TX('3D',
                       style: TextStyle(
                           fontSize: 10, fontWeight: FontWeight.w900,
                           color: _droneMode
                               ? Colors.white
                               : Colors.white.withOpacity(0.45))))),
-                  Expanded(child: Center(child: Text('2D',
+                  Expanded(child: Center(child: TX('2D',
                       style: TextStyle(
                           fontSize: 10, fontWeight: FontWeight.w900,
                           color: !_droneMode
@@ -2619,7 +2713,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                   Icon(Icons.keyboard_arrow_down_rounded,
                       color: Colors.white.withOpacity(0.7), size: 16),
                   const SizedBox(height: 4),
-                  Text('TILT',
+                  TX('TILT',
                       style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w900,
@@ -2690,7 +2784,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                                             letterSpacing: 1.5))),
                                   ]),
                                   const SizedBox(height: 2),
-                                  Text(widget.field.name,
+                                  TX(widget.field.name,
                                       style: const TextStyle(
                                           fontSize: 18,
                                           fontWeight: FontWeight.w900,
@@ -2792,7 +2886,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                         border: Border.all(color: Colors.white, width: 1.5),
                       ),
                       alignment: Alignment.center,
-                      child: Text(_unreadNotifCount > 9 ? '9+' : '$_unreadNotifCount',
+                      child: TX(_unreadNotifCount > 9 ? '9+' : '$_unreadNotifCount',
                           style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Colors.white)),
                     ),
                   ),
@@ -2837,13 +2931,13 @@ class _DashboardScreenState extends State<DashboardScreen>
                     child: (_profilePhotoUrl != null && _profilePhotoUrl!.isNotEmpty)
                         ? Image.network(_profilePhotoUrl!, fit: BoxFit.cover, width: 54, height: 54,
                             errorBuilder: (_, __, ___) => Center(
-                                child: Text(_initials,
+                                child: TX(_initials,
                                     style: const TextStyle(
                                         color: Colors.white,
                                         fontWeight: FontWeight.w900,
                                         fontSize: 19))))
                         : Center(
-                            child: Text(_initials,
+                            child: TX(_initials,
                                 style: const TextStyle(
                                     color: Colors.white,
                                     fontWeight: FontWeight.w900,
@@ -2873,12 +2967,12 @@ class _DashboardScreenState extends State<DashboardScreen>
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Text(
+                          TX(
                             StreakService.streakEmoji(widget.streak),
                             style: const TextStyle(fontSize: 12),
                           ),
                           const SizedBox(width: 2),
-                          Text(
+                          TX(
                             '${widget.streak}',
                             style: const TextStyle(
                               color: Colors.white,
@@ -2968,7 +3062,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                                   ClusterFabItem(
                                     icon: Icons.document_scanner,
                                     iconImage: 'assets/images/ai_scan.png',
-                                    label: 'AI SCAN',
+                                    label: tr('AI SCAN'),
                                     color: AppColors.accent,
                                     onTap: () => _pushFullScreen(context,
                                         ScanPanel(
@@ -2977,7 +3071,7 @@ class _DashboardScreenState extends State<DashboardScreen>
 
                                   ClusterFabItem(
                                     icon: Icons.straighten_rounded,
-                                    label: 'MEASURE',
+                                    label: tr('MEASURE'),
                                     color: const Color(0xFF0288D1),
                                     onTap: () => _pushFullScreen(context,
                                         MeasureScreen(
@@ -2998,7 +3092,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                                   ClusterFabItem(
                                     icon: Icons.camera_enhance_outlined,
                                     iconImage: 'assets/images/ai_cam.png',
-                                    label: 'AI CAM',
+                                    label: tr('AI CAM'),
                                     color: const Color(0xFF7C3AED),
                                     onTap: () => _pushFullScreen(context,
                                         GrapeCountPanel(
@@ -3030,7 +3124,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                                 items: [
                                   ClusterFabItem(
                                     icon: Icons.lightbulb_outline,
-                                    label: 'INSIGHTS',
+                                    label: tr('INSIGHTS'),
                                     color: const Color(0xFFFBC02D),
                                     onTap: () => _pushFullScreen(context,
                                         InsightsFullScreen(
@@ -3044,7 +3138,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                                   ),
                                   ClusterFabItem(
                                     icon: Icons.terrain,
-                                    label: 'SOIL',
+                                    label: tr('SOIL'),
                                     color: AppColors.secondary,
                                     onTap: () => _pushFullScreen(context,
                                         SoilDashboardScreen(
@@ -3063,7 +3157,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                                   ),
                                   ClusterFabItem(
                                     icon: Icons.storefront_rounded,
-                                    label: 'MARKET',
+                                    label: tr('MARKET'),
                                     color: const Color(0xFF1565C0),
                                     onTap: () => _pushFullScreen(context,
                                         MarketStorageScreen(
@@ -3130,11 +3224,11 @@ class _DashboardScreenState extends State<DashboardScreen>
                     child: Column(mainAxisSize: MainAxisSize.min, children: [
                       const Icon(Icons.water_drop_rounded, size: 24, color: Color(0xFF4FC3F7)),
                       const SizedBox(height: 2),
-                      Text((_bgFetching && !_bgReady) ? '...' : (_bgValues['💧'] ?? '––'),
+                      TX((_bgFetching && !_bgReady) ? '...' : (_bgValues['💧'] ?? '––'),
                           style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13,
                               color: Colors.white)),
                       const SizedBox(height: 1),
-                      const Text('Soil Moisture', style: TextStyle(fontSize: 11,
+                      const TX('Soil Moisture', style: TextStyle(fontSize: 11,
                           fontWeight: FontWeight.w600, color: Colors.white70)),
                     ]),
                   ),
@@ -3165,10 +3259,10 @@ class _DashboardScreenState extends State<DashboardScreen>
                     child: Column(mainAxisSize: MainAxisSize.min, children: [
                       const Icon(Icons.eco_rounded, size: 24, color: Color(0xFF81C784)),
                       const SizedBox(height: 2),
-                      Text(_fieldScoreLabel, style: const TextStyle(
+                      TX(_fieldScoreLabel, style: const TextStyle(
                           fontWeight: FontWeight.w900, fontSize: 13, color: Colors.white)),
                       const SizedBox(height: 1),
-                      const Text('Field Score', style: TextStyle(fontSize: 11,
+                      const TX('Field Score', style: TextStyle(fontSize: 11,
                           fontWeight: FontWeight.w600, color: Colors.white70)),
                     ]),
                   ),
@@ -3220,7 +3314,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                         children: [
                           Row(children: [
                             const Expanded(
-                              child: Text('Map Details',
+                              child: TX('Map Details',
                                   style: TextStyle(
                                       fontSize: 20,
                                       fontWeight: FontWeight.w900)),
@@ -3305,7 +3399,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                     borderRadius: BorderRadius.circular(14),
                     border: Border.all(color: Colors.white12),
                   ),
-                  child: Text(
+                  child: TX(
                     '📍 ${_alertMsg ?? 'Alert detected'}',
                     style: const TextStyle(color: Colors.white, fontSize: 14, height: 1.4),
                     maxLines: 2, overflow: TextOverflow.ellipsis,
@@ -3487,7 +3581,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                         color: scoreColor, size: 52,
                       ),
                       const SizedBox(height: 6),
-                      Text(
+                      TX(
                         score != null ? '${score.toStringAsFixed(0)}%' : '--',
                         style: TextStyle(
                             color: scoreColor,
@@ -3507,7 +3601,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                     border: Border.all(
                         color: scoreColor.withOpacity(0.4)),
                   ),
-                  child: Text(
+                  child: TX(
                     score != null
                         ? 'Field Health: ${score.toStringAsFixed(0)}%'
                         : 'Welcome! 🌾',
@@ -3569,9 +3663,9 @@ class _DashboardScreenState extends State<DashboardScreen>
                   width: 2),
             ),
             child: Column(children: [
-              Text(emoji, style: const TextStyle(fontSize: 24)),
+              TX(emoji, style: const TextStyle(fontSize: 24)),
               const SizedBox(height: 4),
-              Text(label,
+              TX(label,
                   style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w900,
@@ -3644,8 +3738,6 @@ class _FloatingChatbot extends StatefulWidget {
   final List<ActionableAlert> alerts;
   const _FloatingChatbot({
     required this.field,
-    this.weather,
-    this.alerts = const [],
   });
   @override State<_FloatingChatbot> createState() => _FloatingChatbotState();
 }
@@ -3741,7 +3833,7 @@ class _FloatingChatbotState extends State<_FloatingChatbot>
                   color: Colors.black.withOpacity(0.14),
                   blurRadius: 12, offset: const Offset(0, 4))],
               ),
-              child: Text(_messages[_msgIdx],
+              child: TX(_messages[_msgIdx],
                 style: const TextStyle(
                   fontSize: 14, fontWeight: FontWeight.w600,
                   color: Color(0xFF1A2E1B), height: 1.35),
@@ -3774,7 +3866,7 @@ class _FloatingChatbotState extends State<_FloatingChatbot>
                 ],
               ),
               child: const Center(
-                child: Text('🤖', style: TextStyle(fontSize: 26)),
+                child: TX('🤖', style: TextStyle(fontSize: 26)),
               ),
             ),
           ),
@@ -3892,7 +3984,7 @@ class _FloatingAskOBotState extends State<_FloatingAskOBot>
                         color: const Color(0xFF388E3C).withOpacity(0.4),
                         blurRadius: 8, offset: const Offset(0, 2))],
                     ),
-                    child: Text(
+                    child: TX(
                       _messages[_msgIndex],
                       textAlign: TextAlign.center,
                       style: const TextStyle(
@@ -4002,7 +4094,7 @@ class _FloatingAskOBotState extends State<_FloatingAskOBot>
                   ),
                 ),
                 const SizedBox(height: 2),
-                const Text('Assist', style: TextStyle(
+                const TX('Assist', style: TextStyle(
                     fontSize: 11, fontWeight: FontWeight.w600, color: Colors.white70)),
               ],
             ),
@@ -4178,8 +4270,8 @@ class _ProfilePanelState extends State<_ProfilePanel>
   }
 
   // 5 supported languages; each maps to a real locale code
-  static const _languages = ['English', 'हिंदी (Hindi)', 'मराठी (Marathi)', 'ಕನ್ನಡ (Kannada)', 'தமிழ் (Tamil)'];
-  static const _localeCodes = ['en', 'hi', 'mr', 'kn', 'ta'];
+  static const _languages = ['English', 'हिंदी (Hindi)', 'मराठी (Marathi)', 'ಕನ್ನಡ (Kannada)', 'தமிழ் (Tamil)', 'ଓଡ଼ିଆ (Odia)'];
+  static const _localeCodes = ['en', 'hi', 'mr', 'kn', 'ta', 'or'];
 
   @override
   void initState() {
@@ -4269,12 +4361,12 @@ class _ProfilePanelState extends State<_ProfilePanel>
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           ListTile(
             leading: const Icon(Icons.photo_camera_outlined, color: AppColors.primary),
-            title: const Text('Take a photo'),
+            title: const TX('Take a photo'),
             onTap: () => Navigator.pop(context, ImageSource.camera),
           ),
           ListTile(
             leading: const Icon(Icons.photo_library_outlined, color: AppColors.primary),
-            title: const Text('Choose from gallery'),
+            title: const TX('Choose from gallery'),
             onTap: () => Navigator.pop(context, ImageSource.gallery),
           ),
           const SizedBox(height: 8),
@@ -4292,7 +4384,7 @@ class _ProfilePanelState extends State<_ProfilePanel>
     if (result.s3Key == null) {
       setState(() => _profileUploading = false);
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(result.error ?? 'Photo upload failed.'),
+          content: TX(result.error ?? 'Photo upload failed.'),
           backgroundColor: Colors.red.shade700));
       return;
     }
@@ -4308,7 +4400,7 @@ class _ProfilePanelState extends State<_ProfilePanel>
     widget.onProfilePhotoChanged?.call(_profilePhotoUrl);
     if (updated == null) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('Photo uploaded, but saving it to your profile failed — '
+          content: const TX('Photo uploaded, but saving it to your profile failed — '
               'it may not stick around after you close this screen.'),
           backgroundColor: Colors.orange.shade800));
     }
@@ -4345,10 +4437,10 @@ class _ProfilePanelState extends State<_ProfilePanel>
             child: (_profilePhotoUrl != null && _profilePhotoUrl!.isNotEmpty)
                 ? Image.network(_profilePhotoUrl!, fit: BoxFit.cover, width: 52, height: 52,
                     errorBuilder: (_, __, ___) => Center(
-                        child: Text(_initials, style: const TextStyle(
+                        child: TX(_initials, style: const TextStyle(
                             color: Colors.white, fontWeight: FontWeight.w900, fontSize: 20))))
                 : Center(
-                    child: Text(_initials, style: const TextStyle(
+                    child: TX(_initials, style: const TextStyle(
                         color: Colors.white, fontWeight: FontWeight.w900, fontSize: 20))),
           ),
         ),
@@ -4414,13 +4506,13 @@ class _ProfilePanelState extends State<_ProfilePanel>
                           child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(widget.userName,
+                                TX(widget.userName,
                                     style: const TextStyle(
                                         color: Colors.white,
                                         fontWeight: FontWeight.w900,
                                         fontSize: 18)),
                                 const SizedBox(height: 2),
-                                Text(
+                                TX(
                                   '${widget.plotCount} ${widget.plotCount == 1 ? 'Plot' : 'Plots'}',
                                   style: TextStyle(
                                       color: Colors.white.withOpacity(0.8),
@@ -4437,10 +4529,10 @@ class _ProfilePanelState extends State<_ProfilePanel>
                     ),
 
                     // ── Streaks section header ──────────────────
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
-                      child: Text('STREAKS',
-                          style: const TextStyle(
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(20, 12, 20, 8),
+                      child: TX('STREAKS',
+                          style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w900,
                               color: AppColors.textLight,
@@ -4491,7 +4583,7 @@ class _ProfilePanelState extends State<_ProfilePanel>
                                     : AppColors.primary,
                               ),
                               const SizedBox(width: 5),
-                              Text(
+                              TX(
                                 widget.isPathRecording ? 'End Path' : 'Start Path',
                                 style: TextStyle(
                                     fontSize: 13,
@@ -4521,13 +4613,13 @@ class _ProfilePanelState extends State<_ProfilePanel>
                               decoration: const BoxDecoration(
                                   color: Colors.red, shape: BoxShape.circle)),
                           const SizedBox(width: 8),
-                          Text(_fmtElapsed(_elapsed),
+                          TX(_fmtElapsed(_elapsed),
                               style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800,
                                   color: Colors.red.shade700)),
                           const Spacer(),
                           Icon(Icons.route_outlined, size: 14, color: Colors.red.shade400),
                           const SizedBox(width: 4),
-                          Text(_fmtDistance(widget.pathRecordingDistanceM),
+                          TX(_fmtDistance(widget.pathRecordingDistanceM),
                               style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700,
                                   color: Colors.red.shade700)),
                         ]),
@@ -4551,7 +4643,7 @@ class _ProfilePanelState extends State<_ProfilePanel>
                           child: Row(children: [
                             const Icon(Icons.route_outlined, color: AppColors.textLight, size: 18),
                             const SizedBox(width: 10),
-                            Text('${AppStrings.of(context).noPathsSaved}\n${AppStrings.of(context).useMeasureTool}',
+                            Text('${AppStrings.of(context).noPathsSaved}${tr('\n')}${AppStrings.of(context).useMeasureTool}',
                                 style: const TextStyle(fontSize: 14, color: AppColors.textLight, height: 1.4)),
                           ]),
                         ),
@@ -4573,10 +4665,10 @@ class _ProfilePanelState extends State<_ProfilePanel>
                     _TodaysPlanSection(field: widget.currentField),
 
                     // ── PERSONAL DIARY section ───────────────────
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
-                      child: Text('PERSONAL DIARY',
-                          style: const TextStyle(
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(20, 8, 20, 8),
+                      child: TX('PERSONAL DIARY',
+                          style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w900,
                               color: AppColors.textLight,
@@ -4600,13 +4692,13 @@ class _ProfilePanelState extends State<_ProfilePanel>
                                   color: AppColors.primary.withOpacity(0.10),
                                   borderRadius: BorderRadius.circular(10)),
                               alignment: Alignment.center,
-                              child: const Text('📅', style: TextStyle(fontSize: 18))),
+                              child: const TX('📅', style: TextStyle(fontSize: 18))),
                             const SizedBox(width: 12),
                             const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                              Text('Calendar & diary',
+                              TX('Calendar & diary',
                                   style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800,
                                       color: AppColors.textDark)),
-                              Text('Tap a date to see & edit what happened that day',
+                              TX('Tap a date to see & edit what happened that day',
                                   style: TextStyle(fontSize: 13, color: AppColors.textLight)),
                             ])),
                             const Icon(Icons.chevron_right_rounded, color: AppColors.textLight),
@@ -4631,7 +4723,7 @@ class _ProfilePanelState extends State<_ProfilePanel>
                         icon: Icons.language_outlined,
                         label: t.language,
                         trailing: Row(children: [
-                          Text(_language,
+                          TX(_language,
                               style: const TextStyle(
                                   fontSize: 14,
                                   fontWeight: FontWeight.w700,
@@ -4680,7 +4772,7 @@ class _ProfilePanelState extends State<_ProfilePanel>
                                       horizontal: 16, vertical: 11),
                                   child: Row(children: [
                                     Expanded(
-                                      child: Text(lang,
+                                      child: TX(lang,
                                           style: TextStyle(
                                               fontSize: 14,
                                               fontWeight: sel
@@ -4743,7 +4835,7 @@ class _ProfilePanelState extends State<_ProfilePanel>
                           child: Row(children: [
                             Icon(Icons.delete_outline_rounded, size: 19, color: Colors.red.shade300),
                             const SizedBox(width: 12),
-                            Text('Delete Account',
+                            TX('Delete Account',
                                 style: TextStyle(
                                     fontSize: 15,
                                     fontWeight: FontWeight.w600,
@@ -4781,7 +4873,7 @@ class _ProfilePanelState extends State<_ProfilePanel>
             Text(AppStrings.of(context).deleteAccount, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
           ]),
           content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('Are you sure you want to permanently delete your account?',
+            TX('Are you sure you want to permanently delete your account?',
                 style: TextStyle(fontSize: 15, color: Colors.grey.shade700, height: 1.4)),
             const SizedBox(height: 8),
             Container(
@@ -4791,7 +4883,7 @@ class _ProfilePanelState extends State<_ProfilePanel>
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(color: Colors.red.shade200),
               ),
-              child: Text(
+              child: TX(
                 'This action cannot be undone. All your data, settings, field plots, and activity will be permanently removed.',
                 style: TextStyle(fontSize: 14, color: Colors.red.shade700, height: 1.4),
               ),
@@ -4803,7 +4895,7 @@ class _ProfilePanelState extends State<_ProfilePanel>
               controller: pwCtrl,
               obscureText: true,
               decoration: InputDecoration(
-                hintText: 'Current password',
+                hintText: tr('Current password'),
                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                 contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                 errorText: error,
@@ -4853,13 +4945,13 @@ class _ProfilePanelState extends State<_ProfilePanel>
   }
 
   Widget _stat(String value, String label) => Column(children: [
-        Text(value,
+        TX(value,
             style: const TextStyle(
                 fontSize: 18,
                 fontWeight: FontWeight.w900,
                 color: AppColors.primary)),
         const SizedBox(height: 2),
-        Text(label,
+        TX(label,
             style: const TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w700,
@@ -4890,7 +4982,7 @@ class _ProfilePanelState extends State<_ProfilePanel>
             ),
             const SizedBox(width: 14),
             Expanded(
-              child: Text(label,
+              child: TX(label,
                   style: const TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w700,
@@ -4920,7 +5012,7 @@ class _FaceEnrollFromSettings extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
             child: Row(children: [
-              const Text(
+              const TX(
                 'Register Face ID',
                 style: TextStyle(
                     color: Colors.white,
@@ -4937,7 +5029,7 @@ class _FaceEnrollFromSettings extends StatelessWidget {
         ),
         const Padding(
           padding: EdgeInsets.symmetric(horizontal: 20),
-          child: Text(
+          child: TX(
             'Register your face to enable one-tap Face ID login in the future.',
             textAlign: TextAlign.center,
             style: TextStyle(color: Colors.white38, fontSize: 14),
@@ -4969,10 +5061,10 @@ class _PopupRow extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
     child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(label, style: const TextStyle(
+      TX(label, style: const TextStyle(
           fontSize: 12, fontWeight: FontWeight.w800, color: Colors.white70)),
       const SizedBox(width: 6),
-      Expanded(child: Text(value, style: const TextStyle(
+      Expanded(child: TX(value, style: const TextStyle(
           fontSize: 12, fontWeight: FontWeight.w600, color: Colors.white),
           textAlign: TextAlign.right)),
     ]),
@@ -5486,7 +5578,7 @@ class _WeatherForecastSheetState extends State<_WeatherForecastSheet> {
                 const Icon(Icons.location_on_rounded,
                     color: Color(0xFF5B8CFF), size: 18),
                 const SizedBox(width: 4),
-                Flexible(child: Text(
+                Flexible(child: TX(
                   widget.weather.cityName.isNotEmpty
                       ? widget.weather.cityName
                       : 'Farm',
@@ -5497,7 +5589,7 @@ class _WeatherForecastSheetState extends State<_WeatherForecastSheet> {
                       color: Color(0xFF1F2937)))),
               ]),
               const SizedBox(height: 2),
-              Text(_dayLabel(),
+              TX(_dayLabel(),
                   style: const TextStyle(
                       fontSize: 14, fontWeight: FontWeight.w500,
                       color: Color(0xFF7C8798))),
@@ -5516,23 +5608,23 @@ class _WeatherForecastSheetState extends State<_WeatherForecastSheet> {
               Row(children: [
                 Expanded(child: _MetricCard(
                   icon: '🌡️', value: '${w.tempC.round()}°C',
-                  label: 'Temperature')),
+                  label: tr('Temperature'))),
                 const SizedBox(width: 10),
                 Expanded(child: _MetricCard(
                   icon: '💧', value: '${w.humidity}%',
-                  label: 'Humidity')),
+                  label: tr('Humidity'))),
                 const SizedBox(width: 10),
                 Expanded(child: _MetricCard(
                   icon: '🌧️',
                   value: '${(w.rainMmLastHour ?? 0.0).toStringAsFixed(1)}mm',
-                  label: 'Rain')),
+                  label: tr('Rain'))),
                 const SizedBox(width: 10),
                 Expanded(child: _MetricCard(
                   icon: '☀️',
                   value: _uvIndexToday != null
                       ? _uvIndexToday!.toStringAsFixed(0)
                       : '—',
-                  label: 'UV Index')),
+                  label: tr('UV Index'))),
               ]),
               const SizedBox(height: 16),
 
@@ -5604,7 +5696,7 @@ class _WeatherForecastSheetState extends State<_WeatherForecastSheet> {
 
   Widget _emptyForecast() => const Center(child: Padding(
       padding: EdgeInsets.all(16),
-      child: Text('Forecast unavailable',
+      child: TX('Forecast unavailable',
           style: TextStyle(color: Color(0xFF7C8798), fontSize: 14))));
 
   // ── Forecast card (blue gradient, white text) — reference style ──
@@ -5666,16 +5758,16 @@ class _WeatherForecastSheetState extends State<_WeatherForecastSheet> {
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Text(top, style: const TextStyle(
+            TX(top, style: const TextStyle(
                 fontSize: 14, fontWeight: FontWeight.w700, color: Colors.white)),
             const SizedBox(height: 8),
-            Text(icon, style: const TextStyle(fontSize: 22)),
+            TX(icon, style: const TextStyle(fontSize: 22)),
             const SizedBox(height: 8),
-            Text(temp, style: const TextStyle(
+            TX(temp, style: const TextStyle(
                 fontSize: 16, fontWeight: FontWeight.w900, color: Colors.white)),
             if (sub != null) ...[
               const SizedBox(height: 3),
-              Text(sub, style: TextStyle(
+              TX(sub, style: TextStyle(
                   fontSize: 12, fontWeight: FontWeight.w600,
                   color: Colors.white.withOpacity(0.85))),
             ],
@@ -5746,13 +5838,13 @@ class _WeatherForecastSheetState extends State<_WeatherForecastSheet> {
             blurRadius: 14, offset: const Offset(0, 6))],
         ),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(label, style: const TextStyle(
+          TX(label, style: const TextStyle(
               fontSize: 13, fontWeight: FontWeight.w700, color: Colors.white70)),
           const SizedBox(height: 8),
-          Text(value, style: const TextStyle(
+          TX(value, style: const TextStyle(
               fontSize: 22, fontWeight: FontWeight.w900, color: Colors.white)),
           const SizedBox(height: 4),
-          Text(sub, style: const TextStyle(
+          TX(sub, style: const TextStyle(
               fontSize: 12, fontWeight: FontWeight.w600, color: Colors.white70)),
         ]),
       ),
@@ -5775,11 +5867,11 @@ class _WeatherForecastSheetState extends State<_WeatherForecastSheet> {
           border: Border.all(color: const Color(0xFFDCEBFF)),
         ),
         child: Row(children: [
-          const Text('🌡️', style: TextStyle(fontSize: 20)),
+          const TX('🌡️', style: TextStyle(fontSize: 20)),
           const SizedBox(width: 10),
           Expanded(child: Text(
-            'Peak ${peak.maxTempC.round()}°C expected. '
-            'Wettest day ahead: ${wettest.rainPct}% rain chance.',
+            tr('Peak ${peak.maxTempC.round()}°C expected. '
+            'Wettest day ahead: ${wettest.rainPct}% rain chance.'),
             style: const TextStyle(
                 fontSize: 14, color: Color(0xFF1F2937), height: 1.4))),
         ]),
@@ -6064,7 +6156,7 @@ class _HeroWeatherCardState extends State<_HeroWeatherCard> {
             child: Row(mainAxisSize: MainAxisSize.min, children: [
               _MiniAnalogClock(time: _now, size: 18),
               const SizedBox(width: 5),
-              Text(_timeLabel,
+              TX(_timeLabel,
                   style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Colors.white)),
             ]),
           ),
@@ -6084,7 +6176,7 @@ class _HeroWeatherCardState extends State<_HeroWeatherCard> {
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
                   const Icon(Icons.location_on_rounded, size: 12, color: Colors.white),
                   const SizedBox(width: 4),
-                  Flexible(child: Text(_locationLabel,
+                  Flexible(child: TX(_locationLabel,
                       maxLines: 1, overflow: TextOverflow.ellipsis,
                       style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Colors.white))),
                 ]),
@@ -6105,18 +6197,18 @@ class _HeroWeatherCardState extends State<_HeroWeatherCard> {
               mainAxisAlignment: MainAxisAlignment.end,
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                Text('${weather.tempC.round()}°C',
+                Text('${weather.tempC.round()}${tr('°C')}',
                     style: const TextStyle(
                         fontSize: 64, height: 1.0,
                         fontWeight: FontWeight.w800, color: Colors.white)),
                 const SizedBox(height: 4),
-                Text(_titleCase(weather.description),
+                TX(_titleCase(weather.description),
                     textAlign: TextAlign.right,
                     style: const TextStyle(
                         fontSize: 17, fontWeight: FontWeight.w600,
                         color: Colors.white)),
                 const SizedBox(height: 2),
-                Text('Feels like ${weather.feelsLikeC.round()}°',
+                Text('${tr('Feels like ')}${weather.feelsLikeC.round()}°',
                     style: TextStyle(
                         fontSize: 14, fontWeight: FontWeight.w500,
                         color: Colors.white.withOpacity(0.85))),
@@ -6182,7 +6274,7 @@ class _BobbingIconState extends State<_BobbingIcon>
       animation: _dy,
       builder: (context, child) =>
           Transform.translate(offset: Offset(0, _dy.value), child: child),
-      child: Text(widget.emoji, style: const TextStyle(fontSize: 72)),
+      child: TX(widget.emoji, style: const TextStyle(fontSize: 72)),
     );
   }
 }
@@ -6208,13 +6300,13 @@ class _MetricCard extends StatelessWidget {
         ],
       ),
       child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Text(icon, style: const TextStyle(fontSize: 20)),
+        TX(icon, style: const TextStyle(fontSize: 20)),
         const SizedBox(height: 6),
-        FittedBox(child: Text(value, style: const TextStyle(
+        FittedBox(child: TX(value, style: const TextStyle(
             fontSize: 15, fontWeight: FontWeight.w900,
             color: Color(0xFF1F2937)))),
         const SizedBox(height: 2),
-        Text(label, textAlign: TextAlign.center,
+        TX(label, textAlign: TextAlign.center,
             style: const TextStyle(
                 fontSize: 12, fontWeight: FontWeight.w600,
                 color: Color(0xFF7C8798))),
@@ -6278,11 +6370,11 @@ class _PulsingEtValueState extends State<_PulsingEtValue>
           Transform.scale(
             scale: _scale.value,
             alignment: Alignment.centerRight,
-            child: Text(widget.value.toStringAsFixed(1),
+            child: TX(widget.value.toStringAsFixed(1),
                 style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900,
                     color: widget.color)),
           ),
-          const Text('mm/day', style: TextStyle(fontSize: 12,
+          const TX('mm/day', style: TextStyle(fontSize: 12,
               fontWeight: FontWeight.w600, color: Color(0xFF7C8798))),
         ]),
       ),
@@ -6326,15 +6418,15 @@ class _EtGraphCard extends StatelessWidget {
             decoration: BoxDecoration(
               color: _etGreen.withOpacity(0.12),
               borderRadius: BorderRadius.circular(10)),
-            child: const Center(child: Text('🌿',
+            child: const Center(child: TX('🌿',
                 style: TextStyle(fontSize: 17)))),
           const SizedBox(width: 10),
           const Expanded(child: Column(
             crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('Evapotranspiration',
+              TX('Evapotranspiration',
                   style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800,
                       color: Color(0xFF1F2937))),
-              Text('Hourly ET₀ · today',
+              TX('Hourly ET₀ · today',
                   style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500,
                       color: Color(0xFF7C8798))),
             ])),
@@ -6347,7 +6439,7 @@ class _EtGraphCard extends StatelessWidget {
             child: CircularProgressIndicator(color: _etGreen)))
         else if (sorted.isEmpty)
           const SizedBox(height: 150, child: Center(
-            child: Text('No ET data available',
+            child: TX('No ET data available',
                 style: TextStyle(color: Color(0xFF7C8798), fontSize: 14))))
         else
           SizedBox(height: 170, child: LineChart(LineChartData(
@@ -6374,7 +6466,7 @@ class _EtGraphCard extends StatelessWidget {
                   sideTitles: SideTitles(showTitles: false)),
               leftTitles: AxisTitles(sideTitles: SideTitles(
                 showTitles: true, reservedSize: 34, interval: yMax / 3,
-                getTitlesWidget: (v, _) => Text(v.toStringAsFixed(1),
+                getTitlesWidget: (v, _) => TX(v.toStringAsFixed(1),
                     style: const TextStyle(fontSize: 11,
                         color: Color(0xFF9CA3AF), fontWeight: FontWeight.w600)),
               )),
@@ -6384,7 +6476,7 @@ class _EtGraphCard extends StatelessWidget {
                   final hh = v.toInt();
                   if (hh % 4 != 0) return const SizedBox.shrink();
                   return Padding(padding: const EdgeInsets.only(top: 4),
-                    child: Text('${hh}h', style: const TextStyle(fontSize: 12,
+                    child: Text('$hh${tr('h')}', style: const TextStyle(fontSize: 12,
                         color: Color(0xFF9CA3AF), fontWeight: FontWeight.w600)));
                 },
               )),
@@ -6465,7 +6557,7 @@ class _SegmentedControl extends StatelessWidget {
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: () => onChanged(i),
-              child: Center(child: Text(segments[i],
+              child: Center(child: TX(segments[i],
                   style: TextStyle(
                       fontSize: 15,
                       fontWeight: i == selected
@@ -6680,16 +6772,16 @@ class _TodaysPlanIntroOverlayState extends State<_TodaysPlanIntroOverlay>
             Row(children: [
               Container(width: 30, height: 30,
                   decoration: const BoxDecoration(color: Color(0xFF1B5E20), shape: BoxShape.circle),
-                  child: const Center(child: Text('📋', style: TextStyle(fontSize: 15)))),
+                  child: const Center(child: TX('📋', style: TextStyle(fontSize: 15)))),
               const SizedBox(width: 10),
-              const Expanded(child: Text("TODAY'S PLAN",
+              const Expanded(child: TX("TODAY'S PLAN",
                   style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900,
                       color: AppColors.textDark, letterSpacing: 0.8))),
               GestureDetector(onTap: _dismiss,
                   child: const Icon(Icons.close_rounded, size: 18, color: AppColors.textLight)),
             ]),
             const SizedBox(height: 4),
-            const Text('Your AI daily tasks are ready',
+            const TX('Your AI daily tasks are ready',
                 style: TextStyle(fontSize: 14, color: AppColors.textLight, fontWeight: FontWeight.w600)),
             const SizedBox(height: 14),
             ...tasks.map((t) => Padding(
@@ -6701,10 +6793,10 @@ class _TodaysPlanIntroOverlayState extends State<_TodaysPlanIntroOverlay>
                     child: Icon(t['icon'] as IconData, size: 14, color: t['color'] as Color)),
                 const SizedBox(width: 10),
                 Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(t['time'] as String,
+                  TX(t['time'] as String,
                       style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: t['color'] as Color)),
                   const SizedBox(height: 2),
-                  Text(t['task'] as String,
+                  TX(t['task'] as String,
                       style: const TextStyle(fontSize: 14, color: AppColors.textDark, height: 1.3)),
                 ])),
               ]),
@@ -6717,7 +6809,7 @@ class _TodaysPlanIntroOverlayState extends State<_TodaysPlanIntroOverlay>
                 padding: const EdgeInsets.symmetric(vertical: 10),
                 decoration: BoxDecoration(
                     color: AppColors.primary.withOpacity(0.08), borderRadius: BorderRadius.circular(12)),
-                child: const Center(child: Text('View full plan in Profile',
+                child: const Center(child: TX('View full plan in Profile',
                     style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: AppColors.primary))),
               ),
             ),
@@ -6850,10 +6942,10 @@ class _TodaysPlanSectionState extends State<_TodaysPlanSection> {
               color: Color(0xFF1B5E20),
               shape: BoxShape.circle,
             ),
-            child: const Center(child: Text('📋', style: TextStyle(fontSize: 14))),
+            child: const Center(child: TX('📋', style: TextStyle(fontSize: 14))),
           ),
           const SizedBox(width: 8),
-          const Text("TODAY'S PLAN", style: TextStyle(
+          const TX("TODAY'S PLAN", style: TextStyle(
               fontSize: 12, fontWeight: FontWeight.w900,
               color: AppColors.textLight, letterSpacing: 1.5)),
           const Spacer(),
@@ -6879,7 +6971,7 @@ class _TodaysPlanSectionState extends State<_TodaysPlanSection> {
               color: const Color(0xFF2E7D32).withOpacity(0.1),
               borderRadius: BorderRadius.circular(8),
             ),
-            child: Text(
+            child: TX(
               _loading ? '...' : '${applied.length + tasks.length} tasks',
               style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700,
                   color: Color(0xFF2E7D32)),
@@ -6892,7 +6984,7 @@ class _TodaysPlanSectionState extends State<_TodaysPlanSection> {
             Icon(_result!.aiGenerated ? Icons.auto_awesome : Icons.insights_rounded,
                 size: 12, color: Colors.grey.shade500),
             const SizedBox(width: 5),
-            Text(
+            TX(
               _result!.aiGenerated
                   ? 'AI-personalized from your field\'s live data'
                   : 'Built from live field data',
@@ -6913,7 +7005,7 @@ class _TodaysPlanSectionState extends State<_TodaysPlanSection> {
             child: const Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
               CircularProgressIndicator(color: Color(0xFF2E7D32), strokeWidth: 2.4),
               SizedBox(height: 12),
-              Text('Reading soil, water, pest & weather data…',
+              TX('Reading soil, water, pest & weather data…',
                   style: TextStyle(fontSize: 13, color: AppColors.textLight, fontWeight: FontWeight.w600)),
             ])),
           )
@@ -6926,10 +7018,10 @@ class _TodaysPlanSectionState extends State<_TodaysPlanSection> {
               border: Border.all(color: const Color(0xFF2E7D32).withOpacity(0.15)),
             ),
             child: Column(children: [
-              Text(_error!, textAlign: TextAlign.center,
+              TX(_error!, textAlign: TextAlign.center,
                   style: const TextStyle(fontSize: 13, color: AppColors.textLight, fontWeight: FontWeight.w600)),
               const SizedBox(height: 10),
-              TextButton(onPressed: () => _load(forceRefresh: true), child: const Text('Try again')),
+              TextButton(onPressed: () => _load(forceRefresh: true), child: const TX('Try again')),
             ]),
           )
         else
@@ -6952,7 +7044,7 @@ class _TodaysPlanSectionState extends State<_TodaysPlanSection> {
                   Icon(Icons.check_circle_rounded,
                       color: Color(0xFF2E7D32), size: 14),
                   SizedBox(width: 6),
-                  Text('Applied Recommendations',
+                  TX('Applied Recommendations',
                       style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800,
                           color: Color(0xFF2E7D32))),
                 ]),
@@ -6969,7 +7061,7 @@ class _TodaysPlanSectionState extends State<_TodaysPlanSection> {
               child: Row(children: [
                 Icon(Icons.auto_awesome, color: Color(0xFF1565C0), size: 12),
                 SizedBox(width: 6),
-                Text('AI Daily Tasks',
+                TX('AI Daily Tasks',
                     style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800,
                         color: Color(0xFF1565C0))),
               ]),
@@ -6991,12 +7083,12 @@ class _TodaysPlanSectionState extends State<_TodaysPlanSection> {
           color: Color(0xFF2E7D32), shape: BoxShape.circle),
       ),
       const SizedBox(width: 10),
-      Expanded(child: Text(title, style: const TextStyle(
+      Expanded(child: TX(title, style: const TextStyle(
           fontSize: 14, fontWeight: FontWeight.w700,
           color: AppColors.textDark,
           decoration: TextDecoration.lineThrough,
           decorationColor: Color(0xFF2E7D32)))),
-      Text(time, style: const TextStyle(
+      TX(time, style: const TextStyle(
           fontSize: 12, color: AppColors.textLight,
           fontWeight: FontWeight.w600)),
     ]),
@@ -7020,7 +7112,7 @@ class _TodaysPlanSectionState extends State<_TodaysPlanSection> {
                   shape: BoxShape.circle),
               child: Center(child: done
                   ? const Icon(Icons.check_rounded, size: 15, color: Color(0xFF2E7D32))
-                  : Text(t['icon'] as String, style: const TextStyle(fontSize: 14))),
+                  : TX(t['icon'] as String, style: const TextStyle(fontSize: 14))),
             ),
             if (!isLast)
               Container(width: 1.5, height: 20,
@@ -7031,7 +7123,7 @@ class _TodaysPlanSectionState extends State<_TodaysPlanSection> {
             padding: const EdgeInsets.only(top: 5),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
-                Text(t['time'] as String, style: TextStyle(
+                TX(t['time'] as String, style: TextStyle(
                     fontSize: 12, fontWeight: FontWeight.w800,
                     color: t['color'] as Color)),
                 const SizedBox(width: 6),
@@ -7041,13 +7133,13 @@ class _TodaysPlanSectionState extends State<_TodaysPlanSection> {
                     color: (t['color'] as Color).withOpacity(0.08),
                     borderRadius: BorderRadius.circular(4),
                   ),
-                  child: Text(t['cat'] as String, style: TextStyle(
+                  child: TX(t['cat'] as String, style: TextStyle(
                       fontSize: 11, fontWeight: FontWeight.w800,
                       color: t['color'] as Color, letterSpacing: 0.4)),
                 ),
               ]),
               const SizedBox(height: 2),
-              Text(task, style: TextStyle(
+              TX(task, style: TextStyle(
                   fontSize: 13, color: done ? AppColors.textLight : AppColors.textMedium,
                   fontWeight: FontWeight.w500, height: 1.35,
                   decoration: done ? TextDecoration.lineThrough : null,
@@ -7167,13 +7259,13 @@ class _StreakCardState extends State<_StreakCard>
               scale: streak > 0 ? (0.92 + 0.08 * _glow.value) : 1.0,
               child: child,
             ),
-            child: Text(emoji, style: TextStyle(fontSize: streak > 0 ? 30 : 24)),
+            child: TX(emoji, style: TextStyle(fontSize: streak > 0 ? 30 : 24)),
           ),
           const SizedBox(width: 12),
           Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              Text(
+              TX(
                 '$streak',
                 style: TextStyle(
                   fontSize: 26,
@@ -7184,7 +7276,7 @@ class _StreakCardState extends State<_StreakCard>
               ),
               Padding(
                 padding: const EdgeInsets.only(bottom: 4, left: 4),
-                child: Text(
+                child: TX(
                   streak == 1 ? 'day streak' : 'days streak',
                   style: TextStyle(
                     fontSize: 14,
@@ -7202,7 +7294,7 @@ class _StreakCardState extends State<_StreakCard>
               color: streak > 0 ? flameColor.withOpacity(0.15) : Colors.grey.shade200,
               borderRadius: BorderRadius.circular(8),
             ),
-            child: Text(
+            child: TX(
               label,
               style: TextStyle(
                 fontSize: 13,
@@ -7273,12 +7365,12 @@ class _MilestoneChip extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(_emoji(days), style: TextStyle(
+          TX(_emoji(days), style: TextStyle(
             fontSize: 14,
             color: achieved ? null : const Color(0x88000000),
           )),
           const SizedBox(width: 4),
-          Text(
+          TX(
             _label(days),
             style: TextStyle(
               fontSize: 13,
@@ -7385,14 +7477,14 @@ class _StreakToastState extends State<_StreakToast>
           ),
           child: Row(
             children: [
-              Text(emoji, style: const TextStyle(fontSize: 32)),
+              TX(emoji, style: const TextStyle(fontSize: 32)),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(children: [
-                      const Text(
+                      const TX(
                         '🔥 STREAK',
                         style: TextStyle(
                           color: Colors.white,
@@ -7409,7 +7501,7 @@ class _StreakToastState extends State<_StreakToast>
                           color: Colors.white.withOpacity(0.25),
                           borderRadius: BorderRadius.circular(8),
                         ),
-                        child: Text(
+                        child: TX(
                           '${widget.streak} ${widget.streak == 1 ? "DAY" : "DAYS"}',
                           style: const TextStyle(
                             color: Colors.white,
@@ -7420,7 +7512,7 @@ class _StreakToastState extends State<_StreakToast>
                       ),
                     ]),
                     const SizedBox(height: 3),
-                    Text(
+                    TX(
                       _message,
                       style: const TextStyle(
                         color: Colors.white,
@@ -7485,6 +7577,10 @@ class _FloatingFieldPopup extends StatefulWidget {
   final PixelStatusResult? pixelStatus;
   final bool pixelStatusLoading;
   final String? pixelStatusError;
+  // Null when the tap didn't resolve to a real lat/lng (shouldn't normally
+  // happen since this popup only opens from an in-polygon map tap, but
+  // kept nullable defensively) — button is hidden rather than crashing.
+  final VoidCallback? onAddMark;
 
   const _FloatingFieldPopup({
     super.key,
@@ -7498,6 +7594,7 @@ class _FloatingFieldPopup extends StatefulWidget {
     this.pixelStatus,
     this.pixelStatusLoading = false,
     this.pixelStatusError,
+    this.onAddMark,
   });
 
   @override
@@ -7614,12 +7711,12 @@ class _FloatingFieldPopupState extends State<_FloatingFieldPopup>
                 borderRadius: BorderRadius.circular(7),
               ),
               child: Center(
-                child: Text(emoji, style: const TextStyle(fontSize: 14)),
+                child: TX(emoji, style: const TextStyle(fontSize: 14)),
               ),
             ),
             const SizedBox(width: 8),
             Expanded(
-              child: Text(label,
+              child: TX(label,
                 style: const TextStyle(
                   color: Color(0xFF555555),
                   fontSize: 12,
@@ -7635,7 +7732,7 @@ class _FloatingFieldPopupState extends State<_FloatingFieldPopup>
                     strokeWidth: 1.8, color: AppColors.primary))
             else
               Flexible(
-                child: Text(val,
+                child: TX(val,
                   textAlign: TextAlign.right,
                   style: TextStyle(
                     color: color,
@@ -7736,7 +7833,7 @@ class _FloatingFieldPopupState extends State<_FloatingFieldPopup>
                           color: AppColors.primary.withOpacity(0.10),
                           borderRadius: BorderRadius.circular(6),
                         ),
-                        child: const Center(child: Text('📊', style: TextStyle(fontSize: 13))),
+                        child: const Center(child: TX('📊', style: TextStyle(fontSize: 13))),
                       ),
                       const SizedBox(width: 6),
                       Text(AppStrings.of(context).fieldStats,
@@ -7769,7 +7866,7 @@ class _FloatingFieldPopupState extends State<_FloatingFieldPopup>
                     if (_allMissing)
                       Padding(
                         padding: const EdgeInsets.only(top: 4),
-                        child: Text('Tap anywhere on your field',
+                        child: TX('Tap anywhere on your field',
                           style: TextStyle(fontSize: 11,
                               color: Colors.grey.shade500,
                               fontWeight: FontWeight.w500)),
@@ -7787,9 +7884,9 @@ class _FloatingFieldPopupState extends State<_FloatingFieldPopup>
                           border: Border.all(color: const Color(0xFF0288D1).withOpacity(0.20)),
                         ),
                         child: Row(children: [
-                          const Text('📍', style: TextStyle(fontSize: 12)),
+                          const TX('📍', style: TextStyle(fontSize: 12)),
                           const SizedBox(width: 4),
-                          Expanded(child: Text(
+                          Expanded(child: TX(
                             _pixelStatusHeadline(widget.pixelStatus!),
                             style: const TextStyle(fontSize: 11,
                                 fontWeight: FontWeight.w900,
@@ -7797,7 +7894,7 @@ class _FloatingFieldPopupState extends State<_FloatingFieldPopup>
                                 letterSpacing: 0.4),
                           )),
                           if (widget.pixelStatus!.pixelDate != null)
-                            Text(widget.pixelStatus!.pixelDate!,
+                            TX(widget.pixelStatus!.pixelDate!,
                               style: TextStyle(fontSize: 11,
                                   color: Colors.grey.shade500,
                                   fontWeight: FontWeight.w600)),
@@ -7813,7 +7910,7 @@ class _FloatingFieldPopupState extends State<_FloatingFieldPopup>
                           borderRadius: BorderRadius.circular(10),
                           border: Border.all(color: const Color(0xFFE65100).withOpacity(0.25)),
                         ),
-                        child: Text(
+                        child: TX(
                           widget.pixelStatusError!,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
@@ -7838,11 +7935,33 @@ class _FloatingFieldPopupState extends State<_FloatingFieldPopup>
                           SizedBox(width: 10, height: 10,
                             child: CircularProgressIndicator(strokeWidth: 1.5, color: Color(0xFF0288D1))),
                           SizedBox(width: 8),
-                          Text('Reading pixel…',
+                          TX('Reading pixel…',
                             style: TextStyle(fontSize: 11,
                                 color: Color(0xFF0288D1),
                                 fontWeight: FontWeight.w700)),
                         ]),
+                      ),
+                    ],
+                    // ── Add a Mark — well/pump/tree/problem spot, etc. ────
+                    if (widget.onAddMark != null) ...[
+                      const SizedBox(height: 8),
+                      GestureDetector(
+                        onTap: widget.onAddMark,
+                        child: Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF2E7D32).withOpacity(0.08),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: const Color(0xFF2E7D32).withOpacity(0.3)),
+                          ),
+                          child: const Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                            Icon(Icons.add_location_alt_rounded, size: 14, color: Color(0xFF2E7D32)),
+                            SizedBox(width: 6),
+                            TX('Add a Mark', style: TextStyle(
+                                fontSize: 12, fontWeight: FontWeight.w800, color: Color(0xFF2E7D32))),
+                          ]),
+                        ),
                       ),
                     ],
                   ],
@@ -7891,11 +8010,11 @@ class _FloatingFieldPopupState extends State<_FloatingFieldPopup>
   Widget _pixelRow(String emoji, String label, String val) => Padding(
     padding: const EdgeInsets.only(bottom: 2.5),
     child: Row(children: [
-      Text(emoji, style: const TextStyle(fontSize: 12)),
+      TX(emoji, style: const TextStyle(fontSize: 12)),
       const SizedBox(width: 4),
-      Text(label, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Colors.grey.shade600)),
+      TX(label, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Colors.grey.shade600)),
       const Spacer(),
-      Flexible(child: Text(val,
+      Flexible(child: TX(val,
         textAlign: TextAlign.right,
         style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xFF1A2E1B)),
         maxLines: 1, overflow: TextOverflow.ellipsis)),
@@ -7989,7 +8108,7 @@ class _MapLayersButtonState extends State<_MapLayersButton>
                     // Header label
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                      child: Text('MAP TYPE',
+                      child: TX('MAP TYPE',
                           style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w900,
@@ -8026,13 +8145,13 @@ class _MapLayersButtonState extends State<_MapLayersButton>
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Text(emoji,
+                              TX(emoji,
                                   style: const TextStyle(fontSize: 18)),
                               const SizedBox(width: 8),
                               Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(label,
+                                  TX(label,
                                       style: TextStyle(
                                         fontSize: 14,
                                         fontWeight: FontWeight.w800,
@@ -8040,7 +8159,7 @@ class _MapLayersButtonState extends State<_MapLayersButton>
                                             ? Colors.white
                                             : Colors.white70,
                                       )),
-                                  Text(desc,
+                                  TX(desc,
                                       style: TextStyle(
                                         fontSize: 12,
                                         color: active
@@ -8100,7 +8219,7 @@ class _MapLayersButtonState extends State<_MapLayersButton>
                       size: 22,
                     ),
                     const SizedBox(height: 2),
-                    Text(
+                    TX(
                       _expanded ? 'CLOSE' : 'LAYERS',
                       style: const TextStyle(
                         fontSize: 11,
@@ -8138,7 +8257,7 @@ class _MapLayersButtonState extends State<_MapLayersButton>
 class _DismissableBubble extends StatefulWidget {
   final FarmBubbleConfig config;
   final VoidCallback onDismissed;
-  const _DismissableBubble({super.key, required this.config, required this.onDismissed});
+  const _DismissableBubble({required this.config, required this.onDismissed});
   @override
   State<_DismissableBubble> createState() => _DismissableBubbleState();
 }
@@ -8438,7 +8557,7 @@ class _AlertPinState extends State<_AlertPin>
                     ],
                   ),
                   child: Center(
-                    child: Text(_emoji,
+                    child: TX(_emoji,
                         style: const TextStyle(fontSize: 13)),
                   ),
                 ),
@@ -8678,7 +8797,7 @@ class _FabItem extends StatelessWidget {
             boxShadow: [BoxShadow(
                 color: Colors.black.withOpacity(0.12), blurRadius: 4)],
           ),
-          child: Text(label,
+          child: TX(label,
               style: TextStyle(
                   fontSize: 12, fontWeight: FontWeight.w900,
                   color: labelColor, letterSpacing: 0.5)),
@@ -9024,7 +9143,7 @@ class _PathLogTile extends StatelessWidget {
               ),
             ),
             child: Center(
-              child: Text('$index',
+              child: TX('$index',
                   style: const TextStyle(
                       color: Colors.white,
                       fontWeight: FontWeight.w900,
@@ -9037,21 +9156,21 @@ class _PathLogTile extends StatelessWidget {
           Expanded(child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(entry.label,
+              TX(entry.label,
                   style: const TextStyle(
                       fontWeight: FontWeight.w800,
                       fontSize: 14,
                       color: AppColors.textDark),
                   overflow: TextOverflow.ellipsis),
               const SizedBox(height: 3),
-              Text(entry.formattedDate,
+              TX(entry.formattedDate,
                   style: const TextStyle(
                       fontSize: 13,
                       color: AppColors.textLight,
                       fontWeight: FontWeight.w500)),
               if (entry.note.isNotEmpty) ...[
                 const SizedBox(height: 3),
-                Text(entry.note,
+                TX(entry.note,
                     style: const TextStyle(
                         fontSize: 12.5,
                         color: AppColors.textLight,
@@ -9074,7 +9193,7 @@ class _PathLogTile extends StatelessWidget {
               const Icon(Icons.route_rounded,
                   size: 12, color: AppColors.primary),
               const SizedBox(width: 4),
-              Text(entry.formattedDistance,
+              TX(entry.formattedDistance,
                   style: const TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w900,
@@ -9198,20 +9317,20 @@ class _PathMapViewer extends StatelessWidget {
                 Expanded(child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                  Text(entry.label,
+                  TX(entry.label,
                       style: const TextStyle(
                           color: Colors.white,
                           fontWeight: FontWeight.w900,
                           fontSize: 15),
                       overflow: TextOverflow.ellipsis),
-                  Text(entry.formattedDate,
+                  TX(entry.formattedDate,
                       style: TextStyle(
                           color: Colors.white.withOpacity(0.6),
                           fontSize: 13)),
                   if (entry.note.isNotEmpty)
                     Padding(
                       padding: const EdgeInsets.only(top: 2),
-                      child: Text(entry.note,
+                      child: TX(entry.note,
                           style: TextStyle(
                               color: Colors.white.withOpacity(0.75),
                               fontSize: 12.5,
@@ -9234,7 +9353,7 @@ class _PathMapViewer extends StatelessWidget {
                     const Icon(Icons.route_rounded,
                         size: 13, color: Color(0xFF00E676)),
                     const SizedBox(width: 5),
-                    Text(entry.formattedDistance,
+                    TX(entry.formattedDistance,
                         style: const TextStyle(
                             color: Color(0xFF00E676),
                             fontWeight: FontWeight.w900,
@@ -9281,12 +9400,12 @@ class _PathMapViewer extends StatelessWidget {
     return Column(mainAxisSize: MainAxisSize.min, children: [
       Icon(icon, color: const Color(0xFF00E676), size: 16),
       const SizedBox(height: 4),
-      Text(value,
+      TX(value,
           style: const TextStyle(
               color: Colors.white,
               fontWeight: FontWeight.w900,
               fontSize: 14)),
-      Text(label,
+      TX(label,
           style: const TextStyle(
               color: Colors.white54, fontSize: 12,
               fontWeight: FontWeight.w600)),

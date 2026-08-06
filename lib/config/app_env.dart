@@ -49,6 +49,12 @@ class AppEnv {
   static String get faceAuthUrl =>
       _trimmed('FACE_AUTH_URL') ?? 'http://192.168.42.58:5000';
 
+  /// Daily farm notifications backend — device-token, inbox, preferences.
+  /// Defaults to a local dev-machine LAN IP for testing; point this at the
+  /// deployed backend URL once that's live.
+  static String get notificationsApiBaseUrl =>
+      _trimmed('NOTIFICATIONS_API_BASE_URL') ?? 'http://192.168.42.54:8001';
+
   static String get plotLayerBaseUrl =>
       _trimmed('PLOT_LAYER_BASE_URL') ?? _defaultPlotLayer;
 

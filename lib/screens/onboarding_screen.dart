@@ -8,6 +8,7 @@ import 'warehouse_manager_screen.dart';
 import 'wholesaler_screen.dart';
 import 'logistics_screen.dart';
 
+import '../widgets/tx.dart';
 // ═══════════════════════════════════════════════════════════════════════════
 //  OnboardingScreen — 4-role animated login/register
 // ═══════════════════════════════════════════════════════════════════════════
@@ -182,7 +183,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                 _CropOLogo(size: 52),
               ]),
               const SizedBox(height: 6),
-              Text(
+              TX(
                 _selected == _Role.none
                     ? 'Smart farming, powered by AI'
                     : _roleSubtitle,
@@ -202,7 +203,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
               if (_selected == _Role.none)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 16),
-                  child: Text('Choose your role to get started',
+                  child: TX('Choose your role to get started',
                       textAlign: TextAlign.center,
                       style: TextStyle(fontSize: 15,
                           fontWeight: FontWeight.w700,
@@ -262,9 +263,9 @@ class _OnboardingScreenState extends State<OnboardingScreen>
               child: Padding(
                 padding: const EdgeInsets.all(14),
                 child: Row(children: [
-                  Text(emoji, style: TextStyle(fontSize: selected ? 26 : 22)),
+                  TX(emoji, style: TextStyle(fontSize: selected ? 26 : 22)),
                   const SizedBox(width: 10),
-                  Expanded(child: Text(label,
+                  Expanded(child: TX(label,
                       style: TextStyle(
                           fontSize: 14, fontWeight: FontWeight.w800,
                           color: selected ? Colors.white : Colors.white.withOpacity(0.85)))),
@@ -303,9 +304,9 @@ class _OnboardingScreenState extends State<OnboardingScreen>
             child: Icon(_roleIcon(_selected), color: color, size: 22)),
           const SizedBox(width: 10),
           Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(_roleTitle, style: TextStyle(
+            TX(_roleTitle, style: TextStyle(
                 fontSize: 17, fontWeight: FontWeight.w900, color: color)),
-            Text(_roleSubtitle, style: const TextStyle(
+            TX(_roleSubtitle, style: const TextStyle(
                 fontSize: 13, color: Colors.black38, fontWeight: FontWeight.w500)),
           ]),
         ]),
@@ -369,7 +370,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
           ? OutlinedButton.icon(
               onPressed: disabled ? null : onTap,
               icon: Icon(icon, size: 18),
-              label: Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
+              label: TX(label, style: const TextStyle(fontWeight: FontWeight.w700)),
               style: OutlinedButton.styleFrom(
                 foregroundColor: color,
                 side: BorderSide(color: color.withOpacity(0.5), width: 1.5),
@@ -379,7 +380,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
           : ElevatedButton.icon(
               onPressed: disabled ? null : onTap,
               icon: Icon(icon, size: 18),
-              label: Text(label, style: const TextStyle(fontWeight: FontWeight.w800)),
+              label: TX(label, style: const TextStyle(fontWeight: FontWeight.w800)),
               style: ElevatedButton.styleFrom(
                 backgroundColor: color,
                 foregroundColor: Colors.white,
@@ -440,13 +441,13 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                     decoration: BoxDecoration(color: Colors.grey.shade300,
                         borderRadius: BorderRadius.circular(2))),
                 const SizedBox(height: 18),
-                const Text('Farmer Login', style: TextStyle(
+                const TX('Farmer Login', style: TextStyle(
                     fontSize: 18, fontWeight: FontWeight.w900)),
                 const SizedBox(height: 16),
                 TextField(controller: phoneCtrl,
                   keyboardType: TextInputType.phone,
                   decoration: InputDecoration(
-                    labelText: 'Phone / Username',
+                    labelText: tr('Phone / Username'),
                     prefixIcon: const Icon(Icons.phone_rounded, size: 18,
                         color: Color(0xFF2E7D32)),
                     filled: true, fillColor: Colors.grey.shade50,
@@ -459,7 +460,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                 StatefulBuilder(builder: (_, setSub) =>
                   TextField(controller: passCtrl, obscureText: obscurePass,
                     decoration: InputDecoration(
-                      labelText: 'Password',
+                      labelText: tr('Password'),
                       prefixIcon: const Icon(Icons.lock_rounded, size: 18,
                           color: Color(0xFF2E7D32)),
                       suffixIcon: IconButton(
@@ -474,7 +475,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                           borderSide: const BorderSide(color: Color(0xFF2E7D32), width: 2))))),
                 if (error != null) ...[
                   const SizedBox(height: 10),
-                  Text(error!, style: TextStyle(color: Colors.red.shade600, fontSize: 14)),
+                  TX(error!, style: TextStyle(color: Colors.red.shade600, fontSize: 14)),
                 ],
                 const SizedBox(height: 16),
                 SizedBox(width: double.infinity,
@@ -489,7 +490,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                     child: loading
                         ? const SizedBox(width: 20, height: 20,
                             child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                        : const Text('Login', style: TextStyle(
+                        : const TX('Login', style: TextStyle(
                             fontSize: 16, fontWeight: FontWeight.w800)))),
               ])));
         })).then((_) => _isTypingNotifier.value = false);
@@ -635,8 +636,10 @@ class _RoleBottomSheetState extends State<_RoleBottomSheet> {
     try {
       await widget.onLogin(phone, pass);
     } catch (e) {
-      if (mounted) setState(() { _loading = false;
+      if (mounted) {
+        setState(() { _loading = false;
         _error = ApiService.friendlyError(e); });
+      }
     }
   }
 
@@ -663,9 +666,9 @@ class _RoleBottomSheetState extends State<_RoleBottomSheet> {
               child: Icon(widget.icon, color: widget.accentColor, size: 24)),
             const SizedBox(width: 12),
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(widget.title, style: const TextStyle(fontSize: 17,
+              TX(widget.title, style: const TextStyle(fontSize: 17,
                   fontWeight: FontWeight.w900, color: Color(0xFF1A1A2E))),
-              Text(widget.subtitle, style: const TextStyle(fontSize: 13,
+              TX(widget.subtitle, style: const TextStyle(fontSize: 13,
                   color: Colors.black45)),
             ])),
           ]),
@@ -675,7 +678,7 @@ class _RoleBottomSheetState extends State<_RoleBottomSheet> {
               controller: _phoneCtrl,
               keyboardType: TextInputType.phone,
               decoration: InputDecoration(
-                labelText: 'Phone / Username',
+                labelText: tr('Phone / Username'),
                 prefixIcon: Icon(Icons.phone_rounded, size: 18, color: widget.accentColor),
                 filled: true, fillColor: Colors.grey.shade50,
                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
@@ -688,7 +691,7 @@ class _RoleBottomSheetState extends State<_RoleBottomSheet> {
               controller: _passCtrl,
               obscureText: _obscure,
               decoration: InputDecoration(
-                labelText: 'Password',
+                labelText: tr('Password'),
                 prefixIcon: Icon(Icons.lock_rounded, size: 18, color: widget.accentColor),
                 suffixIcon: IconButton(
                     icon: Icon(_obscure ? Icons.visibility_off : Icons.visibility,
@@ -702,7 +705,7 @@ class _RoleBottomSheetState extends State<_RoleBottomSheet> {
                     borderSide: BorderSide(color: widget.accentColor, width: 2)))),
             if (_error != null) ...[
               const SizedBox(height: 10),
-              Text(_error!, style: TextStyle(fontSize: 14,
+              TX(_error!, style: TextStyle(fontSize: 14,
                   color: Colors.red.shade600, fontWeight: FontWeight.w600)),
             ],
           ],
@@ -718,7 +721,7 @@ class _RoleBottomSheetState extends State<_RoleBottomSheet> {
             child: _loading
                 ? const SizedBox(width: 20, height: 20,
                     child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                : Text(widget.isRegister ? widget.title : 'Login',
+                : TX(widget.isRegister ? widget.title : 'Login',
                     style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)))),
           const SizedBox(height: 8),
         ]),
@@ -744,7 +747,7 @@ class _CropOLogo extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         // ── "Crop" in dark green ──────────────────────────────────────
-        Text(
+        TX(
           'Crop',
           style: TextStyle(
             fontSize: textH,

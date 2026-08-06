@@ -18,6 +18,7 @@ import '../services/fertilizer_schedule_service.dart';
 import '../services/diary_service.dart';
 import '../main.dart' show appLocale;
 
+import 'tx.dart';
 // ═══════════════════════════════════════════════════════════════════════════
 //  ASKO — Floating Farm AI Chatbot
 //
@@ -447,10 +448,10 @@ class _AskOSheetState extends State<AskOSheet>
 
   void _addWelcome() {
     _messages.add(_AskOMessage(
-      text: '🌾 Hello! I\'m **Ask O**, your personal farm AI.\n\n'
+      text: tr('🌾 Hello! I\'m **Ask O**, your personal farm AI.\n\n'
           'I\'ve connected to your field **${widget.field.name}** and '
           'I\'m loading your soil, weather & alerts data now...\n\n'
-          'Ask me anything about your farm! 🚜',
+          'Ask me anything about your farm! 🚜'),
       isUser: false,
       timestamp: DateTime.now(),
     ));
@@ -556,7 +557,7 @@ class _AskOSheetState extends State<AskOSheet>
         .where((s) => !s.contains('unavailable')).length;
 
     _messages.add(_AskOMessage(
-      text: '✅ Farm data loaded ($loaded/5 APIs)! I now have:\n'
+      text: tr('✅ Farm data loaded ($loaded/5 APIs)! I now have:\n'
           '• 🌿 Soil NPK (Nitrogen, Phosphorus, Potassium)\n'
           '• 💧 Water uptake & NDMI\n'
           '• 🌡️ ET (Evapotranspiration) today\n'
@@ -564,7 +565,7 @@ class _AskOSheetState extends State<AskOSheet>
           '• 💦 Soil moisture status\n'
           '• 🌤️ Current weather\n'
           '• ⚠️ Active alerts (${widget.alerts.length})\n\n'
-          'Ask me anything about your farm!',
+          'Ask me anything about your farm!'),
       isUser: false,
       timestamp: DateTime.now(),
     ));
@@ -631,7 +632,7 @@ Do NOT give generic advice — always connect to the actual numbers from the far
               color: Colors.white24,
               borderRadius: BorderRadius.circular(2)),
           ),
-          const Text('Attach Image', style: TextStyle(
+          const TX('Attach Image', style: TextStyle(
               color: Colors.white, fontWeight: FontWeight.w900, fontSize: 16)),
           const SizedBox(height: 16),
           Row(children: [
@@ -646,7 +647,7 @@ Do NOT give generic advice — always connect to the actual numbers from the far
                 child: const Column(children: [
                   Icon(Icons.camera_alt_rounded, color: _blue, size: 28),
                   SizedBox(height: 6),
-                  Text('Camera', style: TextStyle(
+                  TX('Camera', style: TextStyle(
                       color: _blue, fontWeight: FontWeight.w700, fontSize: 14)),
                 ]),
               ),
@@ -663,7 +664,7 @@ Do NOT give generic advice — always connect to the actual numbers from the far
                 child: const Column(children: [
                   Icon(Icons.photo_library_rounded, color: _green, size: 28),
                   SizedBox(height: 6),
-                  Text('Gallery', style: TextStyle(
+                  TX('Gallery', style: TextStyle(
                       color: _green, fontWeight: FontWeight.w700, fontSize: 14)),
                 ]),
               ),
@@ -1016,14 +1017,14 @@ ${text.trim().isNotEmpty ? text.trim() : 'Analyze this image. If it shows sky/cl
             const SizedBox(width: 12),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                const Text('Ask O',
+                const TX('Ask O',
                     style: TextStyle(
                         color: Colors.white,
                         fontWeight: FontWeight.w900,
                         fontSize: 18,
                         letterSpacing: 0.5)),
                 Text(
-                  'Farm AI • ${widget.field.name}',
+                  '${tr('Farm AI • ')}${widget.field.name}',
                   style: TextStyle(
                       color: Colors.white.withOpacity(0.65),
                       fontSize: 13, fontWeight: FontWeight.w500),
@@ -1049,7 +1050,7 @@ ${text.trim().isNotEmpty ? text.trim() : 'Analyze this image. If it shows sky/cl
                   ),
                 ),
                 const SizedBox(width: 5),
-                Text(
+                TX(
                   _contextLoaded ? 'Ready' : 'Loading...',
                   style: TextStyle(
                       color: _contextLoaded
@@ -1097,7 +1098,7 @@ ${text.trim().isNotEmpty ? text.trim() : 'Analyze this image. If it shows sky/cl
                       width: 1.5,
                     ),
                   ),
-                  child: Text(e.key,
+                  child: TX(e.key,
                       style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w800,
@@ -1113,7 +1114,7 @@ ${text.trim().isNotEmpty ? text.trim() : 'Analyze this image. If it shows sky/cl
                     decoration: const BoxDecoration(
                         shape: BoxShape.circle, color: Colors.red)),
                 const SizedBox(width: 4),
-                const Text('Listening…', style: TextStyle(fontSize: 12, color: Colors.red, fontWeight: FontWeight.w700)),
+                const TX('Listening…', style: TextStyle(fontSize: 12, color: Colors.red, fontWeight: FontWeight.w700)),
               ]),
           ]),
         ),
@@ -1324,7 +1325,7 @@ class _SuggestionCard extends StatelessWidget {
         border: Border.all(color: const Color(0xFFBBE5C0), width: 1.2),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(title,
+        TX(title,
             style: const TextStyle(
                 fontSize: 14, fontWeight: FontWeight.w800, color: Color(0xFF1B5E20))),
         const SizedBox(height: 10),
@@ -1347,7 +1348,7 @@ class _SuggestionCard extends StatelessWidget {
                     child: const Icon(Icons.arrow_forward_rounded, size: 12, color: Colors.white),
                   ),
                   const SizedBox(width: 10),
-                  Expanded(child: Text(q,
+                  Expanded(child: TX(q,
                       style: const TextStyle(
                           fontSize: 14, fontWeight: FontWeight.w600, color: Color(0xFF1B4332)))),
                   const Icon(Icons.chevron_right_rounded, size: 18, color: Color(0xFF2E7D32)),
@@ -1930,7 +1931,7 @@ class _HealthMeterWidgetState extends State<HealthMeterWidget>
                             end: widget.healthScore.toDouble()),
                         duration: const Duration(milliseconds: 1600),
                         curve: Curves.easeOut,
-                        builder: (_, v, __) => Text(
+                        builder: (_, v, __) => TX(
                           '${v.toInt()}',
                           style: TextStyle(
                             color: _color,
@@ -1955,7 +1956,7 @@ class _HealthMeterWidgetState extends State<HealthMeterWidget>
               FadeTransition(
                 opacity: _faceCtrl,
                 child: Column(children: [
-                  Text(
+                  TX(
                     _label,
                     textAlign: TextAlign.center,
                     style: TextStyle(
@@ -1980,7 +1981,7 @@ class _HealthMeterWidgetState extends State<HealthMeterWidget>
                       border:
                           Border.all(color: _color.withOpacity(0.2)),
                     ),
-                    child: Text(
+                    child: TX(
                       _sublabel,
                       textAlign: TextAlign.center,
                       style: TextStyle(
@@ -2027,14 +2028,14 @@ class _ScorePill extends StatelessWidget {
         border: Border.all(color: color.withOpacity(0.35), width: 1.2),
       ),
       child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Text(label,
+        TX(label,
             style: TextStyle(
                 color: color.withOpacity(0.7),
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
                 letterSpacing: 0.5)),
         const SizedBox(height: 2),
-        Text(value,
+        TX(value,
             style: TextStyle(
                 color: color,
                 fontSize: 14,

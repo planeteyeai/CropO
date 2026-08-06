@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
+import 'tx.dart';
 // ════════════════════════════════════════════════════════════════════════════
 //  FARMER ANIMATIONS
 //  1. FarmerSplashOverlay  — walk-in GIF on dashboard open
@@ -66,7 +67,7 @@ class _FarmerSplashOverlayState extends State<FarmerSplashOverlay>
                   borderRadius: BorderRadius.circular(24),
                   border: Border.all(color: Colors.white.withOpacity(0.3)),
                 ),
-                child: const Text('Welcome to your farm! 🌾',
+                child: const TX('Welcome to your farm! 🌾',
                   style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800)),
               ),
             ]),
@@ -146,14 +147,14 @@ class _FarmerGreetingBubbleState extends State<FarmerGreetingBubble>
                       blurRadius: 10, offset: const Offset(0, 4))],
                 ),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(_msg, style: const TextStyle(color: Colors.white, fontSize: 14,
+                  TX(_msg, style: const TextStyle(color: Colors.white, fontSize: 14,
                       fontWeight: FontWeight.w700, height: 1.4)),
                   const SizedBox(height: 5),
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                     decoration: BoxDecoration(color: Colors.white.withOpacity(0.15),
                         borderRadius: BorderRadius.circular(8)),
-                    child: const Text('Tap to dismiss',
+                    child: const TX('Tap to dismiss',
                         style: TextStyle(color: Colors.white60, fontSize: 12)),
                   ),
                 ]),
@@ -606,7 +607,7 @@ class _TourWrapperState extends State<TourWrapper> with TickerProviderStateMixin
                       borderRadius: BorderRadius.circular(14),
                       border: Border.all(color: Colors.white38),
                     ),
-                    child: const Text('Skip tour',
+                    child: const TX('Skip tour',
                         style: TextStyle(color: Colors.white, fontSize: 14,
                             fontWeight: FontWeight.w700)),
                   ),
@@ -672,13 +673,13 @@ class _TourWrapperState extends State<TourWrapper> with TickerProviderStateMixin
             borderRadius: const BorderRadius.only(
                 topLeft: Radius.circular(20), topRight: Radius.circular(20)),
           ),
-          child: Text(_step.title, style: const TextStyle(
+          child: TX(_step.title, style: const TextStyle(
               color: Colors.white, fontSize: 15, fontWeight: FontWeight.w900)),
         ),
         // Description
         Padding(
           padding: const EdgeInsets.fromLTRB(14, 11, 14, 4),
-          child: Text(_step.description, style: const TextStyle(
+          child: TX(_step.description, style: const TextStyle(
               color: Color(0xFF2C2C2C), fontSize: 14, height: 1.55)),
         ),
         if (_step.actionHint.isNotEmpty)
@@ -688,7 +689,7 @@ class _TourWrapperState extends State<TourWrapper> with TickerProviderStateMixin
               Container(width: 5, height: 5,
                   decoration: BoxDecoration(shape: BoxShape.circle, color: color)),
               const SizedBox(width: 6),
-              Expanded(child: Text(_step.actionHint, style: TextStyle(
+              Expanded(child: TX(_step.actionHint, style: TextStyle(
                   color: color, fontSize: 13, fontWeight: FontWeight.w700))),
             ]),
           ),
@@ -719,7 +720,7 @@ class _TourWrapperState extends State<TourWrapper> with TickerProviderStateMixin
                     boxShadow: [BoxShadow(color: color.withOpacity(0.4),
                         blurRadius: 12, offset: const Offset(0, 4))],
                   ),
-                  child: Center(child: Text(
+                  child: Center(child: TX(
                     _isLast ? '🎉  Let\'s Farm!' : 'Next →',
                     style: const TextStyle(color: Colors.white,
                         fontSize: 14, fontWeight: FontWeight.w800),

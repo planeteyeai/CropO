@@ -2,8 +2,8 @@ import 'dart:math';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import '../services/plot_layer_api.dart';
-import '../services/plot_api_prefetch.dart';
 
+import 'tx.dart';
 // ═══════════════════════════════════════════════════════════════════════════
 //  CLUSTER FAB
 //  A labeled trigger button that expands into a half-circle of action buttons
@@ -365,7 +365,7 @@ class _ClusterChild extends StatelessWidget {
               color: Colors.black.withOpacity(0.55),
               borderRadius: BorderRadius.circular(6),
             ),
-            child: Text(
+            child: TX(
               item.label,
               style: const TextStyle(
                 fontSize: 11,
@@ -401,7 +401,7 @@ class _ClusterLabel extends StatelessWidget {
             border:
                 Border.all(color: color.withOpacity(0.40), width: 0.8),
           ),
-          child: Text(
+          child: TX(
             text,
             style: TextStyle(
               fontSize: 11,
@@ -477,10 +477,10 @@ class _MapLayersClusterState extends State<MapLayersCluster>
   String? _loadingLabel;
 
   final List<MapLayerItem> _layers = [
-    MapLayerItem(label: 'GROWTH', emoji: '🌱', color: const Color(0xFF43A047)),
-    MapLayerItem(label: 'WATER', emoji: '💧', color: const Color(0xFF0288D1)),
-    MapLayerItem(label: 'SOIL', emoji: '🟫', color: const Color(0xFF8D6E63)),
-    MapLayerItem(label: 'PESTS', emoji: '🐛', color: const Color(0xFFE53935)),
+    MapLayerItem(label: tr('GROWTH'), emoji: '🌱', color: const Color(0xFF43A047)),
+    MapLayerItem(label: tr('WATER'), emoji: '💧', color: const Color(0xFF0288D1)),
+    MapLayerItem(label: tr('SOIL'), emoji: '🟫', color: const Color(0xFF8D6E63)),
+    MapLayerItem(label: tr('PESTS'), emoji: '🐛', color: const Color(0xFFE53935)),
   ];
 
   @override
@@ -585,7 +585,7 @@ class _MapLayersClusterState extends State<MapLayersCluster>
 
   void _toast(BuildContext context, String msg) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(msg, style: const TextStyle(fontWeight: FontWeight.w600)),
+      content: TX(msg, style: const TextStyle(fontWeight: FontWeight.w600)),
       backgroundColor: Colors.red.shade700,
       behavior: SnackBarBehavior.floating,
     ));
@@ -676,7 +676,7 @@ class _MapLayersClusterState extends State<MapLayersCluster>
                                   color: Colors.white,
                                 ),
                               )
-                            : Text(layer.emoji,
+                            : TX(layer.emoji,
                                 style: const TextStyle(fontSize: 18)),
                       ),
                     ),
@@ -691,7 +691,7 @@ class _MapLayersClusterState extends State<MapLayersCluster>
                             : Colors.black.withOpacity(0.55),
                         borderRadius: BorderRadius.circular(6),
                       ),
-                      child: Text(
+                      child: TX(
                         layer.label,
                         style: const TextStyle(
                           fontSize: 11,

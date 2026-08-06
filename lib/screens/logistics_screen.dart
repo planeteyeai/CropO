@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../services/api_service.dart';
 
+import '../widgets/tx.dart';
 // ═══════════════════════════════════════════════════════════════════════════
 //  LOGISTICS SCREEN  —  Register / Login / Profile
 //  Endpoints: /api/transport/
@@ -129,7 +130,7 @@ class _RegisterViewState extends State<_RegisterView> {
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: _kBlueBg,
     appBar: AppBar(backgroundColor: _kBlueDark, foregroundColor: Colors.white,
-        title: const Text('Register as Logistics', style: TextStyle(fontWeight: FontWeight.w800)),
+        title: const TX('Register as Logistics', style: TextStyle(fontWeight: FontWeight.w800)),
         leading: IconButton(icon: const Icon(Icons.arrow_back_rounded), onPressed: widget.onBack),
         elevation: 0),
     body: Form(key: _formKey,
@@ -137,7 +138,7 @@ class _RegisterViewState extends State<_RegisterView> {
 
         _sec('🔐 Account'),
         _f(_userCtrl, 'Username *', Icons.account_circle_rounded,
-            hint: 'e.g. driver01',
+            hint: tr('e.g. driver01'),
             validator: (v) => v!.isEmpty ? 'Required' : null),
         _f(_passCtrl, 'Password *', Icons.lock_rounded,
             obscure: _obscure,
@@ -149,18 +150,18 @@ class _RegisterViewState extends State<_RegisterView> {
 
         _sec('🚛 Transport Details'),
         _f(_nameCtrl, 'Transport Name / Company *', Icons.business_rounded,
-            hint: 'e.g. Ramesh Transport',
+            hint: tr('e.g. Ramesh Transport'),
             validator: (v) => v!.isEmpty ? 'Required' : null),
         _f(_locCtrl, 'Location *', Icons.location_on_rounded,
-            hint: 'e.g. Pune, Maharashtra',
+            hint: tr('e.g. Pune, Maharashtra'),
             validator: (v) => v!.isEmpty ? 'Required' : null),
 
         _sec('🚗 Vehicle Info'),
         _f(_vehNumCtrl, 'Vehicle Number *', Icons.numbers_rounded,
-            hint: 'e.g. MH12AB1234',
+            hint: tr('e.g. MH12AB1234'),
             validator: (v) => v!.isEmpty ? 'Required' : null),
         _f(_licCtrl, 'Driving License Number *', Icons.badge_rounded,
-            hint: 'e.g. DL-1234567890',
+            hint: tr('e.g. DL-1234567890'),
             validator: (v) => v!.isEmpty ? 'Required' : null),
 
         // Vehicle category picker
@@ -180,9 +181,9 @@ class _RegisterViewState extends State<_RegisterView> {
                     border: Border.all(
                         color: sel ? _kBlue : Colors.grey.shade300, width: 1.5)),
                   child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    Text(rec.$2, style: const TextStyle(fontSize: 16)),
+                    TX(rec.$2, style: const TextStyle(fontSize: 16)),
                     const SizedBox(width: 6),
-                    Text(rec.$3, style: TextStyle(fontSize: 14,
+                    TX(rec.$3, style: TextStyle(fontSize: 14,
                         fontWeight: FontWeight.w700,
                         color: sel ? Colors.white : Colors.black87)),
                   ])));
@@ -201,7 +202,7 @@ class _RegisterViewState extends State<_RegisterView> {
             decoration: BoxDecoration(color: Colors.red.shade50,
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(color: Colors.red.shade200)),
-            child: Text(_error!, style: TextStyle(color: Colors.red.shade700))),
+            child: TX(_error!, style: TextStyle(color: Colors.red.shade700))),
         ],
         const SizedBox(height: 24),
         SizedBox(width: double.infinity,
@@ -213,20 +214,20 @@ class _RegisterViewState extends State<_RegisterView> {
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
             child: _loading
                 ? const CircularProgressIndicator(color: Colors.white, strokeWidth: 2)
-                : const Text('Register', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)))),
+                : const TX('Register', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)))),
         const SizedBox(height: 16),
         Center(child: GestureDetector(
           onTap: widget.onGoLogin,
-          child: const Text.rich(TextSpan(children: [
-            TextSpan(text: 'Already registered? ', style: TextStyle(color: Colors.black45)),
-            TextSpan(text: 'Login', style: TextStyle(color: _kBlue, fontWeight: FontWeight.w800)),
+          child: Text.rich(TextSpan(children: [
+            TextSpan(text: tr('Already registered? '), style: const TextStyle(color: Colors.black45)),
+            TextSpan(text: tr('Login'), style: const TextStyle(color: _kBlue, fontWeight: FontWeight.w800)),
           ])))),
         const SizedBox(height: 40),
       ])),
   );
 
   Widget _sec(String t) => Padding(padding: const EdgeInsets.symmetric(vertical: 12),
-    child: Text(t, style: const TextStyle(fontSize: 15,
+    child: TX(t, style: const TextStyle(fontSize: 15,
         fontWeight: FontWeight.w900, color: _kBlueDark)));
 
   Widget _f(TextEditingController ctrl, String label, IconData icon,
@@ -296,7 +297,7 @@ class _LoginViewState extends State<_LoginView> {
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: _kBlueBg,
     appBar: AppBar(backgroundColor: _kBlueDark, foregroundColor: Colors.white,
-        title: const Text('Logistics Login', style: TextStyle(fontWeight: FontWeight.w800)),
+        title: const TX('Logistics Login', style: TextStyle(fontWeight: FontWeight.w800)),
         leading: IconButton(icon: const Icon(Icons.arrow_back_rounded), onPressed: widget.onBack),
         elevation: 0),
     body: Padding(padding: const EdgeInsets.all(24), child: Column(
@@ -306,12 +307,12 @@ class _LoginViewState extends State<_LoginView> {
         Center(child: Container(padding: const EdgeInsets.all(20),
           decoration: BoxDecoration(color: _kBlue.withOpacity(0.12),
               shape: BoxShape.circle),
-          child: const Text('🚛', style: TextStyle(fontSize: 48)))),
+          child: const TX('🚛', style: TextStyle(fontSize: 48)))),
         const SizedBox(height: 24),
-        const Center(child: Text('Welcome Back', style: TextStyle(
+        const Center(child: TX('Welcome Back', style: TextStyle(
             fontSize: 22, fontWeight: FontWeight.w900, color: _kBlueDark))),
         const SizedBox(height: 4),
-        const Center(child: Text('Login to your transport account',
+        const Center(child: TX('Login to your transport account',
             style: TextStyle(fontSize: 14, color: Colors.black45))),
         const SizedBox(height: 32),
         TextField(controller: _userCtrl,
@@ -326,7 +327,7 @@ class _LoginViewState extends State<_LoginView> {
                     onPressed: () => setState(() => _obscure = !_obscure)))),
         if (_error != null) ...[
           const SizedBox(height: 12),
-          Text(_error!, style: TextStyle(color: Colors.red.shade600, fontSize: 14)),
+          TX(_error!, style: TextStyle(color: Colors.red.shade600, fontSize: 14)),
         ],
         const SizedBox(height: 24),
         SizedBox(width: double.infinity,
@@ -338,13 +339,13 @@ class _LoginViewState extends State<_LoginView> {
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
             child: _loading
                 ? const CircularProgressIndicator(color: Colors.white, strokeWidth: 2)
-                : const Text('Login', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)))),
+                : const TX('Login', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)))),
         const SizedBox(height: 16),
         Center(child: GestureDetector(
           onTap: widget.onGoRegister,
-          child: const Text.rich(TextSpan(children: [
-            TextSpan(text: "Don't have an account? ", style: TextStyle(color: Colors.black45)),
-            TextSpan(text: 'Register', style: TextStyle(color: _kBlue, fontWeight: FontWeight.w800)),
+          child: Text.rich(TextSpan(children: [
+            TextSpan(text: tr("Don't have an account? "), style: const TextStyle(color: Colors.black45)),
+            TextSpan(text: tr('Register'), style: const TextStyle(color: _kBlue, fontWeight: FontWeight.w800)),
           ])))),
       ])),
   );
@@ -434,16 +435,16 @@ class _ProfileViewState extends State<_ProfileView> {
                     decoration: BoxDecoration(
                         color: Colors.white.withOpacity(0.15),
                         borderRadius: BorderRadius.circular(16)),
-                    child: Text(_categoryEmoji, style: const TextStyle(fontSize: 32))),
+                    child: TX(_categoryEmoji, style: const TextStyle(fontSize: 32))),
                   const SizedBox(width: 16),
                   Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(name, style: const TextStyle(fontSize: 18,
+                    TX(name, style: const TextStyle(fontSize: 18,
                         fontWeight: FontWeight.w900, color: Colors.white)),
                     const SizedBox(height: 4),
                     Row(children: [
                       const Icon(Icons.location_on_rounded, size: 12, color: Colors.white70),
                       const SizedBox(width: 4),
-                      Flexible(child: Text(loc, style: const TextStyle(
+                      Flexible(child: TX(loc, style: const TextStyle(
                           fontSize: 14, color: Colors.white70))),
                     ]),
                     const SizedBox(height: 4),
@@ -453,7 +454,7 @@ class _ProfileViewState extends State<_ProfileView> {
                       child: Row(mainAxisSize: MainAxisSize.min, children: [
                         const Icon(Icons.circle, size: 7, color: Color(0xFF69F0AE)),
                         const SizedBox(width: 5),
-                        Text('Active — $vehCat', style: const TextStyle(
+                        Text('${tr('Active — ')}$vehCat', style: const TextStyle(
                             fontSize: 12, color: Colors.white, fontWeight: FontWeight.w700)),
                       ])),
                   ])),
@@ -498,7 +499,7 @@ class _ProfileViewState extends State<_ProfileView> {
     );
   }
 
-  Widget _sectionLabel(String t) => Text(t, style: const TextStyle(
+  Widget _sectionLabel(String t) => TX(t, style: const TextStyle(
       fontSize: 15, fontWeight: FontWeight.w900, color: _kBlueDark));
 
   Widget _infoCard(String title, List<Widget> rows) => Container(
@@ -506,7 +507,7 @@ class _ProfileViewState extends State<_ProfileView> {
         boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 8)]),
     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Padding(padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
-        child: Text(title, style: const TextStyle(
+        child: TX(title, style: const TextStyle(
             fontSize: 14, fontWeight: FontWeight.w800, color: _kBlueDark))),
       const Divider(height: 1, indent: 16, endIndent: 16),
       Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
@@ -518,9 +519,9 @@ class _ProfileViewState extends State<_ProfileView> {
     child: Row(children: [
       Icon(icon, size: 16, color: _kBlue),
       const SizedBox(width: 10),
-      Text('$label: ', style: const TextStyle(fontSize: 14, color: Colors.black45,
+      TX('$label: ', style: const TextStyle(fontSize: 14, color: Colors.black45,
           fontWeight: FontWeight.w600)),
-      Expanded(child: Text(value, style: const TextStyle(fontSize: 14,
+      Expanded(child: TX(value, style: const TextStyle(fontSize: 14,
           fontWeight: FontWeight.w700, color: Colors.black87),
           overflow: TextOverflow.ellipsis)),
     ]));
@@ -535,7 +536,7 @@ class _ProfileViewState extends State<_ProfileView> {
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         Icon(icon, color: _kBlue, size: 16),
         const SizedBox(width: 7),
-        Flexible(child: Text(label, style: const TextStyle(fontSize: 13,
+        Flexible(child: TX(label, style: const TextStyle(fontSize: 13,
             fontWeight: FontWeight.w700, color: _kBlue),
             overflow: TextOverflow.ellipsis)),
       ])));

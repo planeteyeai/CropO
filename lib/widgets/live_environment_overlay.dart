@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import '../services/weather_service.dart';
 
+import 'tx.dart';
 // ═══════════════════════════════════════════════════════════════════════════
 //  LIVE ENVIRONMENT OVERLAY  v4 — Premium Immersive Weather Engine
 // ═══════════════════════════════════════════════════════════════════════════
@@ -940,7 +941,7 @@ class _ContextBanner extends StatelessWidget {
               child: Row(mainAxisSize: MainAxisSize.min, children: [
                 Icon(icon, color: Colors.white, size: 13),
                 const SizedBox(width: 6),
-                Text(msg, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700,
+                TX(msg, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700,
                     color: Colors.white, letterSpacing: 0.3)),
               ]))))));
   }

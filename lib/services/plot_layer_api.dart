@@ -1180,20 +1180,20 @@ class PixelStatusResult {
     if (rawSeries is List && rawSeries.isNotEmpty) {
       etoSeries = rawSeries
           .whereType<Map>()
-          .map((m) => Map<String, dynamic>.from(m as Map))
+          .map((m) => Map<String, dynamic>.from(m))
           .toList();
       var sum = 0.0;
       for (final e in etoSeries) {
         final mm = e['eto_mm'];
         // Use explicit num cast — local 'num' helper renamed to 'toNum'
-        final v = (mm is num) ? (mm as num).toDouble() : double.tryParse('$mm');
+        final v = (mm is num) ? (mm).toDouble() : double.tryParse('$mm');
         if (v != null) sum += v;
       }
       eto2hSum = sum;
       final last = etoSeries.isNotEmpty ? etoSeries.last : null;
       if (last != null) {
         final mm = last['eto_mm'];
-        etoLatestHour = (mm is num) ? (mm as num).toDouble() : double.tryParse('$mm');
+        etoLatestHour = (mm is num) ? (mm).toDouble() : double.tryParse('$mm');
       }
     }
 
@@ -1810,6 +1810,28 @@ class PlotLayerResponse {
     final total   = chewing + fungi + sucking + wilt + soilB;
     return total > 0 ? total : null;
   }
+
+  int? _count(String key) => (pixelSummary?[key] as num?)?.toInt();
+
+  /// Pest layer — per-category pixel COUNTS (not just %), straight from
+  /// pixel_summary. Healthy uses `healthy_pixel_count`; the rest use the
+  /// exact `<category>_pixel_count` keys the API returns (note SoilBorn's
+  /// count key has no `_affected` in it, unlike its own percentage key —
+  /// that's the API's own naming, not a typo introduced here).
+  int? get healthyPixelCount        => _count('healthy_pixel_count');
+  int? get chewingAffectedCount     => _count('chewing_affected_pixel_count');
+  int? get fungiAffectedCount       => _count('fungi_affected_pixel_count');
+  int? get suckingAffectedCount     => _count('sucking_affected_pixel_count');
+  int? get wiltAffectedCount        => _count('wilt_affected_pixel_count');
+  int? get soilBornAffectedCount    => _count('SoilBorn_pixel_count');
+
+  /// Water-uptake layer — per-category pixel COUNTS. API uses `adequat_*`
+  /// (typo, not fixed here on purpose — matching the real field name).
+  int? get waterDeficientCount   => _count('deficient_pixel_count');
+  int? get waterLessCount        => _count('less_pixel_count');
+  int? get waterAdequateCount    => _count('adequat_pixel_count');
+  int? get waterExcellentCount   => _count('excellent_pixel_count');
+  int? get waterVeryHealthyCount => _count('very_healthy_pixel_count');
 
   double? get pestHealthyPct {
     final total = totalPixelCount;

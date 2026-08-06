@@ -4,6 +4,7 @@ import '../services/diary_service.dart';
 import '../services/diary_pdf_service.dart';
 import 'day_diary_screen.dart';
 
+import '../widgets/tx.dart';
 // ═══════════════════════════════════════════════════════════════════════════
 //  DIARY CALENDAR — the Profile entry point for the farmer's personal diary.
 //  A clean month calendar; days with recorded activity show small colored
@@ -70,7 +71,7 @@ class _DiaryCalendarScreenState extends State<DiaryCalendarScreen> {
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not generate the PDF. Please try again.')));
+          const SnackBar(content: TX('Could not generate the PDF. Please try again.')));
       }
     } finally {
       if (mounted) setState(() => _exporting = false);
@@ -120,10 +121,10 @@ class _DiaryCalendarScreenState extends State<DiaryCalendarScreen> {
           icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
         ),
         const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('Farm Diary', style: TextStyle(
+          TX('Farm Diary', style: TextStyle(
               fontSize: 22, fontWeight: FontWeight.w800, color: Colors.white, letterSpacing: -0.3)),
           SizedBox(height: 2),
-          Text('Tap a date to see what happened on your farm',
+          TX('Tap a date to see what happened on your farm',
               style: TextStyle(fontSize: 13, color: Colors.white70)),
         ])),
       ]),
@@ -136,9 +137,9 @@ class _DiaryCalendarScreenState extends State<DiaryCalendarScreen> {
       _navArrow(Icons.chevron_left_rounded, () => _changeMonth(-1)),
       Expanded(
         child: Column(children: [
-          Text('${_months[_visibleMonth.month - 1]}',
+          TX(_months[_visibleMonth.month - 1],
               style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: Color(0xFF1B1B1B))),
-          Text('${_visibleMonth.year}',
+          TX('${_visibleMonth.year}',
               style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Colors.grey.shade500)),
         ]),
       ),
@@ -178,7 +179,7 @@ class _DiaryCalendarScreenState extends State<DiaryCalendarScreen> {
       child: Column(children: [
         Row(children: [
           for (final l in _weekdayLetters)
-            Expanded(child: Center(child: Text(l,
+            Expanded(child: Center(child: TX(l,
                 style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Colors.grey.shade400)))),
         ]),
         const SizedBox(height: 8),
@@ -228,7 +229,7 @@ class _DiaryCalendarScreenState extends State<DiaryCalendarScreen> {
                   ? Border.all(color: _green.withOpacity(0.18))
                   : null),
             ),
-            child: Text('$dayNum', style: TextStyle(
+            child: TX('$dayNum', style: TextStyle(
                 fontSize: 14,
                 fontWeight: isToday ? FontWeight.w800 : FontWeight.w600,
                 color: isFuture
@@ -266,14 +267,14 @@ class _DiaryCalendarScreenState extends State<DiaryCalendarScreen> {
           width: 46, height: 46,
           decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14)),
           alignment: Alignment.center,
-          child: const Text('📔', style: TextStyle(fontSize: 22)),
+          child: const TX('📔', style: TextStyle(fontSize: 22)),
         ),
         const SizedBox(width: 14),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('$_monthEntryCount ${_monthEntryCount == 1 ? "entry" : "entries"} this month',
+          Text('$_monthEntryCount ${_monthEntryCount == 1 ? "entry" : "entries"}${tr(' this month')}',
               style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: Color(0xFF1B1B1B))),
           const SizedBox(height: 2),
-          Text('Actions, recommendations, spraying, irrigation & more',
+          TX('Actions, recommendations, spraying, irrigation & more',
               style: TextStyle(fontSize: 12.5, color: Colors.grey.shade600)),
         ])),
       ]),
@@ -295,7 +296,7 @@ class _DiaryCalendarScreenState extends State<DiaryCalendarScreen> {
             ? const SizedBox(width: 16, height: 16,
                 child: CircularProgressIndicator(strokeWidth: 2, color: _green))
             : const Icon(Icons.picture_as_pdf_rounded, color: _green, size: 20),
-        label: Text(_exporting ? 'Preparing PDF…' : 'Download this month as PDF',
+        label: TX(_exporting ? 'Preparing PDF…' : 'Download this month as PDF',
             style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: _green)),
       ),
     );

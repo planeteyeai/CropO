@@ -21,8 +21,8 @@ import 'services/soil_param_api.dart';
 import 'services/streak_service.dart';
 import 'services/notification_service.dart';
 import 'services/diary_service.dart';
-import 'widgets/asko_chatbot.dart';
 
+import 'widgets/tx.dart';
 // Global locale notifier — persisted in SharedPreferences
 final ValueNotifier<Locale> appLocale = ValueNotifier(const Locale('en'));
 
@@ -38,7 +38,7 @@ Future<void> saveLocale(String languageCode) async {
 Future<Locale> loadLocale() async {
   final prefs = await SharedPreferences.getInstance();
   final code  = prefs.getString(_kLocaleKey) ?? 'en';
-  const supported = ['en', 'hi', 'mr', 'kn', 'ta'];
+  const supported = ['en', 'hi', 'mr', 'kn', 'ta', 'or'];
   return Locale(supported.contains(code) ? code : 'en');
 }
 
@@ -86,6 +86,7 @@ class CropEyeApp extends StatelessWidget {
         Locale('mr'),
         Locale('kn'),
         Locale('ta'),
+        Locale('or'),
       ],
       localizationsDelegates: const [
         GlobalMaterialLocalizations.delegate,
@@ -595,6 +596,12 @@ class _AppNavigatorState extends State<AppNavigator> {
   Future<void> _handleLoginSuccess(Map<String, dynamic> data) async {
     ApiService.diagnoseLoginResponse();
 
+    // Best-effort — register this device for backend-driven daily push.
+    // Never blocks login: if Firebase isn't configured yet, or the
+    // notifications backend isn't reachable, this just silently no-ops
+    // and the rest of login proceeds exactly as before.
+    unawaited(NotificationService.instance.initFcmAndRegister());
+
     final user      = data['user']   as Map<String, dynamic>?;
     final farmer    = data['farmer'] as Map<String, dynamic>?;
     final firstName = (farmer?['first_name'] ?? user?['first_name'] ?? data['first_name'] ?? '').toString();
@@ -828,7 +835,7 @@ class _AppNavigatorState extends State<AppNavigator> {
   Future<void> _deleteField(String id) async {
     if (_fields.length <= 1) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('You must have at least one field.'),
+          content: TX('You must have at least one field.'),
           backgroundColor: AppColors.primary));
       return;
     }
@@ -856,7 +863,7 @@ class _AppNavigatorState extends State<AppNavigator> {
         detail: deletedName,
       );
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('Plot deleted successfully.'),
+          content: TX('Plot deleted successfully.'),
           backgroundColor: AppColors.primary,
           duration: Duration(seconds: 2)));
     } else {
@@ -864,7 +871,7 @@ class _AppNavigatorState extends State<AppNavigator> {
       await _fetchAndLoadPlots();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            content: Text('Could not delete plot from server. Please try again.'),
+            content: TX('Could not delete plot from server. Please try again.'),
             backgroundColor: Colors.red,
             duration: Duration(seconds: 3)));
       }
@@ -895,7 +902,7 @@ class _AppNavigatorState extends State<AppNavigator> {
           .toList());
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Failed to save plot name. Please try again.'),
+          content: TX('Failed to save plot name. Please try again.'),
           backgroundColor: Colors.red,
           duration: Duration(seconds: 3),
         ),
@@ -938,6 +945,9 @@ class _AppNavigatorState extends State<AppNavigator> {
 
   Future<void> _handleLogout() async {
     PlotApiPrefetch.invalidate();
+    // Must happen BEFORE ApiService.logout() clears the access token —
+    // this call needs it for its own Authorization header.
+    await NotificationService.instance.removeFcmRegistration();
     await ApiService.logout();
     setState(() {
       _fields          = [];
@@ -960,7 +970,7 @@ class _AppNavigatorState extends State<AppNavigator> {
         const SizedBox(height: 8),
         const _LoadingDots(),
         const SizedBox(height: 12),
-        Text(message,
+        TX(message,
             style: const TextStyle(
                 fontWeight: FontWeight.w700,
                 color: AppColors.textMedium,
@@ -1184,7 +1194,7 @@ class _FaceEnrollOptionalScreen extends StatelessWidget {
               const Spacer(),
               TextButton(
                 onPressed: onDone,
-                child: const Text(
+                child: const TX(
                   'Skip for Now →',
                   style: TextStyle(
                     color: Colors.white54,
@@ -1208,7 +1218,7 @@ class _FaceEnrollOptionalScreen extends StatelessWidget {
             child: const Row(mainAxisSize: MainAxisSize.min, children: [
               Icon(Icons.info_outline, color: Colors.amber, size: 14),
               SizedBox(width: 6),
-              Text('OPTIONAL — You can do this later',
+              TX('OPTIONAL — You can do this later',
                   style: TextStyle(
                       color: Colors.amber,
                       fontSize: 13,
@@ -1219,7 +1229,7 @@ class _FaceEnrollOptionalScreen extends StatelessWidget {
           const SizedBox(height: 6),
           const Padding(
             padding: EdgeInsets.symmetric(horizontal: 32),
-            child: Text(
+            child: TX(
               'Register your face now for quick one-tap login in the future, '
               'or skip and do it later from Profile Settings.',
               textAlign: TextAlign.center,

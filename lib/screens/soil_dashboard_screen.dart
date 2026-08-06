@@ -5,6 +5,7 @@ import '../models/soil_models.dart';
 import '../services/soil_param_api.dart';
 import '../services/weather_service.dart';
 
+import '../widgets/tx.dart';
 // ═══════════════════════════════════════════════════════════════════════════
 //  SOIL DASHBOARD SCREEN
 //
@@ -239,12 +240,12 @@ class _SoilDashboardScreenState extends State<SoilDashboardScreen> {
               Container(width: 8, height: 8, decoration: const BoxDecoration(
                   color: Color(0xFF059669), shape: BoxShape.circle)),
               const SizedBox(width: 8),
-              const Text('SOIL NUTRIENTS', style: TextStyle(
+              const TX('SOIL NUTRIENTS', style: TextStyle(
                   color: Color(0xFF0F172A), fontWeight: FontWeight.w900,
                   fontSize: 17, letterSpacing: 0.4)),
             ]),
             if (plot.name.isNotEmpty || plot.cropType.isNotEmpty)
-              Text(
+              TX(
                 [plot.name, plot.cropType].where((s) => s.isNotEmpty).join(' · '),
                 style: const TextStyle(color: Color(0xFF64748B), fontSize: 11),
                 overflow: TextOverflow.ellipsis,
@@ -254,7 +255,7 @@ class _SoilDashboardScreenState extends State<SoilDashboardScreen> {
         actions: [
           IconButton(
             icon: const Icon(Icons.auto_awesome_rounded, color: Color(0xFF047857)),
-            tooltip: 'Ask AI Agronomist',
+            tooltip: tr('Ask AI Agronomist'),
             onPressed: () => _showAgronomistSheet(context, plot),
           ),
           IconButton(
@@ -274,7 +275,7 @@ class _SoilDashboardScreenState extends State<SoilDashboardScreen> {
             _overallHealthCard(plot),
             const SizedBox(height: 20),
             Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-              const Text('SOIL & NUTRIENT LEVELS', style: TextStyle(
+              const TX('SOIL & NUTRIENT LEVELS', style: TextStyle(
                   fontSize: 12, fontWeight: FontWeight.w800, letterSpacing: 1.2,
                   color: Color(0xFF64748B))),
               Container(
@@ -282,7 +283,7 @@ class _SoilDashboardScreenState extends State<SoilDashboardScreen> {
                 decoration: BoxDecoration(
                     color: const Color(0xFFECFDF5), borderRadius: BorderRadius.circular(4),
                     border: Border.all(color: const Color(0xFFA7F3D0))),
-                child: Text('${plot.metrics.length} METRICS', style: const TextStyle(
+                child: Text('${plot.metrics.length}${tr(' METRICS')}', style: const TextStyle(
                     fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF065F46))),
               ),
             ]),
@@ -316,14 +317,14 @@ class _SoilDashboardScreenState extends State<SoilDashboardScreen> {
         Flexible(child: Row(mainAxisSize: MainAxisSize.min, children: [
           const Icon(Icons.wb_sunny_rounded, size: 16, color: Color(0xFFD97706)),
           const SizedBox(width: 6),
-          Flexible(child: Text(weatherText, overflow: TextOverflow.ellipsis, style: const TextStyle(
+          Flexible(child: TX(weatherText, overflow: TextOverflow.ellipsis, style: const TextStyle(
               fontSize: 11.5, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)))),
         ])),
         Row(mainAxisSize: MainAxisSize.min, children: [
           Container(width: 8, height: 8, decoration: const BoxDecoration(
               color: Color(0xFF10B981), shape: BoxShape.circle)),
           const SizedBox(width: 6),
-          Text(freshness != null ? 'LIVE · $freshness' : 'LIVE',
+          TX(freshness != null ? 'LIVE · $freshness' : 'LIVE',
               style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF047857))),
         ]),
       ]),
@@ -360,15 +361,15 @@ class _SoilDashboardScreenState extends State<SoilDashboardScreen> {
                     value: plot.healthScore / 100, strokeWidth: 6,
                     backgroundColor: const Color(0xFFE2E8F0),
                     valueColor: AlwaysStoppedAnimation<Color>(color)),
-                Text('${plot.healthScore}%', style: const TextStyle(
+                TX('${plot.healthScore}%', style: const TextStyle(
                     fontWeight: FontWeight.w900, fontSize: 16, color: Color(0xFF0F172A))),
               ])),
               const SizedBox(width: 16),
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(plot.healthStatus.toUpperCase(), style: const TextStyle(
+                TX(plot.healthStatus.toUpperCase(), style: const TextStyle(
                     fontWeight: FontWeight.w900, fontSize: 18, color: Color(0xFF0F172A))),
                 const SizedBox(height: 4),
-                Text(description, style: const TextStyle(fontSize: 12.5, color: Color(0xFF475569), height: 1.3)),
+                TX(description, style: const TextStyle(fontSize: 12.5, color: Color(0xFF475569), height: 1.3)),
               ])),
             ]),
             if (plot.cropStage.isNotEmpty || plot.areaHa.isNotEmpty) ...[
@@ -379,13 +380,13 @@ class _SoilDashboardScreenState extends State<SoilDashboardScreen> {
                 if (plot.cropStage.isNotEmpty) ...[
                   const Icon(Icons.eco_outlined, size: 14, color: Color(0xFF64748B)),
                   const SizedBox(width: 4),
-                  Text(plot.cropStage, style: const TextStyle(fontSize: 12, color: Color(0xFF475569))),
+                  TX(plot.cropStage, style: const TextStyle(fontSize: 12, color: Color(0xFF475569))),
                 ],
                 if (plot.cropStage.isNotEmpty && plot.areaHa.isNotEmpty) const SizedBox(width: 14),
                 if (plot.areaHa.isNotEmpty) ...[
                   const Icon(Icons.crop_square_rounded, size: 14, color: Color(0xFF64748B)),
                   const SizedBox(width: 4),
-                  Text(plot.areaHa, style: const TextStyle(fontSize: 12, color: Color(0xFF475569))),
+                  TX(plot.areaHa, style: const TextStyle(fontSize: 12, color: Color(0xFF475569))),
                 ],
               ]),
             ],
@@ -418,18 +419,18 @@ class _SoilDashboardScreenState extends State<SoilDashboardScreen> {
             Container(width: 32, height: 32, decoration: BoxDecoration(
                 color: const Color(0xFFF1F5F9), borderRadius: BorderRadius.circular(8)),
                 alignment: Alignment.center,
-                child: Text(metric.symbol, style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF047857)))),
+                child: TX(metric.symbol, style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF047857)))),
             const SizedBox(width: 8),
             Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(metric.name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-              Text('Target: ${metric.optimalMin.toStringAsFixed(metric.unit == '' ? 1 : 0)}-${metric.optimalMax.toStringAsFixed(metric.unit == '' ? 1 : 0)} ${metric.unit}',
+              TX(metric.name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
+              Text('${tr('Target: ')}${metric.optimalMin.toStringAsFixed(metric.unit == '' ? 1 : 0)}-${metric.optimalMax.toStringAsFixed(metric.unit == '' ? 1 : 0)} ${metric.unit}',
                   style: const TextStyle(fontSize: 10, color: Color(0xFF64748B))),
             ]),
           ]),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
             decoration: BoxDecoration(color: badgeBg, borderRadius: BorderRadius.circular(4)),
-            child: Text(metric.status.name.toUpperCase(),
+            child: TX(metric.status.name.toUpperCase(),
                 style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: color)),
           ),
         ]),
@@ -441,7 +442,7 @@ class _SoilDashboardScreenState extends State<SoilDashboardScreen> {
             TextSpan(text: ' ${metric.unit}', style: const TextStyle(fontSize: 12, color: Color(0xFF64748B))),
           ])),
           if (metric.history.length >= 2)
-            Text('${metric.changeVsPrevious >= 0 ? '+' : ''}${metric.changeVsPrevious.toStringAsFixed(1)} vs last reading',
+            Text('${metric.changeVsPrevious >= 0 ? '+' : ''}${metric.changeVsPrevious.toStringAsFixed(1)}${tr(' vs last reading')}',
                 style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.bold, color: color)),
         ]),
         if (metric.history.length >= 2)
@@ -457,7 +458,7 @@ class _SoilDashboardScreenState extends State<SoilDashboardScreen> {
             )],
           )))
         else
-          const SizedBox(height: 32, child: Center(child: Text('No trend history yet',
+          const SizedBox(height: 32, child: Center(child: TX('No trend history yet',
               style: TextStyle(fontSize: 10.5, color: Colors.black26)))),
       ]),
     );
@@ -478,30 +479,30 @@ class _SoilDashboardScreenState extends State<SoilDashboardScreen> {
             const Row(children: [
               Icon(Icons.auto_awesome_rounded, color: Color(0xFF047857)),
               SizedBox(width: 8),
-              Text('SOIL SUMMARY', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 14)),
+              TX('SOIL SUMMARY', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 14)),
             ]),
             IconButton(icon: const Icon(Icons.close_rounded, size: 20), onPressed: () => Navigator.pop(ctx)),
           ]),
           const Divider(),
           const SizedBox(height: 6),
           if (worst == null) ...[
-            const Text('All tracked nutrients are within their optimal range right now — no action needed.',
+            const TX('All tracked nutrients are within their optimal range right now — no action needed.',
                 style: TextStyle(fontSize: 13.5, color: Color(0xFF334155), height: 1.4)),
           ] else ...[
-            Text(
+            TX(
                 worst.status == MetricStatus.excessive || worst.status == MetricStatus.high
                     ? '${worst.name} is above target'
                     : '${worst.name} needs attention',
                 style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF047857))),
             const SizedBox(height: 6),
             Text(
-                '${worst.name} is currently ${worst.value.toStringAsFixed(1)}${worst.unit.isNotEmpty ? ' ${worst.unit}' : ''}, '
+                tr('${worst.name} is currently ${worst.value.toStringAsFixed(1)}${worst.unit.isNotEmpty ? ' ${worst.unit}' : ''}, '
                 'against a target range of ${worst.optimalMin.toStringAsFixed(0)}-${worst.optimalMax.toStringAsFixed(0)} ${worst.unit}. '
-                '${worst.actionRequired ?? ''}',
+                '${worst.actionRequired ?? ''}'),
                 style: const TextStyle(fontSize: 13.5, color: Color(0xFF334155), height: 1.4)),
           ],
           const SizedBox(height: 8),
-          const Text('This is a rule-based read of your latest data, not a substitute for a soil-test-backed '
+          const TX('This is a rule-based read of your latest data, not a substitute for a soil-test-backed '
               'fertiliser plan — treat it as a pointer to what to look at next.',
               style: TextStyle(fontSize: 11, color: Colors.black38, height: 1.3)),
         ]),

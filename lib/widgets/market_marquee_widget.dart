@@ -9,6 +9,7 @@ import '../services/api_response_cache.dart';
 import '../services/api_service.dart';
 import '../services/diary_service.dart';
 
+import 'tx.dart';
 // ── Data model ────────────────────────────────────────────────────────────────
 class CropPrice {
   final String crop;
@@ -527,7 +528,7 @@ class _MarketMarqueeWidgetState extends State<MarketMarqueeWidget>
                 const Icon(Icons.trending_up,
                     color: Color(0xFF81C784), size: 10),
                 const SizedBox(width: 4),
-                Text(
+                TX(
                   _locationLabel,
                   style: const TextStyle(
                     color: Color(0xFF81C784),
@@ -561,7 +562,7 @@ class _MarketMarqueeWidgetState extends State<MarketMarqueeWidget>
             (_shimmer.value + 0.5).clamp(0.0, 1.0),
           ],
         ).createShader(b),
-        child: const Text('Fetching mandi prices…',
+        child: const TX('Fetching mandi prices…',
             style: TextStyle(color: Colors.white, fontSize: 12,
                 fontWeight: FontWeight.w700, letterSpacing: 0.5)),
       ),
@@ -592,12 +593,12 @@ class _MarketMarqueeWidgetState extends State<MarketMarqueeWidget>
       _infoChip(
         icon: w.rainSoon ? Icons.umbrella_rounded : Icons.wb_sunny_rounded,
         color: w.rainSoon ? const Color(0xFF64B5F6) : const Color(0xFFFFB74D),
-        text: '${w.tempC.round()}°C · ${w.rainOutlook}',
+        text: '${w.tempC.round()}${tr('°C · ')}${w.rainOutlook}',
       ),
       _infoChip(
         icon: Icons.air_rounded,
         color: iconColor,
-        text: 'Wind ${w.windLabel}',
+        text: '${tr('Wind ')}${w.windLabel}',
       ),
     ];
   }
@@ -611,12 +612,12 @@ class _MarketMarqueeWidgetState extends State<MarketMarqueeWidget>
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         Icon(icon, size: 13, color: color),
         const SizedBox(width: 5),
-        Text(text,
+        TX(text,
             style: const TextStyle(color: Color(0xFFE8F5E9),
                 fontSize: 13.5, fontWeight: FontWeight.w700, letterSpacing: 0.2)),
         const Padding(
           padding: EdgeInsets.symmetric(horizontal: 7),
-          child: Text('|',
+          child: TX('|',
               style: TextStyle(color: Color(0xFF2E7D32),
                   fontSize: 15, fontWeight: FontWeight.w100)),
         ),
@@ -648,17 +649,17 @@ class _MarketMarqueeWidgetState extends State<MarketMarqueeWidget>
         ),
         const SizedBox(width: 6),
         // Crop name
-        Text(p.crop,
+        TX(p.crop,
             style: const TextStyle(color: Color(0xFFE8F5E9),
                 fontSize: 14, fontWeight: FontWeight.w800, letterSpacing: 0.3)),
         const SizedBox(width: 5),
         // Modal price
-        Text('₹${p.price.round()}',
+        TX('₹${p.price.round()}',
             style: const TextStyle(color: Colors.white,
                 fontSize: 15, fontWeight: FontWeight.w900)),
         const SizedBox(width: 4),
         // Min–Max
-        Text('(${p.minPrice.round()}–${p.maxPrice.round()})',
+        TX('(${p.minPrice.round()}–${p.maxPrice.round()})',
             style: TextStyle(color: Colors.white.withOpacity(0.45),
                 fontSize: 12, fontWeight: FontWeight.w600)),
         const SizedBox(width: 4),
@@ -670,7 +671,7 @@ class _MarketMarqueeWidgetState extends State<MarketMarqueeWidget>
             borderRadius: BorderRadius.circular(4),
             border: Border.all(color: color.withOpacity(0.4), width: 0.5),
           ),
-          child: Text('$icon ${pct.toStringAsFixed(1)}%',
+          child: TX('$icon ${pct.toStringAsFixed(1)}%',
               style: TextStyle(color: color, fontSize: 12,
                   fontWeight: FontWeight.w800)),
         ),
@@ -678,14 +679,14 @@ class _MarketMarqueeWidgetState extends State<MarketMarqueeWidget>
         if (p.market.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(left: 5),
-            child: Text(p.market,
+            child: TX(p.market,
                 style: TextStyle(color: Colors.white.withOpacity(0.30),
                     fontSize: 12, fontWeight: FontWeight.w500)),
           ),
         // Separator
         const Padding(
           padding: EdgeInsets.symmetric(horizontal: 7),
-          child: Text('|',
+          child: TX('|',
               style: TextStyle(color: Color(0xFF2E7D32),
                   fontSize: 15, fontWeight: FontWeight.w100)),
         ),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../services/diary_service.dart';
 
+import '../widgets/tx.dart';
 // ═══════════════════════════════════════════════════════════════════════════
 //  PERSONAL DIARY — full-screen, chronological log of everything the app
 //  has automatically recorded for this farmer: sensor readings, path
@@ -45,14 +46,14 @@ class _DiaryScreenState extends State<DiaryScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text('Clear Diary', style: TextStyle(fontWeight: FontWeight.w900)),
-        content: const Text('This permanently deletes every recorded entry. This can\'t be undone.'),
+        title: const TX('Clear Diary', style: TextStyle(fontWeight: FontWeight.w900)),
+        content: const TX('This permanently deletes every recorded entry. This can\'t be undone.'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const TX('Cancel')),
           ElevatedButton(
             onPressed: () => Navigator.pop(ctx, true),
             style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white),
-            child: const Text('Clear everything')),
+            child: const TX('Clear everything')),
         ],
       ),
     );
@@ -103,9 +104,9 @@ class _DiaryScreenState extends State<DiaryScreen> {
                 child: const Icon(Icons.arrow_back_rounded, color: Colors.white)),
             const SizedBox(width: 12),
             const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('Personal Diary', style: TextStyle(
+              TX('Personal Diary', style: TextStyle(
                   fontSize: 18, fontWeight: FontWeight.w900, color: Colors.white)),
-              Text('Everything the app has recorded, automatically',
+              TX('Everything the app has recorded, automatically',
                   style: TextStyle(fontSize: 14, color: Colors.white70)),
             ])),
             IconButton(onPressed: _confirmClear,
@@ -153,10 +154,10 @@ class _DiaryScreenState extends State<DiaryScreen> {
                       child: Column(mainAxisSize: MainAxisSize.min, children: [
                         Icon(Icons.menu_book_rounded, size: 48, color: Colors.grey.shade300),
                         const SizedBox(height: 12),
-                        Text('Nothing recorded yet',
+                        TX('Nothing recorded yet',
                             style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: Colors.grey.shade500)),
                         const SizedBox(height: 4),
-                        Text('As you use the app — check soil data, record a path, apply a\n'
+                        TX('As you use the app — check soil data, record a path, apply a\n'
                             'recommendation — it\'ll show up here automatically.',
                             textAlign: TextAlign.center,
                             style: TextStyle(fontSize: 14, color: Colors.grey.shade400, height: 1.5)),
@@ -171,7 +172,7 @@ class _DiaryScreenState extends State<DiaryScreen> {
                         return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                           Padding(
                             padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
-                            child: Text(day, style: const TextStyle(
+                            child: TX(day, style: const TextStyle(
                                 fontSize: 14, fontWeight: FontWeight.w900,
                                 color: _green, letterSpacing: 0.5)),
                           ),
@@ -198,7 +199,7 @@ class _DiaryScreenState extends State<DiaryScreen> {
             borderRadius: BorderRadius.circular(20),
             border: Border.all(color: selected ? color : Colors.grey.shade300),
           ),
-          child: Text(label, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700,
+          child: TX(label, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700,
               color: selected ? Colors.white : Colors.grey.shade600)),
         ),
       ),
@@ -218,17 +219,17 @@ class _DiaryScreenState extends State<DiaryScreen> {
         Container(width: 34, height: 34,
           decoration: BoxDecoration(color: e.category.color.withOpacity(0.10), shape: BoxShape.circle),
           alignment: Alignment.center,
-          child: Text(e.category.emoji, style: const TextStyle(fontSize: 16))),
+          child: TX(e.category.emoji, style: const TextStyle(fontSize: 16))),
         const SizedBox(width: 10),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            Expanded(child: Text(e.title, style: const TextStyle(
+            Expanded(child: TX(e.title, style: const TextStyle(
                 fontSize: 14, fontWeight: FontWeight.w800, color: Color(0xFF1A1A2E)))),
-            Text(e.formattedTime, style: TextStyle(fontSize: 13, color: Colors.grey.shade400)),
+            TX(e.formattedTime, style: TextStyle(fontSize: 13, color: Colors.grey.shade400)),
           ]),
           if (e.detail.isNotEmpty) ...[
             const SizedBox(height: 3),
-            Text(e.detail, style: TextStyle(fontSize: 14, color: Colors.grey.shade600, height: 1.4)),
+            TX(e.detail, style: TextStyle(fontSize: 14, color: Colors.grey.shade600, height: 1.4)),
           ],
         ])),
       ]),

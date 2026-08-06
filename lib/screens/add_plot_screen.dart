@@ -8,6 +8,7 @@ import '../services/api_service.dart';
 import '../widgets/common_widgets.dart';
 import 'map_plot_screen.dart';
 
+import '../widgets/tx.dart';
 class AddPlotScreen extends StatefulWidget {
   final void Function(Map<String, dynamic>?) onComplete;
   final VoidCallback onBack;
@@ -222,7 +223,7 @@ class _AddPlotScreenState extends State<AddPlotScreen> {
                           color: Colors.red, size: 18),
                       const SizedBox(width: 10),
                       Expanded(
-                        child: Text(_error!,
+                        child: TX(_error!,
                             style: TextStyle(
                                 color: Colors.red.shade700, fontSize: 14)),
                       ),
@@ -231,16 +232,16 @@ class _AddPlotScreenState extends State<AddPlotScreen> {
 
                 // ─── Plot Name ───────────────────────────────────────
                 LabeledField(
-                  label: 'Plot Name',
+                  label: tr('Plot Name'),
                   controller: _plotName,
-                  hint: 'e.g. North Wheat Field',
+                  hint: tr('e.g. North Wheat Field'),
                 ),
                 const SizedBox(height: 20),
 
                 // ─── Crop Type ───────────────────────────────────────
                 AutocompleteSearchField(
-                  label: 'Crop Type',
-                  hint: 'Type to search crops...',
+                  label: tr('Crop Type'),
+                  hint: tr('Type to search crops...'),
                   suggestions: commonCrops,
                   onSelected: (v) => setState(() {
                     _cropType = v;
@@ -252,8 +253,8 @@ class _AddPlotScreenState extends State<AddPlotScreen> {
 
                 // ─── Crop Variety ────────────────────────────────────
                 AutocompleteSearchField(
-                  label: 'Crop Variety',
-                  hint: 'Type to search variety...',
+                  label: tr('Crop Variety'),
+                  hint: tr('Type to search variety...'),
                   suggestions: (_cropType.isNotEmpty &&
                           commonVarieties.containsKey(_cropType))
                       ? commonVarieties[_cropType]!
@@ -292,7 +293,7 @@ class _AddPlotScreenState extends State<AddPlotScreen> {
                         const Icon(Icons.calendar_today,
                             size: 18, color: AppColors.textLight),
                         const SizedBox(width: 12),
-                        Text(
+                        TX(
                           DateFormat('dd-MM-yyyy').format(_plantDate),
                           style: const TextStyle(
                               fontWeight: FontWeight.w700,
@@ -319,7 +320,7 @@ class _AddPlotScreenState extends State<AddPlotScreen> {
                 Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   const Padding(
                     padding: EdgeInsets.only(left: 8, bottom: 8),
-                    child: Text('SOIL TYPE',
+                    child: TX('SOIL TYPE',
                         style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900,
                             color: AppColors.textLight, letterSpacing: 1.5)),
                   ),
@@ -338,7 +339,7 @@ class _AddPlotScreenState extends State<AddPlotScreen> {
                             color: AppColors.textDark, fontSize: 15),
                         items: _soilPresets.keys.map((soil) => DropdownMenuItem(
                           value: soil,
-                          child: Text(soil),
+                          child: TX(soil),
                         )).toList(),
                         onChanged: (v) => setState(() => _soilType = v ?? _soilType),
                       ),
@@ -347,7 +348,7 @@ class _AddPlotScreenState extends State<AddPlotScreen> {
                   const SizedBox(height: 6),
                   Padding(
                     padding: const EdgeInsets.only(left: 8),
-                    child: Text(
+                    child: TX(
                       () {
                         final s = _soilPresets[_soilType]!;
                         return 'Sand ${s['sand']}%  ·  Silt ${s['silt']}%  ·  Clay ${s['clay']}%';
@@ -388,7 +389,7 @@ class _AddPlotScreenState extends State<AddPlotScreen> {
                           color: AppColors.primary, size: 16),
                       const SizedBox(width: 8),
                       Text(
-                        'Will sync to server (Farmer #${widget.farmerId})',
+                        '${tr('Will sync to server (Farmer #')}${widget.farmerId})',
                         style: const TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w700,
@@ -399,7 +400,7 @@ class _AddPlotScreenState extends State<AddPlotScreen> {
 
                 // ─── Submit ──────────────────────────────────────────
                 PrimaryButton(
-                  label: 'Draw Plot on Map',
+                  label: tr('Draw Plot on Map'),
                   loading: _loading,
                   icon: Icons.map_outlined,
                   onTap: () {
@@ -565,7 +566,7 @@ class _SpacingSectionState extends State<_SpacingSection> {
                       fontWeight: FontWeight.w900,
                       color: AppColors.textLight,
                       letterSpacing: 1.5)),
-              Text(
+              TX(
                 hasCustom
                     ? '${rowCm.round()} cm rows · ${plantCm.round()} cm plants'
                     : 'Optional — uses crop defaults if blank',
@@ -589,7 +590,7 @@ class _SpacingSectionState extends State<_SpacingSection> {
                 borderRadius: BorderRadius.circular(20),
               ),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Text(_expanded ? 'Hide' : 'Set',
+                TX(_expanded ? 'Hide' : 'Set',
                     style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w800,
@@ -650,7 +651,7 @@ class _SpacingSectionState extends State<_SpacingSection> {
                     const Icon(Icons.auto_fix_high_rounded,
                         size: 12, color: AppColors.primary),
                     const SizedBox(width: 5),
-                    Text('${sug.$1} × ${sug.$2} cm',
+                    Text('${sug.$1} × ${sug.$2}${tr(' cm')}',
                         style: const TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w800,
@@ -664,7 +665,7 @@ class _SpacingSectionState extends State<_SpacingSection> {
             // Row spacing + Plant spacing inputs
             Row(children: [
               Expanded(child: _SpacingInput(
-                label: 'Row Gap',
+                label: tr('Row Gap'),
                 hint: '${sug.$1}',
                 icon: Icons.swap_vert_rounded,
                 controller: _rowCtrl,
@@ -672,7 +673,7 @@ class _SpacingSectionState extends State<_SpacingSection> {
               )),
               const SizedBox(width: 14),
               Expanded(child: _SpacingInput(
-                label: 'Plant Gap',
+                label: tr('Plant Gap'),
                 hint: '${sug.$2}',
                 icon: Icons.swap_horiz_rounded,
                 controller: _plantCtrl,
@@ -694,7 +695,7 @@ class _SpacingSectionState extends State<_SpacingSection> {
                   size: 12, color: Colors.grey.shade400),
               const SizedBox(width: 6),
               Expanded(
-                child: Text(
+                child: TX(
                   'Enter spacing in centimetres. '
                   'This makes the field animation match your actual farm layout.',
                   style: TextStyle(
@@ -736,7 +737,7 @@ class _SpacingInput extends StatelessWidget {
         child: Row(children: [
           Icon(icon, size: 13, color: AppColors.textLight),
           const SizedBox(width: 4),
-          Text(label,
+          TX(label,
               style: const TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w800,
@@ -814,7 +815,7 @@ class _SpacingPreviewBar extends StatelessWidget {
     const rowStep = previewH / (rows + 1);
 
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text('Preview  (${rowCm.round()} cm × ${plantCm.round()} cm)',
+      Text('${tr('Preview  (')}${rowCm.round()}${tr(' cm × ')}${plantCm.round()}${tr(' cm)')}',
           style: TextStyle(
               fontSize: 12,
               color: Colors.grey.shade400,
@@ -828,7 +829,7 @@ class _SpacingPreviewBar extends StatelessWidget {
           borderRadius: BorderRadius.circular(10),
           border: Border.all(color: Colors.grey.shade200),
         ),
-        child: CustomPaint(
+        child: const CustomPaint(
           painter: _DotGridPainter(
               cols: cols, rows: rows,
               colStep: colStep, rowStep: rowStep, dotR: dotR),

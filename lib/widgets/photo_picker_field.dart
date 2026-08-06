@@ -5,6 +5,7 @@ import 'package:image_picker/image_picker.dart';
 import '../constants/app_constants.dart';
 import '../services/api_service.dart' show ApiService, WarehouseManagerService;
 
+import 'tx.dart';
 // ═══════════════════════════════════════════════════════════════════════════
 //  PHOTO PICKER FIELD
 //
@@ -164,18 +165,18 @@ class _PhotoPickerFieldState extends State<PhotoPickerField> {
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           ListTile(
             leading: const Icon(Icons.photo_camera_outlined, color: AppColors.primary),
-            title: const Text('Take a photo'),
+            title: const TX('Take a photo'),
             onTap: () => Navigator.pop(context, ImageSource.camera),
           ),
           ListTile(
             leading: const Icon(Icons.photo_library_outlined, color: AppColors.primary),
-            title: const Text('Choose from gallery'),
+            title: const TX('Choose from gallery'),
             onTap: () => Navigator.pop(context, ImageSource.gallery),
           ),
           if (widget.value.hasImage)
             ListTile(
               leading: const Icon(Icons.delete_outline_rounded, color: Colors.red),
-              title: const Text('Remove photo', style: TextStyle(color: Colors.red)),
+              title: const TX('Remove photo', style: TextStyle(color: Colors.red)),
               onTap: () => Navigator.pop(context, null),
             ),
           const SizedBox(height: 8),
@@ -207,7 +208,7 @@ class _PhotoPickerFieldState extends State<PhotoPickerField> {
     ));
     if (result.s3Key == null && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(result.error ?? 'Photo upload failed — it will show here, but won\'t be saved.'),
+        content: TX(result.error ?? 'Photo upload failed — it will show here, but won\'t be saved.'),
         backgroundColor: Colors.red.shade700,
         duration: const Duration(seconds: 6),
       ));
@@ -278,7 +279,7 @@ class _PhotoPickerFieldState extends State<PhotoPickerField> {
     child: Column(mainAxisSize: MainAxisSize.min, children: [
       Icon(widget.placeholderIcon, size: 26, color: Colors.grey.shade400),
       const SizedBox(height: 6),
-      Text(widget.placeholderLabel, style: TextStyle(fontSize: 12, color: Colors.grey.shade400, fontWeight: FontWeight.w600)),
+      TX(widget.placeholderLabel, style: TextStyle(fontSize: 12, color: Colors.grey.shade400, fontWeight: FontWeight.w600)),
     ]),
   );
 }
@@ -367,7 +368,7 @@ class PhotoDisplay extends StatelessWidget {
     ),
     alignment: Alignment.center,
     child: (shape == PhotoFieldShape.circle && initials != null && initials!.isNotEmpty)
-        ? Text(initials!, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: AppColors.primary))
+        ? TX(initials!, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: AppColors.primary))
         : Icon(placeholderIcon, size: shape == PhotoFieldShape.circle ? 20 : 34, color: AppColors.primary.withOpacity(0.5)),
   );
 }

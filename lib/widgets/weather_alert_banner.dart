@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import '../services/weather_service.dart';
 
+import 'tx.dart';
 // ═══════════════════════════════════════════════════════════════════════════
 //  WEATHER ALERT BANNER
 //
@@ -100,12 +101,12 @@ class _WeatherAlertBannerState extends State<WeatherAlertBanner>
 
     // 0 — Thunderstorm
     if (w.condition == WeatherCondition.thunderstorm) {
-      found.add(const _WeatherAlert(
+      found.add(_WeatherAlert(
         icon: '⛈️',
         title: 'Thunderstorm Warning',
-        message: 'Severe thunderstorm. Stay indoors, secure farm equipment '
-            'and livestock. Do not work in open fields.',
-        bg: Color(0xFF311B92), accent: Color(0xFFCE93D8), priority: 0,
+        message: tr('Severe thunderstorm. Stay indoors, secure farm equipment '
+            'and livestock. Do not work in open fields.'),
+        bg: const Color(0xFF311B92), accent: const Color(0xFFCE93D8), priority: 0,
       ));
     }
 
@@ -114,8 +115,8 @@ class _WeatherAlertBannerState extends State<WeatherAlertBanner>
       found.add(_WeatherAlert(
         icon: '🌀',
         title: 'Cyclone / Severe Gale Warning',
-        message: 'Wind ${w.windSpeedMs.toStringAsFixed(0)} m/s — '
-            'extreme danger. Evacuate livestock to shelter immediately.',
+        message: tr('Wind ${w.windSpeedMs.toStringAsFixed(0)} m/s — '
+            'extreme danger. Evacuate livestock to shelter immediately.'),
         bg: const Color(0xFFB71C1C), accent: const Color(0xFFFF8A80),
         priority: 1,
       ));
@@ -127,8 +128,8 @@ class _WeatherAlertBannerState extends State<WeatherAlertBanner>
       found.add(_WeatherAlert(
         icon: '🌧️',
         title: 'Heavy Rain Alert',
-        message: '${mm.toStringAsFixed(1)} mm/hr rainfall. Risk of '
-            'waterlogging and soil erosion. Delay fertiliser application.',
+        message: tr('${mm.toStringAsFixed(1)} mm/hr rainfall. Risk of '
+            'waterlogging and soil erosion. Delay fertiliser application.'),
         bg: const Color(0xFF0D47A1), accent: const Color(0xFF82B1FF),
         priority: 2,
       ));
@@ -139,8 +140,8 @@ class _WeatherAlertBannerState extends State<WeatherAlertBanner>
       found.add(_WeatherAlert(
         icon: '🔥',
         title: 'Extreme Heat Warning',
-        message: '${w.tempC.round()}°C — severe crop stress risk. '
-            'Double irrigation frequency. Avoid field work 11 am–4 pm.',
+        message: tr('${w.tempC.round()}°C — severe crop stress risk. '
+            'Double irrigation frequency. Avoid field work 11 am–4 pm.'),
         bg: const Color(0xFFBF360C), accent: const Color(0xFFFF8A65),
         priority: 3,
       ));
@@ -151,8 +152,8 @@ class _WeatherAlertBannerState extends State<WeatherAlertBanner>
       found.add(_WeatherAlert(
         icon: '🥶',
         title: 'Frost Warning',
-        message: '${w.tempC.round()}°C — frost risk tonight. '
-            'Cover sensitive crops immediately. Protect seedlings.',
+        message: tr('${w.tempC.round()}°C — frost risk tonight. '
+            'Cover sensitive crops immediately. Protect seedlings.'),
         bg: const Color(0xFF006064), accent: const Color(0xFF80DEEA),
         priority: 4,
       ));
@@ -163,8 +164,8 @@ class _WeatherAlertBannerState extends State<WeatherAlertBanner>
       found.add(_WeatherAlert(
         icon: '💨',
         title: 'Strong Wind Advisory',
-        message: 'Wind ${w.windSpeedMs.toStringAsFixed(1)} m/s — '
-            'risk of lodging. Do not spray pesticides or irrigate.',
+        message: tr('Wind ${w.windSpeedMs.toStringAsFixed(1)} m/s — '
+            'risk of lodging. Do not spray pesticides or irrigate.'),
         bg: const Color(0xFF263238), accent: const Color(0xFFB0BEC5),
         priority: 5,
       ));
@@ -172,8 +173,8 @@ class _WeatherAlertBannerState extends State<WeatherAlertBanner>
       found.add(_WeatherAlert(
         icon: '🌬️',
         title: 'Moderate Wind Warning',
-        message: 'Wind ${w.windSpeedMs.toStringAsFixed(1)} m/s — '
-            'avoid pesticide spraying. Secure irrigation pipes.',
+        message: tr('Wind ${w.windSpeedMs.toStringAsFixed(1)} m/s — '
+            'avoid pesticide spraying. Secure irrigation pipes.'),
         bg: const Color(0xFF37474F), accent: const Color(0xFFCFD8DC),
         priority: 5,
       ));
@@ -181,12 +182,12 @@ class _WeatherAlertBannerState extends State<WeatherAlertBanner>
 
     // 6 — Light rain
     if (w.condition == WeatherCondition.rain && mm <= 10) {
-      found.add(const _WeatherAlert(
+      found.add(_WeatherAlert(
         icon: '🌦️',
         title: 'Rain in Your Area',
-        message: 'Rainfall detected. Consider delaying irrigation, '
-            'spraying, and harvesting operations.',
-        bg: Color(0xFF1565C0), accent: Color(0xFF90CAF9),
+        message: tr('Rainfall detected. Consider delaying irrigation, '
+            'spraying, and harvesting operations.'),
+        bg: const Color(0xFF1565C0), accent: const Color(0xFF90CAF9),
         priority: 6,
       ));
     }
@@ -196,8 +197,8 @@ class _WeatherAlertBannerState extends State<WeatherAlertBanner>
       found.add(_WeatherAlert(
         icon: '☀️',
         title: 'High Temperature Alert',
-        message: '${w.tempC.round()}°C — ensure adequate soil moisture. '
-            'Mulch to retain water. Watch for heat stress signs.',
+        message: tr('${w.tempC.round()}°C — ensure adequate soil moisture. '
+            'Mulch to retain water. Watch for heat stress signs.'),
         bg: const Color(0xFFE65100), accent: const Color(0xFFFFCC80),
         priority: 7,
       ));
@@ -208,8 +209,8 @@ class _WeatherAlertBannerState extends State<WeatherAlertBanner>
       found.add(_WeatherAlert(
         icon: '❄️',
         title: 'Cold Temperature Alert',
-        message: '${w.tempC.round()}°C — cold stress possible for warm-season '
-            'crops. Delay transplanting. Monitor for root damage.',
+        message: tr('${w.tempC.round()}°C — cold stress possible for warm-season '
+            'crops. Delay transplanting. Monitor for root damage.'),
         bg: const Color(0xFF01579B), accent: const Color(0xFFB3E5FC),
         priority: 8,
       ));
@@ -219,12 +220,12 @@ class _WeatherAlertBannerState extends State<WeatherAlertBanner>
     if (w.cloudCoverPct > 88 &&
         w.condition != WeatherCondition.rain &&
         w.condition != WeatherCondition.thunderstorm) {
-      found.add(const _WeatherAlert(
+      found.add(_WeatherAlert(
         icon: '☁️',
         title: 'Heavy Overcast',
-        message: 'Very low light — photosynthesis reduced. '
-            'Avoid fungicide spraying. Monitor for fungal disease pressure.',
-        bg: Color(0xFF546E7A), accent: Color(0xFFECEFF1),
+        message: tr('Very low light — photosynthesis reduced. '
+            'Avoid fungicide spraying. Monitor for fungal disease pressure.'),
+        bg: const Color(0xFF546E7A), accent: const Color(0xFFECEFF1),
         priority: 9,
       ));
     }
@@ -236,8 +237,8 @@ class _WeatherAlertBannerState extends State<WeatherAlertBanner>
       found.add(_WeatherAlert(
         icon: '💧',
         title: 'High Humidity Alert',
-        message: '${w.humidity}% humidity — high risk of fungal and '
-            'bacterial disease. Inspect crops for blight and mildew.',
+        message: tr('${w.humidity}% humidity — high risk of fungal and '
+            'bacterial disease. Inspect crops for blight and mildew.'),
         bg: const Color(0xFF00695C), accent: const Color(0xFF80CBC4),
         priority: 10,
       ));
@@ -250,8 +251,8 @@ class _WeatherAlertBannerState extends State<WeatherAlertBanner>
       found.add(_WeatherAlert(
         icon: '🏜️',
         title: 'Drought Risk Advisory',
-        message: '${w.tempC.round()}°C, ${w.humidity}% humidity — '
-            'drought stress risk. Prioritise irrigation. Check soil moisture.',
+        message: tr('${w.tempC.round()}°C, ${w.humidity}% humidity — '
+            'drought stress risk. Prioritise irrigation. Check soil moisture.'),
         bg: const Color(0xFF4E342E), accent: const Color(0xFFBCAAA4),
         priority: 11,
       ));
@@ -358,7 +359,7 @@ class _WeatherAlertBannerState extends State<WeatherAlertBanner>
                           horizontal: 12, vertical: 11),
                       child: Row(children: [
                         // Icon
-                        Text(alert.icon,
+                        TX(alert.icon,
                             style: const TextStyle(fontSize: 24)),
                         const SizedBox(width: 10),
                         // Title + message
@@ -369,7 +370,7 @@ class _WeatherAlertBannerState extends State<WeatherAlertBanner>
                               children: [
                             Row(children: [
                               Expanded(
-                                child: Text(alert.title,
+                                child: TX(alert.title,
                                     style: TextStyle(
                                         color: alert.accent,
                                         fontWeight: FontWeight.w900,
@@ -396,7 +397,7 @@ class _WeatherAlertBannerState extends State<WeatherAlertBanner>
                                 ),
                             ]),
                             const SizedBox(height: 3),
-                            Text(alert.message,
+                            TX(alert.message,
                                 style: TextStyle(
                                     color: alert.accent.withOpacity(0.82),
                                     fontSize: 14,

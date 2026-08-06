@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import '../services/chat_service.dart';
 
+import '../widgets/tx.dart';
 // ═══════════════════════════════════════════════════════════════════════════
 //  CHAT THREAD SCREEN
 //
@@ -199,7 +200,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     } else {
       _inputCtrl.text = text; // don't lose what they typed
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(result.error ?? 'Message failed to send.'),
+          content: TX(result.error ?? 'Message failed to send.'),
           backgroundColor: Colors.red));
     }
   }
@@ -215,7 +216,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
         backgroundColor: _purple,
         foregroundColor: Colors.white,
         elevation: 0,
-        title: Text(title.isEmpty ? 'Chat' : title,
+        title: TX(title.isEmpty ? 'Chat' : title,
             style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
       ),
       body: _loadingRoom
@@ -225,8 +226,8 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
               : Column(children: [
                   Expanded(
                     child: _messages.isEmpty
-                        ? Center(
-                            child: Text('No messages yet — say hello 👋',
+                        ? const Center(
+                            child: TX('No messages yet — say hello 👋',
                                 style: TextStyle(
                                     color: Colors.black45, fontSize: 14)))
                         : ListView.builder(
@@ -246,7 +247,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
     if (_typingUserName == null || _typingUserName!.isEmpty) return null;
     return Padding(
       padding: const EdgeInsets.fromLTRB(18, 0, 18, 6),
-      child: Text('${_typingUserName!} is typing…',
+      child: Text('${_typingUserName!}${tr(' is typing…')}',
           style: const TextStyle(
               fontSize: 12.5, color: Colors.black45, fontStyle: FontStyle.italic)),
     );
@@ -256,9 +257,9 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
         child: Padding(
           padding: const EdgeInsets.all(24),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const Text('💬', style: TextStyle(fontSize: 40)),
+            const TX('💬', style: TextStyle(fontSize: 40)),
             const SizedBox(height: 10),
-            Text(_roomError!,
+            TX(_roomError!,
                 textAlign: TextAlign.center,
                 style: const TextStyle(fontSize: 14, color: Colors.black54)),
             const SizedBox(height: 14),
@@ -266,7 +267,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
                 onPressed: _resolveRoom,
                 style: ElevatedButton.styleFrom(
                     backgroundColor: _purple, foregroundColor: Colors.white),
-                child: const Text('Retry')),
+                child: const TX('Retry')),
           ]),
         ),
       );
@@ -303,14 +304,14 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
           if (!mine)
             Padding(
                 padding: const EdgeInsets.only(bottom: 3),
-                child: Text(m.senderName.isEmpty ? 'Them' : m.senderName,
+                child: TX(m.senderName.isEmpty ? 'Them' : m.senderName,
                     style: TextStyle(
                         fontSize: 11.5,
                         fontWeight: FontWeight.w800,
                         color: _purple.withOpacity(0.8)))),
-          Text(m.content, style: TextStyle(fontSize: 14.5, color: fg, height: 1.3)),
+          TX(m.content, style: TextStyle(fontSize: 14.5, color: fg, height: 1.3)),
           const SizedBox(height: 4),
-          Text(_timeLabel(m.createdAt),
+          TX(_timeLabel(m.createdAt),
               style: TextStyle(
                   fontSize: 10.5,
                   color: mine ? Colors.white70 : Colors.black38)),
@@ -345,7 +346,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
                 textCapitalization: TextCapitalization.sentences,
                 onChanged: (_) => _socket?.notifyKeystroke(),
                 decoration: InputDecoration(
-                  hintText: 'Message...',
+                  hintText: tr('Message...'),
                   filled: true,
                   fillColor: const Color(0xFFF5F5F5),
                   contentPadding: const EdgeInsets.symmetric(

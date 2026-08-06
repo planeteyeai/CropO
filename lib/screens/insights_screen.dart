@@ -2,11 +2,14 @@ import 'dart:convert';
 import 'dart:developer' as dev;
 import 'dart:math' show Random, pi, sin, cos, min, max;
 import 'package:flutter/material.dart';
+import 'package:flutter_map/flutter_map.dart';
+import 'package:latlong2/latlong.dart' hide Path;
 import 'package:http/http.dart' as http;
 import '../constants/app_strings.dart';
 import 'package:fl_chart/fl_chart.dart';
 import '../constants/app_constants.dart';
 import '../config/app_env.dart';
+import '../utils/map_tile_provider.dart';
 import '../services/weather_service.dart';
 import '../services/plot_layer_api.dart';
 import '../services/soil_param_api.dart';
@@ -18,6 +21,7 @@ import 'ai_recommendation_centre.dart';
 import 'alert_feed_screen.dart' show ActionableAlert;
 import 'market_storage_screen.dart';
 
+import '../widgets/tx.dart';
 // ── Global applied-recommendations store (survives panel navigation) ────────
 // Key = recommendation title. Value = applied timestamp string.
 final Map<String, String> appliedRecommendations = {};
@@ -917,14 +921,14 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
         child: Column(crossAxisAlignment: CrossAxisAlignment.start,
             children: [
           Row(children: [
-            const Text('🏭', style: TextStyle(fontSize: 28)),
+            const TX('🏭', style: TextStyle(fontSize: 28)),
             const SizedBox(width: 12),
             Expanded(child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(AppStrings.of(context).findNearbyStorage,
                   style: const TextStyle(fontSize: 16,
                       fontWeight: FontWeight.w900, color: Colors.white)),
-              const Text('Warehouses, cold storage & mandis near your field',
+              const TX('Warehouses, cold storage & mandis near your field',
                   style: TextStyle(fontSize: 13,
                       color: Colors.white60, fontWeight: FontWeight.w500)),
             ])),
@@ -958,9 +962,9 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
                 border: Border.all(color: Colors.white24),
               ),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Text(icons[i], style: const TextStyle(fontSize: 13)),
+                TX(icons[i], style: const TextStyle(fontSize: 13)),
                 const SizedBox(width: 4),
-                Text(cats[i], style: const TextStyle(
+                TX(cats[i], style: const TextStyle(
                     fontSize: 12, fontWeight: FontWeight.w700,
                     color: Colors.white)),
               ]),
@@ -979,7 +983,7 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
       child: SlideTransition(
         position: _slideAnims[idx],
         child: Row(children: [
-          Text(title, style: const TextStyle(fontSize: 16,
+          TX(title, style: const TextStyle(fontSize: 16,
               fontWeight: FontWeight.w900, color: AppColors.textDark)),
           if (sub.isNotEmpty) ...[
             const SizedBox(width: 8),
@@ -989,7 +993,7 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
                 color: AppColors.greenLight,
                 borderRadius: BorderRadius.circular(10),
               ),
-              child: Text(sub, style: const TextStyle(fontSize: 12,
+              child: TX(sub, style: const TextStyle(fontSize: 12,
                   fontWeight: FontWeight.w700, color: AppColors.primary,
                   letterSpacing: 0.3)),
             ),
@@ -1035,16 +1039,16 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
                   color: color.withOpacity(0.10),
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: Center(child: Text(rec['icon'] as String,
+                child: Center(child: TX(rec['icon'] as String,
                     style: const TextStyle(fontSize: 20))),
               ),
               const SizedBox(width: 12),
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(rec['title'] as String, style: const TextStyle(
+                TX(rec['title'] as String, style: const TextStyle(
                     fontSize: 14, fontWeight: FontWeight.w800,
                     color: AppColors.textDark)),
                 const SizedBox(height: 3),
-                Text(rec['text'] as String, style: const TextStyle(
+                TX(rec['text'] as String, style: const TextStyle(
                     fontSize: 13, fontWeight: FontWeight.w500,
                     color: AppColors.textMedium, height: 1.4),
                     maxLines: 2, overflow: TextOverflow.ellipsis),
@@ -1057,7 +1061,7 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
                     color: color.withOpacity(0.10),
                     borderRadius: BorderRadius.circular(8),
                   ),
-                  child: Text((rec['priority'] as String).toUpperCase(),
+                  child: TX((rec['priority'] as String).toUpperCase(),
                       style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900,
                           color: color, letterSpacing: 0.5)),
                 ),
@@ -1114,11 +1118,11 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
         Row(children: [
           const Icon(Icons.water_drop_rounded, size: 16, color: Color(0xFF0288D1)),
           const SizedBox(width: 6),
-          const Text('Root-Zone Moisture · Last 7 Days',
+          const TX('Root-Zone Moisture · Last 7 Days',
               style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Color(0xFF0288D1))),
           const Spacer(),
           if (stack.isNotEmpty)
-            Text('${stack.last.soilMoisture.toStringAsFixed(0)}% today',
+            Text('${stack.last.soilMoisture.toStringAsFixed(0)}${tr('% today')}',
                 style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Colors.black54)),
         ]),
         const SizedBox(height: 12),
@@ -1230,16 +1234,16 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          Text(emoji, style: const TextStyle(fontSize: 15)),
+          TX(emoji, style: const TextStyle(fontSize: 15)),
           const SizedBox(width: 6),
-          Expanded(child: Text(title, style: const TextStyle(
+          Expanded(child: TX(title, style: const TextStyle(
               fontSize: 13, fontWeight: FontWeight.w700, color: Color(0xFF1B1B1B)))),
         ]),
         const SizedBox(height: 6),
         if (!hasData)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 24),
-            child: Center(child: Text('No live reading yet',
+            child: Center(child: TX('No live reading yet',
                 style: TextStyle(fontSize: 12, color: Colors.grey, fontStyle: FontStyle.italic))),
           )
         else ...[
@@ -1248,7 +1252,7 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
             child: Stack(alignment: Alignment.bottomCenter, children: [
               SizedBox(width: 118, height: 68,
                   child: CustomPaint(painter: _NpkSpeedometerPainter(
-                      value: value!, maxScale: max, optLow: optLow, optHigh: optHigh))),
+                      value: value, maxScale: max, optLow: optLow, optHigh: optHigh))),
               Positioned(
                 top: 4, right: 4,
                 child: Icon(inRange ? Icons.check_circle_rounded : Icons.error_outline_rounded,
@@ -1257,7 +1261,7 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
             ]),
           ),
           const SizedBox(height: 4),
-          Text('${value!.toStringAsFixed(1)}$unit', textAlign: TextAlign.center,
+          TX('${value.toStringAsFixed(1)}$unit', textAlign: TextAlign.center,
               style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: Color(0xFF1B1B1B))),
         ],
       ]),
@@ -1285,20 +1289,20 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          Text(emoji, style: const TextStyle(fontSize: 15)),
+          TX(emoji, style: const TextStyle(fontSize: 15)),
           const SizedBox(width: 6),
-          Expanded(child: Text(title, style: const TextStyle(
+          Expanded(child: TX(title, style: const TextStyle(
               fontSize: 13, fontWeight: FontWeight.w700, color: Color(0xFF1B1B1B)))),
         ]),
         const SizedBox(height: 2),
         if (latest != null)
-          Text('${latest.toStringAsFixed(latest < 10 ? 2 : 1)}$unit',
+          TX('${latest.toStringAsFixed(latest < 10 ? 2 : 1)}$unit',
               style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: color)),
         const SizedBox(height: 6),
         if (!hasData)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 20),
-            child: Center(child: Text('Not enough data yet',
+            child: Center(child: TX('Not enough data yet',
                 style: TextStyle(fontSize: 12, color: Colors.grey, fontStyle: FontStyle.italic))),
           )
         else
@@ -1342,7 +1346,7 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
         ),
       ),
       const SizedBox(width: 5),
-      Text(label,
+      TX(label,
           style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: color.withOpacity(0.85))),
     ],
   );
@@ -1401,12 +1405,12 @@ class _RecommendationDetailSheet extends StatelessWidget {
                   color: color.withOpacity(0.12),
                   borderRadius: BorderRadius.circular(14),
                 ),
-                child: Center(child: Text(rec['icon'] as String,
+                child: Center(child: TX(rec['icon'] as String,
                     style: const TextStyle(fontSize: 24))),
               ),
               const SizedBox(width: 14),
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(rec['title'] as String,
+                TX(rec['title'] as String,
                     style: const TextStyle(fontSize: 17,
                         fontWeight: FontWeight.w900, color: AppColors.textDark)),
                 const SizedBox(height: 3),
@@ -1416,7 +1420,7 @@ class _RecommendationDetailSheet extends StatelessWidget {
                     color: color.withOpacity(0.10),
                     borderRadius: BorderRadius.circular(8),
                   ),
-                  child: Text(
+                  child: TX(
                     _priorityLabel[priority] ?? priority.toUpperCase(),
                     style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900,
                         color: color, letterSpacing: 0.4),
@@ -1458,7 +1462,7 @@ class _RecommendationDetailSheet extends StatelessWidget {
                     borderRadius: BorderRadius.circular(14),
                     border: Border.all(color: color.withOpacity(0.15)),
                   ),
-                  child: Text(detail,
+                  child: TX(detail,
                       style: const TextStyle(fontSize: 14,
                           fontWeight: FontWeight.w500,
                           color: AppColors.textDark, height: 1.6)),
@@ -1480,7 +1484,7 @@ class _RecommendationDetailSheet extends StatelessWidget {
                     borderRadius: BorderRadius.circular(14),
                     border: Border.all(color: color.withOpacity(0.20)),
                   ),
-                  child: Text(action,
+                  child: TX(action,
                       style: const TextStyle(fontSize: 14,
                           fontWeight: FontWeight.w600,
                           color: AppColors.textDark, height: 1.55)),
@@ -1513,7 +1517,7 @@ class _RecommendationDetailSheet extends StatelessWidget {
   }
 
   Widget _sectionTitle(String text, Color color) => Row(children: [
-    Text(text, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900,
+    TX(text, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900,
         color: color)),
   ]);
 }
@@ -1590,10 +1594,10 @@ class _RootMoistureGardenState extends State<_RootMoistureGarden> with TickerPro
                   ),
                 )),
                 const SizedBox(height: 4),
-                Text(day?.shortLabel ?? '--',
+                TX(day?.shortLabel ?? '--',
                     style: TextStyle(fontSize: 10.5, fontWeight: isToday ? FontWeight.w800 : FontWeight.w600,
                         color: isToday ? const Color(0xFF0288D1) : Colors.grey.shade600)),
-                Text(day != null ? '${day.soilMoisture.toStringAsFixed(0)}%' : '—',
+                TX(day != null ? '${day.soilMoisture.toStringAsFixed(0)}%' : '—',
                     style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800,
                         color: day == null ? Colors.grey.shade400 : const Color(0xFF01579B))),
               ]));
@@ -2020,11 +2024,11 @@ class _SummaryPoints extends StatelessWidget {
             margin: const EdgeInsets.only(top: 1, right: 4),
             decoration: const BoxDecoration(
               color: Color(0x22000000), shape: BoxShape.circle),
-            child: Center(child: Text('${e.key + 1}',
+            child: Center(child: TX('${e.key + 1}',
                 style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w900,
                     color: Colors.black54))),
           ),
-          Expanded(child: Text(e.value,
+          Expanded(child: TX(e.value,
               maxLines: 2, overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600,
                   color: Color(0xCC000000), height: 1.3))),
@@ -2141,11 +2145,11 @@ class _PremiumFieldCardState extends State<_PremiumFieldCard>
                       ),
                     ),
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                      Text(d['label'] as String, style: TextStyle(
+                      TX(d['label'] as String, style: TextStyle(
                           fontSize: 12, fontWeight: FontWeight.w700,
                           color: color, letterSpacing: 0.8)),
                       const SizedBox(height: 2),
-                      Text(d['title'] as String, style: const TextStyle(
+                      TX(d['title'] as String, style: const TextStyle(
                           fontSize: 15, fontWeight: FontWeight.w900,
                           color: AppColors.textDark, height: 1.2)),
                     ]),
@@ -2175,13 +2179,13 @@ class _PremiumFieldCardState extends State<_PremiumFieldCard>
                               borderRadius: BorderRadius.circular(8),
                               border: Border.all(color: statusColor.withOpacity(0.3)),
                             ),
-                            child: Text(status, style: TextStyle(
+                            child: TX(status, style: TextStyle(
                                 fontSize: 12, fontWeight: FontWeight.w900,
                                 color: statusColor, letterSpacing: 0.6)),
                           ),
                         const SizedBox(height: 4),
                         Row(children: [
-                          Text('Deep dive', style: TextStyle(fontSize: 12, color: color, fontWeight: FontWeight.w700)),
+                          TX('Deep dive', style: TextStyle(fontSize: 12, color: color, fontWeight: FontWeight.w700)),
                           const SizedBox(width: 2),
                           Icon(Icons.arrow_forward_ios_rounded, size: 9, color: color),
                         ]),
@@ -2270,13 +2274,13 @@ class _InlineRecommendationBannerState extends State<_InlineRecommendationBanner
         Container(
           width: 28, height: 28,
           decoration: BoxDecoration(color: color.withOpacity(0.12), shape: BoxShape.circle),
-          child: Center(child: Text(widget.rec['icon'] as String,
+          child: Center(child: TX(widget.rec['icon'] as String,
               style: const TextStyle(fontSize: 15))),
         ),
         const SizedBox(width: 10),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            Text(widget.rec['title'] as String, style: TextStyle(
+            TX(widget.rec['title'] as String, style: TextStyle(
                 fontSize: 14, fontWeight: FontWeight.w800,
                 color: applied ? const Color(0xFF2E7D32) : color,
                 decoration: applied ? TextDecoration.lineThrough : null)),
@@ -2287,7 +2291,7 @@ class _InlineRecommendationBannerState extends State<_InlineRecommendationBanner
                 decoration: BoxDecoration(
                     color: const Color(0xFF2E7D32).withOpacity(0.12),
                     borderRadius: BorderRadius.circular(5)),
-                child: const Text('APPLIED', style: TextStyle(
+                child: const TX('APPLIED', style: TextStyle(
                     fontSize: 11, fontWeight: FontWeight.w900,
                     color: Color(0xFF2E7D32), letterSpacing: 0.5)),
               )
@@ -2296,12 +2300,12 @@ class _InlineRecommendationBannerState extends State<_InlineRecommendationBanner
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                 decoration: BoxDecoration(
                     color: color.withOpacity(0.12), borderRadius: BorderRadius.circular(5)),
-                child: Text(priority, style: TextStyle(
+                child: TX(priority, style: TextStyle(
                     fontSize: 11, fontWeight: FontWeight.w900, color: color, letterSpacing: 0.5)),
               ),
           ]),
           const SizedBox(height: 3),
-          Text(widget.rec['text'] as String, style: TextStyle(
+          TX(widget.rec['text'] as String, style: TextStyle(
               fontSize: 13, fontWeight: FontWeight.w500,
               color: applied ? AppColors.textLight : AppColors.textMedium,
               height: 1.4),
@@ -2693,7 +2697,7 @@ class _WeatherPainter extends CustomPainter {
       final rayPaint = Paint()..color = const Color(0xFFFFF176).withOpacity(sunOpacity * 0.6)..strokeWidth = 2..strokeCap = StrokeCap.round..style = PaintingStyle.stroke;
       for (var i = 0; i < 8; i++) {
         final angle = i * pi / 4 + wave * pi * 0.5;
-        final inner = sunR + 4;
+        const inner = sunR + 4;
         final outer = sunR + 12 + sin(wave * pi * 2 + i) * 3;
         canvas.drawLine(
           Offset(sunX + cos(angle) * inner, sunY + sin(angle) * inner),
@@ -2925,11 +2929,11 @@ class _WeatherTempChartState extends State<_WeatherTempChart>
                 const Icon(Icons.location_on_rounded,
                     size: 14, color: Color(0xFF2E7D32)),
                 const SizedBox(width: 4),
-                const Text('Farm',
+                const TX('Farm',
                     style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700,
                         color: Color(0xFF2E7D32))),
                 const Spacer(),
-                Text(
+                TX(
                   _dateLabel(),
                   style: const TextStyle(fontSize: 14,
                       color: Color(0xFF9E9E9E), fontWeight: FontWeight.w500),
@@ -2944,7 +2948,7 @@ class _WeatherTempChartState extends State<_WeatherTempChart>
 
             // ── Big temperature ───────────────────────────────────────────
             Center(
-              child: Text(
+              child: TX(
                 w != null ? '${w.tempC.round()}°C' : '--°C',
                 style: const TextStyle(
                   fontSize: 64,
@@ -2960,7 +2964,7 @@ class _WeatherTempChartState extends State<_WeatherTempChart>
 
             // ── Condition label ───────────────────────────────────────────
             Center(
-              child: Text(
+              child: TX(
                 _condLabel(w),
                 style: const TextStyle(
                   fontSize: 14, fontWeight: FontWeight.w800,
@@ -2973,7 +2977,7 @@ class _WeatherTempChartState extends State<_WeatherTempChart>
               const SizedBox(height: 4),
               Center(
                 child: Text(
-                  'Real feel ${w.feelsLikeC.round()}°C',
+                  '${tr('Real feel ')}${w.feelsLikeC.round()}${tr('°C')}',
                   style: const TextStyle(fontSize: 14,
                       color: Color(0xFF9E9E9E), fontWeight: FontWeight.w400),
                 ),
@@ -3031,10 +3035,10 @@ class _WeatherTempChartState extends State<_WeatherTempChart>
                         blurRadius: 8)],
                   ),
                   child: Row(children: [
-                    const Text('🌾', style: TextStyle(fontSize: 24)),
+                    const TX('🌾', style: TextStyle(fontSize: 24)),
                     const SizedBox(width: 12),
                     Expanded(
-                      child: Text(_farmTip(w),
+                      child: TX(_farmTip(w),
                           style: const TextStyle(fontSize: 14,
                               fontWeight: FontWeight.w500,
                               color: Color(0xFF424242), height: 1.5)),
@@ -3049,7 +3053,7 @@ class _WeatherTempChartState extends State<_WeatherTempChart>
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Row(children: [
-                Text('${_tabs[_tabIdx]} Forecast',
+                Text('${_tabs[_tabIdx]}${tr(' Forecast')}',
                     style: const TextStyle(fontSize: 15,
                         fontWeight: FontWeight.w800, color: Color(0xFF1A1A1A))),
                 const Spacer(),
@@ -3077,7 +3081,7 @@ class _WeatherTempChartState extends State<_WeatherTempChart>
                               : Colors.transparent,
                           borderRadius: BorderRadius.circular(10),
                         ),
-                        child: Text(_tabs[i],
+                        child: TX(_tabs[i],
                             style: TextStyle(
                               fontSize: 13, fontWeight: FontWeight.w700,
                               color: sel ? Colors.white
@@ -3141,14 +3145,14 @@ class _WeatherTempChartState extends State<_WeatherTempChart>
                 blurRadius: 10, offset: const Offset(0, 3))],
           ),
           child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-            Text(emoji, style: const TextStyle(fontSize: 26)),
+            TX(emoji, style: const TextStyle(fontSize: 26)),
             const SizedBox(height: 6),
-            Text(value,
+            TX(value,
                 style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800,
                     color: accent),
                 maxLines: 1, overflow: TextOverflow.ellipsis),
             const SizedBox(height: 2),
-            Text(label,
+            TX(label,
                 style: const TextStyle(fontSize: 12,
                     color: Color(0xFF9E9E9E), fontWeight: FontWeight.w600)),
           ]),
@@ -3180,13 +3184,13 @@ class _WeatherTempChartState extends State<_WeatherTempChart>
                   blurRadius: 6)],
             ),
             child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-              Text(_hourLabel(h.time),
+              TX(_hourLabel(h.time),
                   style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700,
                       color: _weatherCardTextColor(h.rainPct.toDouble()))),
               const SizedBox(height: 6),
               _WeatherAnimIcon(rainPct: h.rainPct.toDouble(), tempC: h.tempC.toDouble()),
               const SizedBox(height: 4),
-              Text('${h.tempC.round()}°',
+              TX('${h.tempC.round()}°',
                   style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800,
                       color: _weatherCardTextColor(h.rainPct.toDouble()))),
             ]),
@@ -3219,13 +3223,13 @@ class _WeatherTempChartState extends State<_WeatherTempChart>
                   blurRadius: 6)],
             ),
             child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-              Text(isToday ? 'Today' : d.dayLabel,
+              TX(isToday ? 'Today' : d.dayLabel,
                   style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700,
                       color: isToday ? Colors.white70 : _weatherCardTextColor(d.avgRainPct))),
               const SizedBox(height: 5),
               _WeatherAnimIcon(rainPct: d.avgRainPct, tempC: d.avgTempC),
               const SizedBox(height: 3),
-              Text('${d.avgTempC.round()}°',
+              TX('${d.avgTempC.round()}°',
                   style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800,
                       color: isToday ? Colors.white : _weatherCardTextColor(d.avgRainPct))),
             ]),
@@ -3262,13 +3266,13 @@ class _WeatherTempChartState extends State<_WeatherTempChart>
                   blurRadius: 6)],
             ),
             child: Row(children: [
-              Text('Week ${w+1}',
+              Text('${tr('Week ')}${w+1}',
                   style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700,
                       color: Color(0xFF1A1A1A))),
               const Spacer(),
               _WeatherAnimIcon(rainPct: totalRain / weekDays.length, tempC: avgTemp, size: 24),
               const SizedBox(width: 10),
-              Text('${avgTemp.round()}°C',
+              Text('${avgTemp.round()}${tr('°C')}',
                   style: const TextStyle(fontSize: 15,
                       fontWeight: FontWeight.w800, color: Color(0xFF1A1A1A))),
             ]),
@@ -3280,7 +3284,7 @@ class _WeatherTempChartState extends State<_WeatherTempChart>
 
   Widget _noData(String msg) => Padding(
     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-    child: Text(msg, style: const TextStyle(fontSize: 14,
+    child: TX(msg, style: const TextStyle(fontSize: 14,
         color: Color(0xFF9E9E9E))),
   );
 
@@ -3490,7 +3494,7 @@ class _WaterBalanceDetailWidgetState extends State<_WaterBalanceDetailWidget> {
           decoration: BoxDecoration(
             color: active ? const Color(0xFF1565C0) : Colors.grey.shade100,
             borderRadius: BorderRadius.circular(20)),
-          child: Text(label, style: TextStyle(
+          child: TX(label, style: TextStyle(
               fontSize: 13, fontWeight: FontWeight.w700,
               color: active ? Colors.white : Colors.grey.shade600)),
         ),
@@ -3535,8 +3539,8 @@ class _WaterBalanceDetailWidgetState extends State<_WaterBalanceDetailWidget> {
       borderRadius: BorderRadius.circular(8),
       border: Border.all(color: c.withOpacity(0.35))),
     child: Column(children: [
-      Text(range, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: c)),
-      Text(label, style: TextStyle(fontSize: 11, color: c.withOpacity(0.7))),
+      TX(range, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: c)),
+      TX(label, style: TextStyle(fontSize: 11, color: c.withOpacity(0.7))),
     ]),
   );
 
@@ -3548,9 +3552,9 @@ class _WaterBalanceDetailWidgetState extends State<_WaterBalanceDetailWidget> {
       border: Border.all(color: c.withOpacity(0.35))),
     child: Column(crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisAlignment: MainAxisAlignment.center, children: [
-      Text(label, style: TextStyle(fontSize: 12, color: c.withOpacity(0.75), fontWeight: FontWeight.w700)),
+      TX(label, style: TextStyle(fontSize: 12, color: c.withOpacity(0.75), fontWeight: FontWeight.w700)),
       const SizedBox(height: 4),
-      Text(value, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: c, height: 1.2)),
+      TX(value, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: c, height: 1.2)),
     ]),
   );
 
@@ -3564,8 +3568,8 @@ class _WaterBalanceDetailWidgetState extends State<_WaterBalanceDetailWidget> {
         child: Column(children: [
           const CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF1565C0)),
           const SizedBox(height: 12),
-          Text('Loading water balance data…', style: TextStyle(fontSize: 14, color: Colors.grey.shade500)),
-          Text('This may take up to 30 seconds', style: TextStyle(fontSize: 12, color: Colors.grey.shade400)),
+          TX('Loading water balance data…', style: TextStyle(fontSize: 14, color: Colors.grey.shade500)),
+          TX('This may take up to 30 seconds', style: TextStyle(fontSize: 12, color: Colors.grey.shade400)),
         ]),
       );
     }
@@ -3574,13 +3578,13 @@ class _WaterBalanceDetailWidgetState extends State<_WaterBalanceDetailWidget> {
         padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18),
           boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.06), blurRadius: 10)]),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Icon(Icons.warning_amber_rounded, color: Color(0xFFF57C00), size: 24),
-          const SizedBox(height: 8),
-          const Text('Water balance unavailable', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.textDark)),
-          const SizedBox(height: 4),
-          Text('Unable to load water balance data. Please try again.',
-              style: const TextStyle(fontSize: 13, color: AppColors.textLight)),
+        child: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Icon(Icons.warning_amber_rounded, color: Color(0xFFF57C00), size: 24),
+          SizedBox(height: 8),
+          TX('Water balance unavailable', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.textDark)),
+          SizedBox(height: 4),
+          TX('Unable to load water balance data. Please try again.',
+              style: TextStyle(fontSize: 13, color: AppColors.textLight)),
         ]),
       );
     }
@@ -3622,7 +3626,7 @@ class _WaterBalanceDetailWidgetState extends State<_WaterBalanceDetailWidget> {
             child: Row(children: [
               const Icon(Icons.water_drop_outlined, color: Colors.white70, size: 14),
               const SizedBox(width: 6),
-              const Text('WATER BALANCE · CROP',
+              const TX('WATER BALANCE · CROP',
                   style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800,
                       color: Colors.white70, letterSpacing: 0.5)),
               const Spacer(),
@@ -3632,7 +3636,7 @@ class _WaterBalanceDetailWidgetState extends State<_WaterBalanceDetailWidget> {
                   color: _ndmiColor(ndmi).withOpacity(0.28),
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(color: _ndmiColor(ndmi).withOpacity(0.55))),
-                child: Text('NDMI ${ndmi.toStringAsFixed(3)}',
+                child: Text('${tr('NDMI ')}${ndmi.toStringAsFixed(3)}',
                     style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: Colors.white)),
               ),
             ]),
@@ -3652,12 +3656,12 @@ class _WaterBalanceDetailWidgetState extends State<_WaterBalanceDetailWidget> {
                     Icon(Icons.water_drop_outlined, size: 11,
                         color: currentRemain < 0 ? const Color(0xFFD32F2F) : const Color(0xFF0288D1)),
                     const SizedBox(width: 3),
-                    Text('Irrigation needed',
+                    TX('Irrigation needed',
                         style: TextStyle(fontSize: 12, color: Colors.grey.shade600, fontWeight: FontWeight.w600)),
                   ]),
                   const SizedBox(height: 2),
                   Text(
-                    '${(currentRemain < 0 ? currentRemain.abs() / 1000 : 0.0).toStringAsFixed(1)} kL',
+                    '${(currentRemain < 0 ? currentRemain.abs() / 1000 : 0.0).toStringAsFixed(1)}${tr(' kL')}',
                     style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900,
                         color: currentRemain < 0 ? const Color(0xFFD32F2F) : const Color(0xFF0288D1))),
                 ]),
@@ -3670,10 +3674,10 @@ class _WaterBalanceDetailWidgetState extends State<_WaterBalanceDetailWidget> {
                   Row(children: [
                     const Icon(Icons.wb_sunny_outlined, size: 11, color: Color(0xFFF57C00)),
                     const SizedBox(width: 3),
-                    Text('ETo loss', style: TextStyle(fontSize: 12, color: Colors.grey.shade600, fontWeight: FontWeight.w600)),
+                    TX('ETo loss', style: TextStyle(fontSize: 12, color: Colors.grey.shade600, fontWeight: FontWeight.w600)),
                   ]),
                   const SizedBox(height: 2),
-                  Text('${(currentEtoL / 1000).toStringAsFixed(1)} kL',
+                  Text('${(currentEtoL / 1000).toStringAsFixed(1)}${tr(' kL')}',
                       style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: Color(0xFFF57C00))),
                 ]),
               )),
@@ -3682,13 +3686,13 @@ class _WaterBalanceDetailWidgetState extends State<_WaterBalanceDetailWidget> {
 
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
-            child: Text('ETo today: ${currentEtoMm.toStringAsFixed(1)} mm/day',
+            child: Text('${tr('ETo today: ')}${currentEtoMm.toStringAsFixed(1)}${tr(' mm/day')}',
                 style: TextStyle(fontSize: 12, color: Colors.grey.shade600, fontWeight: FontWeight.w600)),
           ),
 
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 2),
-            child: Text('Tap a day for hourly detail',
+            child: TX('Tap a day for hourly detail',
                 style: TextStyle(fontSize: 12, color: Colors.grey.shade500)),
           ),
 
@@ -3739,7 +3743,7 @@ class _WaterBalanceDetailWidgetState extends State<_WaterBalanceDetailWidget> {
                           ),
                         ]);
                       })),
-                      Text(day.shortDate,
+                      TX(day.shortDate,
                           style: TextStyle(fontSize: 12,
                               color: isSel ? barColor : Colors.grey.shade500,
                               fontWeight: isSel ? FontWeight.w800 : FontWeight.normal),
@@ -3756,11 +3760,11 @@ class _WaterBalanceDetailWidgetState extends State<_WaterBalanceDetailWidget> {
             child: Row(children: [
               Container(width: 10, height: 10, decoration: const BoxDecoration(color: Color(0xFF1565C0), shape: BoxShape.circle)),
               const SizedBox(width: 4),
-              const Text('Surplus', style: TextStyle(fontSize: 11, color: Colors.black54)),
+              const TX('Surplus', style: TextStyle(fontSize: 11, color: Colors.black54)),
               const SizedBox(width: 12),
               Container(width: 10, height: 10, decoration: const BoxDecoration(color: Color(0xFFD32F2F), shape: BoxShape.circle)),
               const SizedBox(width: 4),
-              const Text('Deficit', style: TextStyle(fontSize: 11, color: Colors.black54)),
+              const TX('Deficit', style: TextStyle(fontSize: 11, color: Colors.black54)),
             ]),
           ),
 
@@ -3769,7 +3773,7 @@ class _WaterBalanceDetailWidgetState extends State<_WaterBalanceDetailWidget> {
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
-                Text(selDay.shortDate,
+                TX(selDay.shortDate,
                     style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: Color(0xFF1A237E))),
                 const SizedBox(width: 8),
                 if (selDay.ndmi != null) Container(
@@ -3778,7 +3782,7 @@ class _WaterBalanceDetailWidgetState extends State<_WaterBalanceDetailWidget> {
                     color: _ndmiColor(selDay.ndmi!).withOpacity(0.12),
                     borderRadius: BorderRadius.circular(8),
                     border: Border.all(color: _ndmiColor(selDay.ndmi!).withOpacity(0.4))),
-                  child: Text('NDMI ${selDay.ndmi!.toStringAsFixed(3)}',
+                  child: Text('${tr('NDMI ')}${selDay.ndmi!.toStringAsFixed(3)}',
                       style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800,
                           color: _ndmiColor(selDay.ndmi!))),
                 ),
@@ -3786,11 +3790,11 @@ class _WaterBalanceDetailWidgetState extends State<_WaterBalanceDetailWidget> {
                 Icon(Icons.water_drop_outlined, size: 12,
                     color: selDay.waterRemainLiters < 0 ? Colors.red : const Color(0xFF0288D1)),
                 const SizedBox(width: 2),
-                Text('${(selDay.waterRemainLiters / 1000).toStringAsFixed(1)} kL remain',
+                Text('${(selDay.waterRemainLiters / 1000).toStringAsFixed(1)}${tr(' kL remain')}',
                     style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700,
                         color: selDay.waterRemainLiters < 0 ? Colors.red : const Color(0xFF0288D1))),
                 const SizedBox(width: 6),
-                Text('ETo ${selDay.etoSumMm.toStringAsFixed(1)} mm',
+                Text('${tr('ETo ')}${selDay.etoSumMm.toStringAsFixed(1)}${tr(' mm')}',
                     style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
               ]),
               // Extra daily stats row
@@ -3814,10 +3818,10 @@ class _WaterBalanceDetailWidgetState extends State<_WaterBalanceDetailWidget> {
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
                 child: Row(children: [
-                  Text('Hourly water volume',
+                  TX('Hourly water volume',
                       style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Colors.grey.shade600)),
                   const Spacer(),
-                  Text('${selDay.hourlySteps.length} readings',
+                  Text('${selDay.hourlySteps.length}${tr(' readings')}',
                       style: TextStyle(fontSize: 12, color: Colors.grey.shade400)),
                 ]),
               ),
@@ -3835,7 +3839,7 @@ class _WaterBalanceDetailWidgetState extends State<_WaterBalanceDetailWidget> {
                 padding: const EdgeInsets.fromLTRB(16, 2, 16, 0),
                 child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: ['0h','4h','8h','12h','16h','20h','24h'].map((t) =>
-                      Text(t, style: TextStyle(fontSize: 11, color: Colors.grey.shade400))).toList()),
+                      TX(t, style: TextStyle(fontSize: 11, color: Colors.grey.shade400))).toList()),
               ),
               const SizedBox(height: 10),
             ] else if (!_showHourly && ts.isNotEmpty) ...[
@@ -3843,10 +3847,10 @@ class _WaterBalanceDetailWidgetState extends State<_WaterBalanceDetailWidget> {
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
                 child: Row(children: [
-                  Text('Daily ETo trend',
+                  TX('Daily ETo trend',
                       style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Colors.grey.shade600)),
                   const Spacer(),
-                  Text('${ts.length} days',
+                  Text('${ts.length}${tr(' days')}',
                       style: TextStyle(fontSize: 12, color: Colors.grey.shade400)),
                 ]),
               ),
@@ -3863,10 +3867,10 @@ class _WaterBalanceDetailWidgetState extends State<_WaterBalanceDetailWidget> {
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 2, 16, 0),
                 child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                  Text(ts.first.shortDate, style: TextStyle(fontSize: 11, color: Colors.grey.shade400)),
+                  TX(ts.first.shortDate, style: TextStyle(fontSize: 11, color: Colors.grey.shade400)),
                   if (ts.length > 2)
-                    Text(ts[ts.length ~/ 2].shortDate, style: TextStyle(fontSize: 11, color: Colors.grey.shade400)),
-                  Text(ts.last.shortDate, style: TextStyle(fontSize: 11, color: Colors.grey.shade400)),
+                    TX(ts[ts.length ~/ 2].shortDate, style: TextStyle(fontSize: 11, color: Colors.grey.shade400)),
+                  TX(ts.last.shortDate, style: TextStyle(fontSize: 11, color: Colors.grey.shade400)),
                 ]),
               ),
               const SizedBox(height: 10),
@@ -3898,16 +3902,16 @@ class _WaterBalanceDetailWidgetState extends State<_WaterBalanceDetailWidget> {
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
             child: Row(children: [
               _legendDot(const Color(0xFF29B6F6)), const SizedBox(width: 4),
-              Text('≥50kL ok', style: TextStyle(fontSize: 11, color: Colors.grey.shade500)),
+              TX('≥50kL ok', style: TextStyle(fontSize: 11, color: Colors.grey.shade500)),
               const SizedBox(width: 8),
               _legendDot(const Color(0xFFFFB300)), const SizedBox(width: 4),
-              Text('<50kL low', style: TextStyle(fontSize: 11, color: Colors.grey.shade500)),
+              TX('<50kL low', style: TextStyle(fontSize: 11, color: Colors.grey.shade500)),
               const SizedBox(width: 8),
               _legendDot(const Color(0xFFEF5350)), const SizedBox(width: 4),
-              Text('Deficit', style: TextStyle(fontSize: 11, color: Colors.grey.shade500)),
+              TX('Deficit', style: TextStyle(fontSize: 11, color: Colors.grey.shade500)),
               const SizedBox(width: 8),
               _legendDot(const Color(0xFF7E57C2)), const SizedBox(width: 4),
-              Text('NDMI sat', style: TextStyle(fontSize: 11, color: Colors.grey.shade500)),
+              TX('NDMI sat', style: TextStyle(fontSize: 11, color: Colors.grey.shade500)),
             ]),
           ),
         ]),
@@ -3989,7 +3993,7 @@ class _HourlyWaterLinePainter extends CustomPainter {
 
     // Y axis label (max value)
     final tp = TextPainter(
-      text: TextSpan(text: '${maxEto.toStringAsFixed(2)}mm', style: TextStyle(fontSize: 11, color: Colors.grey.shade400)),
+      text: TextSpan(text: '${maxEto.toStringAsFixed(2)}${tr('mm')}', style: TextStyle(fontSize: 11, color: Colors.grey.shade400)),
       textDirection: TextDirection.ltr,
     )..layout();
     tp.paint(canvas, Offset(pad.left + 2, pad.top + 1));
@@ -4070,7 +4074,7 @@ class _DailyWaterLinePainter extends CustomPainter {
 
     // Y axis label (max value)
     final tp = TextPainter(
-      text: TextSpan(text: '${maxEto.toStringAsFixed(2)}mm', style: TextStyle(fontSize: 11, color: Colors.grey.shade400)),
+      text: TextSpan(text: '${maxEto.toStringAsFixed(2)}${tr('mm')}', style: TextStyle(fontSize: 11, color: Colors.grey.shade400)),
       textDirection: TextDirection.ltr,
     )..layout();
     tp.paint(canvas, Offset(pad.left + 2, pad.top + 1));
@@ -4275,8 +4279,8 @@ class _NdmiTrendPainter extends CustomPainter {
 }
 
 Widget _npkRangeLabel(String label, String range, Color c) => Column(children: [
-  Text(label, style: TextStyle(fontSize: 11, color: c, fontWeight: FontWeight.w700)),
-  Text(range, style: TextStyle(fontSize: 11, color: Colors.grey.shade500)),
+  TX(label, style: TextStyle(fontSize: 11, color: c, fontWeight: FontWeight.w700)),
+  TX(range, style: TextStyle(fontSize: 11, color: Colors.grey.shade500)),
 ]);
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -4398,6 +4402,123 @@ class _NpkSpeedometerPainter extends CustomPainter {
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
+//  LIVE LAYER PREVIEW — compact satellite + GEE tile overlay preview with
+//  a pixel-count breakdown underneath. Used by both the Pest Activity and
+//  Irrigation detail views (see FieldDetailScreenState) to show the exact
+//  same tile layer the Farm Status map feature applies to the field, right
+//  here in the insight card, plus the per-category pixel counts from the
+//  same API response.
+// ═══════════════════════════════════════════════════════════════════════════
+class PixelCategory {
+  final String emoji;
+  final String label;
+  final int? count;
+  final Color color;
+  const PixelCategory({
+    required this.emoji,
+    required this.label,
+    required this.count,
+    required this.color,
+  });
+}
+
+class _LiveLayerPreviewCard extends StatelessWidget {
+  final PlotLayerResponse? data;
+  final List<PixelCategory> categories;
+
+  const _LiveLayerPreviewCard({required this.data, required this.categories});
+
+  @override
+  Widget build(BuildContext context) {
+    final tileUrl = data?.normalizedTileUrl;
+    final bounds  = data?.aoiBounds;
+    final total   = data?.totalPixelCount;
+    final canShowMap = tileUrl != null && tileUrl.isNotEmpty && bounds != null;
+
+    // Compute manually from southWest/northEast rather than relying on a
+    // LatLngBounds.center convenience getter — MapOptions wants a real
+    // initialCenter/initialZoom regardless (matches the pattern already
+    // used everywhere else in this app alongside initialCameraFit, e.g.
+    // dashboard_screen.dart's own GEE tile preview), so this needs to be
+    // correct even though initialCameraFit takes priority once applied.
+    LatLng? center;
+    if (bounds != null) {
+      center = LatLng(
+        (bounds.southWest.latitude + bounds.northEast.latitude) / 2,
+        (bounds.southWest.longitude + bounds.northEast.longitude) / 2,
+      );
+    }
+
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      ClipRRect(
+        borderRadius: BorderRadius.circular(14),
+        child: SizedBox(
+          height: 160,
+          child: !canShowMap
+              ? Container(
+                  color: const Color(0xFFF1F3F4),
+                  alignment: Alignment.center,
+                  child: TX('Layer not available yet', style: TextStyle(
+                      fontSize: 12.5, color: Colors.grey.shade500)),
+                )
+              : FlutterMap(
+                  options: MapOptions(
+                    initialCenter: center!,
+                    initialZoom: 16,
+                    initialCameraFit: CameraFit.bounds(
+                        bounds: bounds, padding: const EdgeInsets.all(24)),
+                    interactionOptions: const InteractionOptions(
+                        flags: InteractiveFlag.pinchZoom | InteractiveFlag.drag),
+                  ),
+                  children: [
+                    TileLayer(
+                      urlTemplate: 'http://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}',
+                      tileProvider: cropoMapTileProvider(),
+                      userAgentPackageName: 'com.cropeye.app',
+                      maxZoom: 22,
+                      panBuffer: 0,
+                    ),
+                    TileLayer(
+                      urlTemplate: tileUrl,
+                      tileProvider: cropoMapTileProvider(),
+                      userAgentPackageName: 'com.cropeye.app',
+                      maxZoom: 22,
+                      panBuffer: 0,
+                    ),
+                  ],
+                ),
+        ),
+      ),
+      const SizedBox(height: 10),
+      Wrap(spacing: 8, runSpacing: 8, children: categories.map((c) {
+        return Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+          decoration: BoxDecoration(
+            color: c.color.withOpacity(0.10),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: c.color.withOpacity(0.25)),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            TX(c.emoji, style: const TextStyle(fontSize: 13)),
+            const SizedBox(width: 5),
+            TX(c.label, style: TextStyle(
+                fontSize: 12, fontWeight: FontWeight.w700, color: c.color)),
+            const SizedBox(width: 5),
+            TX('${c.count ?? 0}', style: TextStyle(
+                fontSize: 12.5, fontWeight: FontWeight.w900, color: c.color)),
+          ]),
+        );
+      }).toList()),
+      if (total != null) Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: Text('${tr('Total analyzed pixels: ')}$total', style: TextStyle(
+            fontSize: 11.5, color: Colors.grey.shade500)),
+      ),
+    ]);
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
 //  AI ACTION PLAN CARD — with checkbox to mark as applied
 // ═══════════════════════════════════════════════════════════════════════════
 class _AiActionPlanCard extends StatefulWidget {
@@ -4487,7 +4608,7 @@ class _AiActionPlanCardState extends State<_AiActionPlanCard>
               child: const Icon(Icons.auto_awesome, color: Colors.white, size: 13),
             ),
             const SizedBox(width: 8),
-            const Text('AI ACTION PLAN', style: TextStyle(fontSize: 12,
+            const TX('AI ACTION PLAN', style: TextStyle(fontSize: 12,
                 fontWeight: FontWeight.w900, color: AppColors.textDark,
                 letterSpacing: 1)),
           ])),
@@ -4501,7 +4622,7 @@ class _AiActionPlanCardState extends State<_AiActionPlanCard>
                 if (applied)
                   const Padding(
                     padding: EdgeInsets.only(right: 6),
-                    child: Text('Applied',
+                    child: TX('Applied',
                         style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700,
                             color: Color(0xFF2E7D32))),
                   ),
@@ -4532,7 +4653,7 @@ class _AiActionPlanCardState extends State<_AiActionPlanCard>
           ),
         ]),
         const SizedBox(height: 12),
-        if (!applied) Text(action,
+        if (!applied) TX(action,
             style: const TextStyle(
                 fontSize: 14, fontWeight: FontWeight.w600,
                 color: AppColors.textDark, height: 1.55)),
@@ -4545,13 +4666,13 @@ class _AiActionPlanCardState extends State<_AiActionPlanCard>
               borderRadius: BorderRadius.circular(12),
               border: Border.all(color: const Color(0xFF2E7D32).withOpacity(0.2))),
             child: const Row(children: [
-              Text('🌱', style: TextStyle(fontSize: 22)),
+              TX('🌱', style: TextStyle(fontSize: 22)),
               SizedBox(width: 10),
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('Great work! Recommendation applied.',
+                TX('Great work! Recommendation applied.',
                     style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: Color(0xFF1B5E20))),
                 SizedBox(height: 2),
-                Text('Your farm will see the benefit soon. Keep monitoring and stay ahead of any changes.',
+                TX('Your farm will see the benefit soon. Keep monitoring and stay ahead of any changes.',
                     style: TextStyle(fontSize: 13, color: Color(0xFF2E7D32), height: 1.4)),
               ])),
             ]),
@@ -4560,7 +4681,7 @@ class _AiActionPlanCardState extends State<_AiActionPlanCard>
           Row(children: [
             const Icon(Icons.check_circle_rounded, color: Color(0xFF2E7D32), size: 14),
             const SizedBox(width: 6),
-            Text('Marked as applied · ${appliedRecommendations[widget.insight['title']] ?? ''}',
+            Text('${tr('Marked as applied · ')}${appliedRecommendations[widget.insight['title']] ?? ''}',
                 style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700,
                     color: Color(0xFF2E7D32))),
           ]),
@@ -4721,8 +4842,10 @@ class FieldDetailScreenState extends State<FieldDetailScreen>
     if (_aiFertAttempted) return;
     _aiFertAttempted = true;
     if (!AppEnv.geminiConfigured) {
-      if (mounted) setState(() => _aiFertError =
+      if (mounted) {
+        setState(() => _aiFertError =
           'AI write-up needs a Gemini API key — add GEMINI_API_KEY to your .env file.');
+      }
       return;
     }
     setState(() { _aiFertLoading = true; _aiFertError = null; });
@@ -4838,24 +4961,30 @@ instead of giving an actual recommendation — you have the data, use it.
           dev.log('⚠️ Gemini fertilizer schedule: 200 OK but no usable text. '
               'Full response: ${res.body}');
         }
-        if (mounted) setState(() {
+        if (mounted) {
+          setState(() {
           _aiFertText = (text != null && text.isNotEmpty) ? text : null;
           _aiFertError = (text == null || text.isEmpty) ? 'The AI didn\'t return a usable answer — tap to retry.' : null;
           _aiFertLoading = false;
         });
+        }
       } else {
         dev.log('⚠️ Gemini fertilizer schedule failed — HTTP ${res.statusCode}: ${res.body}');
-        if (mounted) setState(() {
+        if (mounted) {
+          setState(() {
           _aiFertError = 'Couldn\'t reach the AI right now (${res.statusCode}).';
           _aiFertLoading = false;
         });
+        }
       }
     } catch (e) {
       dev.log('⚠️ Gemini fertilizer schedule threw: $e');
-      if (mounted) setState(() {
+      if (mounted) {
+        setState(() {
         _aiFertError = 'Couldn\'t reach the AI right now.';
         _aiFertLoading = false;
       });
+      }
     }
   }
 
@@ -4871,8 +5000,10 @@ instead of giving an actual recommendation — you have the data, use it.
     if (_aiWaterAttempted) return;
     _aiWaterAttempted = true;
     if (!AppEnv.geminiConfigured) {
-      if (mounted) setState(() => _aiWaterError =
+      if (mounted) {
+        setState(() => _aiWaterError =
           'AI recommendation needs a Gemini API key — add GEMINI_API_KEY to your .env file.');
+      }
       return;
     }
     setState(() { _aiWaterLoading = true; _aiWaterError = null; });
@@ -4908,8 +5039,10 @@ Keep the whole answer under 110 words. Never say "consult an expert" instead of 
     if (_aiPestAttempted) return;
     _aiPestAttempted = true;
     if (!AppEnv.geminiConfigured) {
-      if (mounted) setState(() => _aiPestError =
+      if (mounted) {
+        setState(() => _aiPestError =
           'AI recommendation needs a Gemini API key — add GEMINI_API_KEY to your .env file.');
+      }
       return;
     }
     setState(() { _aiPestLoading = true; _aiPestError = null; });
@@ -4946,8 +5079,10 @@ Keep the whole answer under 110 words. Never say "consult an expert" instead of 
     if (_aiWeatherAttempted) return;
     _aiWeatherAttempted = true;
     if (!AppEnv.geminiConfigured) {
-      if (mounted) setState(() => _aiWeatherError =
+      if (mounted) {
+        setState(() => _aiWeatherError =
           'AI recommendation needs a Gemini API key — add GEMINI_API_KEY to your .env file.');
+      }
       return;
     }
     setState(() { _aiWeatherLoading = true; _aiWeatherError = null; });
@@ -5043,7 +5178,7 @@ Keep the whole answer under 110 words. Never say "consult an expert" instead of 
     setState(() => _loggedAdvice.add(adviceKey));
     DiaryService.log(category: category, title: title, detail: text);
     ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-      content: Text('Saved to your diary'),
+      content: TX('Saved to your diary'),
       duration: Duration(seconds: 2),
       behavior: SnackBarBehavior.floating,
     ));
@@ -5071,7 +5206,7 @@ Keep the whole answer under 110 words. Never say "consult an expert" instead of 
               child: Row(children: [
                 const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
                 const SizedBox(width: 10),
-                Text('Analyzing your field\'s live data…',
+                TX('Analyzing your field\'s live data…',
                     style: TextStyle(fontSize: 14, color: Colors.grey.shade500)),
               ]),
             )
@@ -5082,7 +5217,7 @@ Keep the whole answer under 110 words. Never say "consult an expert" instead of 
                   child: Row(children: [
                     Icon(Icons.error_outline_rounded, size: 14, color: Colors.red.shade400),
                     const SizedBox(width: 8),
-                    Expanded(child: Text(error, style: TextStyle(fontSize: 14, color: Colors.red.shade600))),
+                    Expanded(child: TX(error, style: TextStyle(fontSize: 14, color: Colors.red.shade600))),
                     GestureDetector(onTap: onRetry,
                         child: Icon(Icons.refresh_rounded, size: 16, color: Colors.red.shade400)),
                   ]),
@@ -5101,13 +5236,13 @@ Keep the whole answer under 110 words. Never say "consult an expert" instead of 
                           border: Border.all(color: color.withOpacity(0.15)),
                         ),
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Text(text, style: const TextStyle(fontSize: 14, color: AppColors.textDark, height: 1.6)),
+                          TX(text, style: const TextStyle(fontSize: 14, color: AppColors.textDark, height: 1.6)),
                           const SizedBox(height: 10),
                           Row(children: [
                             Icon(saved ? Icons.check_circle_rounded : Icons.bookmark_add_outlined,
                                 size: 14, color: saved ? const Color(0xFF2E7D32) : Colors.grey.shade400),
                             const SizedBox(width: 5),
-                            Text(saved ? 'Saved to your diary' : 'Tap to save to your diary',
+                            TX(saved ? 'Saved to your diary' : 'Tap to save to your diary',
                                 style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700,
                                     color: saved ? const Color(0xFF2E7D32) : Colors.grey.shade400)),
                           ]),
@@ -5163,8 +5298,8 @@ Keep the whole answer under 110 words. Never say "consult an expert" instead of 
       header: _cardHeader(Icons.science_rounded, 'AI FERTILIZER SCHEDULE', gradColors),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          Text('$display${category.isNotEmpty ? " · $category" : ""}'
-                  '${duration.isNotEmpty ? " · $duration days" : ""}',
+          Text(tr('$display${category.isNotEmpty ? " · $category" : ""}'
+                  '${duration.isNotEmpty ? " · $duration days" : ""}'),
               style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700,
                   color: color.withOpacity(0.75))),
           const Spacer(),
@@ -5172,7 +5307,7 @@ Keep the whole answer under 110 words. Never say "consult an expert" instead of 
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
               decoration: BoxDecoration(color: Colors.grey.shade100, borderRadius: BorderRadius.circular(6)),
-              child: Text('AI knowledge', style: TextStyle(fontSize: 11,
+              child: TX('AI knowledge', style: TextStyle(fontSize: 11,
                   fontWeight: FontWeight.w800, color: Colors.grey.shade500))),
         ]),
         const SizedBox(height: 12),
@@ -5185,7 +5320,7 @@ Keep the whole answer under 110 words. Never say "consult an expert" instead of 
               const SizedBox(width: 16, height: 16,
                   child: CircularProgressIndicator(strokeWidth: 2)),
               const SizedBox(width: 10),
-              Text('Analyzing your NPK trend and building a schedule…',
+              TX('Analyzing your NPK trend and building a schedule…',
                   style: TextStyle(fontSize: 14, color: Colors.grey.shade500)),
             ]),
           )
@@ -5196,7 +5331,7 @@ Keep the whole answer under 110 words. Never say "consult an expert" instead of 
             child: Row(children: [
               Icon(Icons.error_outline_rounded, size: 14, color: Colors.red.shade400),
               const SizedBox(width: 8),
-              Expanded(child: Text(_aiFertError!,
+              Expanded(child: TX(_aiFertError!,
                   style: TextStyle(fontSize: 14, color: Colors.red.shade600))),
               GestureDetector(
                 onTap: () { setState(() => _aiFertAttempted = false); _loadAiFertSchedule(); },
@@ -5218,14 +5353,14 @@ Keep the whole answer under 110 words. Never say "consult an expert" instead of 
                 border: Border.all(color: color.withOpacity(0.15)),
               ),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(_aiFertText!,
+                TX(_aiFertText!,
                     style: const TextStyle(fontSize: 14, color: AppColors.textDark, height: 1.6)),
                 const SizedBox(height: 10),
                 Row(children: [
                   Icon(_loggedAdvice.contains('nutrient') ? Icons.check_circle_rounded : Icons.bookmark_add_outlined,
                       size: 14, color: _loggedAdvice.contains('nutrient') ? const Color(0xFF2E7D32) : Colors.grey.shade400),
                   const SizedBox(width: 5),
-                  Text(_loggedAdvice.contains('nutrient') ? 'Saved to your diary' : 'Tap to save to your diary',
+                  TX(_loggedAdvice.contains('nutrient') ? 'Saved to your diary' : 'Tap to save to your diary',
                       style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700,
                           color: _loggedAdvice.contains('nutrient') ? const Color(0xFF2E7D32) : Colors.grey.shade400)),
                 ]),
@@ -5236,18 +5371,18 @@ Keep the whole answer under 110 words. Never say "consult an expert" instead of 
 
         // ── Supporting reference: exact-match dataset rows, when available ──
         if (_fertEntry != null) ...[
-          Text('REFERENCE DATA USED ABOVE', style: TextStyle(
+          TX('REFERENCE DATA USED ABOVE', style: TextStyle(
               fontSize: 12, fontWeight: FontWeight.w900, color: Colors.grey.shade400, letterSpacing: 0.8)),
           const SizedBox(height: 8),
           for (int i = 0; i < schedule.length; i++)
             _fertStageRow(schedule[i] as Map<String, dynamic>, isCurrent: i == currentIdx, color: color),
           const SizedBox(height: 4),
-          Text('Source: CropO agronomy database (ICAR/IARI/FAO/IPNI-derived guidance), '
+          TX('Source: CropO agronomy database (ICAR/IARI/FAO/IPNI-derived guidance), '
               'combined with AI analysis of this field\'s live data above. '
               'Validate against your local soil test and state package-of-practices.',
               style: TextStyle(fontSize: 12, color: Colors.grey.shade400, height: 1.4)),
         ] else if (_aiFertText != null)
-          Text(_effectiveCrop.isNotEmpty
+          TX(_effectiveCrop.isNotEmpty
               ? 'This crop isn\'t in CropO\'s structured database — the plan above is from '
                   'AI general agronomy knowledge combined with this field\'s live NPK data.'
               : 'No crop is set for this field — the analysis above is based on this field\'s '
@@ -5286,32 +5421,32 @@ Keep the whole answer under 110 words. Never say "consult an expert" instead of 
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          Expanded(child: Text('$stage${das.isNotEmpty ? " ($das)" : ""}',
+          Expanded(child: TX('$stage${das.isNotEmpty ? " ($das)" : ""}',
               style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900,
                   color: AppColors.textDark))),
           if (isCurrent)
             Container(margin: const EdgeInsets.only(left: 6),
               padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
               decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(6)),
-              child: const Text('CURRENT STAGE', style: TextStyle(
+              child: const TX('CURRENT STAGE', style: TextStyle(
                   fontSize: 11, fontWeight: FontWeight.w900, color: Colors.white))),
           Container(margin: const EdgeInsets.only(left: 6),
             padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
             decoration: BoxDecoration(
                 color: (isPreventive ? Colors.blueGrey : const Color(0xFFD32F2F)).withOpacity(0.10),
                 borderRadius: BorderRadius.circular(6)),
-            child: Text(type, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800,
+            child: TX(type, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800,
                 color: isPreventive ? Colors.blueGrey.shade700 : const Color(0xFFD32F2F)))),
         ]),
         const SizedBox(height: 6),
-        Text('$nutrient — ${dose ?? "?"} $unit',
+        TX('$nutrient — ${dose ?? "?"} $unit',
             style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: color)),
         const SizedBox(height: 2),
-        Text('$method${source.isNotEmpty ? " · $source" : ""}',
+        TX('$method${source.isNotEmpty ? " · $source" : ""}',
             style: const TextStyle(fontSize: 14, color: AppColors.textMedium)),
         if (apps != null || interval != null || foliarPct != null) ...[
           const SizedBox(height: 3),
-          Text([
+          TX([
             if (apps != null) '$apps application(s)',
             if (interval != null) 'every $interval',
             if (foliarPct != null) '$foliarPct% conc.${sprayL != null ? " in $sprayL L water/acre" : ""}',
@@ -5323,7 +5458,7 @@ Keep the whole answer under 110 words. Never say "consult an expert" instead of 
           Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             const Icon(Icons.warning_amber_rounded, size: 13, color: Color(0xFFF57C00)),
             const SizedBox(width: 5),
-            Expanded(child: Text('Deficiency signs: $deficiency',
+            Expanded(child: Text('${tr('Deficiency signs: ')}$deficiency',
                 style: TextStyle(fontSize: 13, color: Colors.grey.shade600, height: 1.4))),
           ]),
         ],
@@ -5332,7 +5467,7 @@ Keep the whole answer under 110 words. Never say "consult an expert" instead of 
           Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             const Icon(Icons.eco_rounded, size: 13, color: Color(0xFF2E7D32)),
             const SizedBox(width: 5),
-            Expanded(child: Text('Organic option: $organicAlt',
+            Expanded(child: Text('${tr('Organic option: ')}$organicAlt',
                 style: const TextStyle(fontSize: 13, color: Color(0xFF2E7D32),
                     fontWeight: FontWeight.w600, height: 1.4))),
           ]),
@@ -5369,7 +5504,7 @@ Keep the whole answer under 110 words. Never say "consult an expert" instead of 
 
     TextSpan takeUntil(String needle, TextStyle styleForNeedle) {
       final idx = remaining.indexOf(needle);
-      if (idx < 0) return TextSpan(text: '', style: base);
+      if (idx < 0) return const TextSpan(text: '', style: base);
       final before = remaining.substring(0, idx);
       remaining = remaining.substring(idx + needle.length);
       return TextSpan(children: [
@@ -5406,7 +5541,7 @@ Keep the whole answer under 110 words. Never say "consult an expert" instead of 
 
     // If we failed to create spans (string shape differs), fall back to plain text.
     if (spans.isEmpty) {
-      return Text(detail, style: base);
+      return TX(detail, style: base);
     }
     return RichText(text: TextSpan(children: spans));
   }
@@ -5700,7 +5835,7 @@ Keep the whole answer under 110 words. Never say "consult an expert" instead of 
                   ),
                 ),
                 const SizedBox(width: 12),
-                Text(ins['label'] as String,
+                TX(ins['label'] as String,
                     style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900,
                         color: Colors.white.withOpacity(0.65), letterSpacing: 1.2)),
                 const Spacer(),
@@ -5708,21 +5843,21 @@ Keep the whole answer under 110 words. Never say "consult an expert" instead of 
                   padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                   decoration: BoxDecoration(color: Colors.white.withOpacity(0.18),
                       borderRadius: BorderRadius.circular(8)),
-                  child: Text(ins['status'] as String,
+                  child: TX(ins['status'] as String,
                       style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w900,
                           color: Colors.white, letterSpacing: 0.5)),
                 ),
               ]),
               const SizedBox(height: 14),
               Row(children: [
-                Text(ins['icon'] as String, style: const TextStyle(fontSize: 36)),
+                TX(ins['icon'] as String, style: const TextStyle(fontSize: 36)),
                 const SizedBox(width: 14),
                 Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(ins['title'] as String,
+                  TX(ins['title'] as String,
                       style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900,
                           color: Colors.white, height: 1.2)),
                   const SizedBox(height: 4),
-                  Text(
+                  TX(
                     apiType == 'water'   ? 'Live data · Water Uptake API' :
                     apiType == 'pest'    ? 'Live data · Pest Detection API' :
                     apiType == 'weather' ? 'Live data · Real-time climate' :
@@ -5748,7 +5883,7 @@ Keep the whole answer under 110 words. Never say "consult an expert" instead of 
                   header: _cardHeader(Icons.info_outline, 'FIELD ANALYSIS', gradColors),
                   child: apiType == 'pest'
                       ? _pestDetailRichText(ins, color)
-                      : Text(ins['detail'] as String,
+                      : TX(ins['detail'] as String,
                           style: const TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.w500,
@@ -5762,7 +5897,7 @@ Keep the whole answer under 110 words. Never say "consult an expert" instead of 
               // ── AI Recommendation — built from this field's live data ──
               if (apiType == 'water')
                 _buildAiAdviceCard(
-                  icon: Icons.auto_awesome, label: 'AI RECOMMENDATION',
+                  icon: Icons.auto_awesome, label: tr('AI RECOMMENDATION'),
                   gradColors: gradColors, color: color,
                   loading: _aiWaterLoading, error: _aiWaterError, text: _aiWaterText,
                   onRetry: () { setState(() => _aiWaterAttempted = false); _loadAiWaterAdvice(); },
@@ -5771,7 +5906,7 @@ Keep the whole answer under 110 words. Never say "consult an expert" instead of 
                 ),
               if (apiType == 'pest')
                 _buildAiAdviceCard(
-                  icon: Icons.auto_awesome, label: 'AI RECOMMENDATION',
+                  icon: Icons.auto_awesome, label: tr('AI RECOMMENDATION'),
                   gradColors: gradColors, color: color,
                   loading: _aiPestLoading, error: _aiPestError, text: _aiPestText,
                   onRetry: () { setState(() => _aiPestAttempted = false); _loadAiPestAdvice(); },
@@ -5780,7 +5915,7 @@ Keep the whole answer under 110 words. Never say "consult an expert" instead of 
                 ),
               if (apiType == 'weather')
                 _buildAiAdviceCard(
-                  icon: Icons.auto_awesome, label: 'AI RECOMMENDATION',
+                  icon: Icons.auto_awesome, label: tr('AI RECOMMENDATION'),
                   gradColors: gradColors, color: color,
                   loading: _aiWeatherLoading, error: _aiWeatherError, text: _aiWeatherText,
                   onRetry: () { setState(() => _aiWeatherAttempted = false); _loadAiWeatherAdvice(); },
@@ -5800,126 +5935,50 @@ Keep the whole answer under 110 words. Never say "consult an expert" instead of 
                   gradColors: gradColors,
                 ),
                 const SizedBox(height: 14),
+
+                // ── Live water-uptake layer + pixel breakdown ────────────
+                _sectionCard(
+                  header: _cardHeader(Icons.layers_rounded, 'WATER UPTAKE LAYER', gradColors),
+                  child: _LiveLayerPreviewCard(
+                    data: widget.waterData,
+                    categories: [
+                      PixelCategory(emoji: '💚', label: tr('Very Healthy'),
+                          count: widget.waterData?.waterVeryHealthyCount, color: const Color(0xFF2E7D32)),
+                      PixelCategory(emoji: '✨', label: tr('Excellent'),
+                          count: widget.waterData?.waterExcellentCount, color: const Color(0xFF00897B)),
+                      PixelCategory(emoji: '👍', label: tr('Adequate'),
+                          count: widget.waterData?.waterAdequateCount, color: const Color(0xFF0288D1)),
+                      PixelCategory(emoji: '⚠️', label: tr('Less'),
+                          count: widget.waterData?.waterLessCount, color: const Color(0xFFF57C00)),
+                      PixelCategory(emoji: '🚨', label: tr('Deficient'),
+                          count: widget.waterData?.waterDeficientCount, color: const Color(0xFFD32F2F)),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 14),
               ],
 
-              // ── For pest: show alerts instead of chart ──────────────
+              // ── For pest: live pest-detection layer + pixel breakdown ──
               if (apiType == 'pest') ...[
                 _sectionCard(
-                  header: _cardHeader(Icons.warning_amber_rounded, 'PEST ALERTS', gradColors),
-                  child: Builder(builder: (ctx) {
-                    // Filter to only pest alerts for this plot
-                    final plotName = widget.plotName ?? '';
-                    final pestAlerts = widget.actionableAlerts
-                        .where((a) => a.type == 'pest')
-                        .toList();
-                    if (pestAlerts.isEmpty) {
-                      return Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        child: Column(mainAxisSize: MainAxisSize.min, children: [
-                          const Text('🌿', style: TextStyle(fontSize: 32)),
-                          const SizedBox(height: 8),
-                          const Text('No active pest alerts',
-                              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: Color(0xFF2E7D32))),
-                          const SizedBox(height: 4),
-                          Text('Field is within safe thresholds${plotName.isNotEmpty ? " · $plotName" : ""}',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(fontSize: 13, color: Colors.grey.shade500)),
-                        ]),
-                      );
-                    }
-                    // Pest emoji map by common pest name keywords
-                    String pestEmoji(String title) {
-                      final t = title.toLowerCase();
-                      if (t.contains('aphid')) return '🐜';
-                      if (t.contains('whitefly') || t.contains('white fly')) return '🦟';
-                      if (t.contains('mite') || t.contains('spider')) return '🕷️';
-                      if (t.contains('caterpillar') || t.contains('worm')) return '🐛';
-                      if (t.contains('locust') || t.contains('grasshopper')) return '🦗';
-                      if (t.contains('beetle')) return '🐞';
-                      if (t.contains('fungus') || t.contains('mold') || t.contains('blight')) return '🍄';
-                      if (t.contains('rust') || t.contains('disease')) return '🌱';
-                      return '🐛';
-                    }
-                    // Action for pest type
-                    String pestAction(ActionableAlert alert) {
-                      final t = alert.title.toLowerCase();
-                      if (t.contains('aphid')) return '• Spray neem oil 3% solution\n• Introduce ladybugs\n• Remove heavily infested leaves';
-                      if (t.contains('whitefly')) return '• Use yellow sticky traps\n• Apply insecticidal soap\n• Improve air circulation';
-                      if (t.contains('mite')) return '• Apply miticide spray\n• Increase humidity\n• Remove affected leaves';
-                      if (t.contains('caterpillar')) return '• Apply Bt (Bacillus thuringiensis)\n• Hand-pick visible larvae\n• Use pheromone traps';
-                      if (t.contains('fungus') || t.contains('blight')) return '• Apply copper-based fungicide\n• Improve drainage\n• Avoid overhead watering';
-                      return '• Scout field immediately\n• Apply recommended pesticide\n• Monitor for 7 days';
-                    }
-                    return Column(
-                      children: pestAlerts.map((alert) {
-                        final sev = alert.severity;
-                        final bg = sev == 'high' ? const Color(0xFFFFEBEE)
-                            : sev == 'medium' ? const Color(0xFFFFF8E1)
-                            : const Color(0xFFF1F8E9);
-                        final borderC = sev == 'high' ? const Color(0xFFD32F2F)
-                            : sev == 'medium' ? const Color(0xFFF57C00)
-                            : const Color(0xFF2E7D32);
-                        final textC = borderC;
-                        return Container(
-                          margin: const EdgeInsets.only(bottom: 12),
-                          decoration: BoxDecoration(
-                            color: bg, borderRadius: BorderRadius.circular(14),
-                            border: Border.all(color: borderC.withOpacity(0.3))),
-                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                            // Header row with emoji + name + severity badge
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(14, 12, 14, 8),
-                              child: Row(children: [
-                                Container(
-                                  width: 44, height: 44,
-                                  decoration: BoxDecoration(
-                                    color: borderC.withOpacity(0.12),
-                                    borderRadius: BorderRadius.circular(12)),
-                                  child: Center(child: Text(pestEmoji(alert.title),
-                                      style: const TextStyle(fontSize: 24))),
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                                  Text(alert.title,
-                                      style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: textC)),
-                                  const SizedBox(height: 2),
-                                  Text(alert.message,
-                                      maxLines: 2, overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(fontSize: 13, color: textC.withOpacity(0.75), height: 1.3)),
-                                ])),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                                  decoration: BoxDecoration(
-                                    color: borderC, borderRadius: BorderRadius.circular(8)),
-                                  child: Text(sev.toUpperCase(),
-                                      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: Colors.white)),
-                                ),
-                              ]),
-                            ),
-                            // Action steps
-                            Container(
-                              margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-                              padding: const EdgeInsets.all(10),
-                              decoration: BoxDecoration(
-                                color: Colors.white.withOpacity(0.6),
-                                borderRadius: BorderRadius.circular(10)),
-                              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                                Row(children: [
-                                  Icon(Icons.task_alt_rounded, size: 13, color: borderC),
-                                  const SizedBox(width: 5),
-                                  Text('Recommended Actions',
-                                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: borderC, letterSpacing: 0.3)),
-                                ]),
-                                const SizedBox(height: 5),
-                                Text(pestAction(alert),
-                                    style: TextStyle(fontSize: 13, color: Colors.grey.shade700, height: 1.6)),
-                              ]),
-                            ),
-                          ]),
-                        );
-                      }).toList(),
-                    );
-                  }),
+                  header: _cardHeader(Icons.layers_rounded, 'PEST DETECTION LAYER', gradColors),
+                  child: _LiveLayerPreviewCard(
+                    data: widget.pestData,
+                    categories: [
+                      PixelCategory(emoji: '✅', label: tr('Healthy'),
+                          count: widget.pestData?.healthyPixelCount, color: const Color(0xFF2E7D32)),
+                      PixelCategory(emoji: '🐛', label: tr('Chewing'),
+                          count: widget.pestData?.chewingAffectedCount, color: const Color(0xFFD32F2F)),
+                      PixelCategory(emoji: '🍄', label: tr('Fungal'),
+                          count: widget.pestData?.fungiAffectedCount, color: const Color(0xFF8D6E63)),
+                      PixelCategory(emoji: '🦟', label: tr('Sucking'),
+                          count: widget.pestData?.suckingAffectedCount, color: const Color(0xFFEF6C00)),
+                      PixelCategory(emoji: '🥀', label: tr('Wilt'),
+                          count: widget.pestData?.wiltAffectedCount, color: const Color(0xFF6A1B9A)),
+                      PixelCategory(emoji: '🟤', label: tr('Soil-borne'),
+                          count: widget.pestData?.soilBornAffectedCount, color: const Color(0xFF5D4037)),
+                    ],
+                  ),
                 ),
                 const SizedBox(height: 14),
               ],
@@ -5941,7 +6000,7 @@ Keep the whole answer under 110 words. Never say "consult an expert" instead of 
 
                 // NPK Ratio — concentric ring design (replaces the gauge dials)
                 _sectionCard(
-                  header: Text('NPK Ratio',
+                  header: TX('NPK Ratio',
                       style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: color)),
                   child: Builder(builder: (ctx) {
                     final npk = widget.npkData;
@@ -5973,20 +6032,20 @@ Keep the whole answer under 110 words. Never say "consult an expert" instead of 
                             Container(width: 12, height: 12,
                                 decoration: BoxDecoration(color: c, shape: BoxShape.circle)),
                             const SizedBox(width: 8),
-                            Expanded(child: Text(label, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: c),
+                            Expanded(child: TX(label, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: c),
                                 overflow: TextOverflow.ellipsis)),
-                            Text('${pct.toStringAsFixed(0)}%', style: const TextStyle(
+                            TX('${pct.toStringAsFixed(0)}%', style: const TextStyle(
                                 fontSize: 15, fontWeight: FontWeight.w900, color: Color(0xFF1A1A2E))),
                           ]),
                           Padding(
                             padding: const EdgeInsets.only(left: 20, top: 2),
                             child: Row(children: [
-                              Text('${val.toStringAsFixed(0)} kg/ha', style: TextStyle(
+                              Text('${val.toStringAsFixed(0)}${tr(' kg/ha')}', style: TextStyle(
                                   fontSize: 11.5, color: Colors.grey.shade600)),
                               const SizedBox(width: 8),
                               Container(padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                 decoration: BoxDecoration(color: statusC.withOpacity(0.12), borderRadius: BorderRadius.circular(6)),
-                                child: Text(status, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: statusC))),
+                                child: TX(status, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: statusC))),
                             ]),
                           ),
                         ]),
@@ -6023,7 +6082,7 @@ Keep the whole answer under 110 words. Never say "consult an expert" instead of 
 
                 // Historical NPK trend — line chart, new color scheme
                 _sectionCard(
-                  header: Text('NPK Trend (Historical)',
+                  header: TX('NPK Trend (Historical)',
                       style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: color)),
                   child: !hasChartData
                       ? Container(
@@ -6031,10 +6090,10 @@ Keep the whole answer under 110 words. Never say "consult an expert" instead of 
                           child: Column(mainAxisSize: MainAxisSize.min, children: [
                             Icon(Icons.bar_chart_rounded, color: color.withOpacity(0.4), size: 26),
                             const SizedBox(height: 6),
-                            Text('No historical trend data yet',
+                            TX('No historical trend data yet',
                                 style: TextStyle(fontSize: 14, color: color.withOpacity(0.6),
                                     fontWeight: FontWeight.w600)),
-                            Text('Data accumulates over time as readings are taken',
+                            TX('Data accumulates over time as readings are taken',
                                 style: TextStyle(fontSize: 12, color: Colors.grey.shade400)),
                           ]),
                         )
@@ -6043,15 +6102,15 @@ Keep the whole answer under 110 words. Never say "consult an expert" instead of 
                           Row(children: [
                             Container(width: 16, height: 3, color: const Color(0xFFC0392B)),
                             const SizedBox(width: 5),
-                            const Text('N', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFFC0392B))),
+                            const TX('N', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFFC0392B))),
                             const SizedBox(width: 14),
                             Container(width: 16, height: 3, color: const Color(0xFF2E86AB)),
                             const SizedBox(width: 5),
-                            const Text('P', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF2E86AB))),
+                            const TX('P', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF2E86AB))),
                             const SizedBox(width: 14),
                             Container(width: 16, height: 3, color: const Color(0xFFE67E22)),
                             const SizedBox(width: 5),
-                            const Text('K', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFFE67E22))),
+                            const TX('K', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFFE67E22))),
                           ]),
                           const SizedBox(height: 10),
                           SizedBox(
@@ -6077,7 +6136,7 @@ Keep the whole answer under 110 words. Never say "consult an expert" instead of 
                               bottomTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
                               leftTitles: AxisTitles(sideTitles: SideTitles(
                                 showTitles: true, reservedSize: 34,
-                                getTitlesWidget: (v, _) => Text('${v.toInt()}',
+                                getTitlesWidget: (v, _) => TX('${v.toInt()}',
                                     style: const TextStyle(fontSize: 12, color: AppColors.textLight)))),
                               topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
                               rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
@@ -6153,7 +6212,7 @@ Keep the whole answer under 110 words. Never say "consult an expert" instead of 
           child: Icon(icon, color: Colors.white, size: 13),
         ),
         const SizedBox(width: 8),
-        Text(label, style: const TextStyle(fontSize: 12,
+        TX(label, style: const TextStyle(fontSize: 12,
             fontWeight: FontWeight.w900, color: AppColors.textDark,
             letterSpacing: 1)),
       ]);
@@ -6249,9 +6308,9 @@ class _SummaryChip extends StatelessWidget {
     decoration: BoxDecoration(color: Colors.white.withOpacity(0.12), borderRadius: BorderRadius.circular(10)),
     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [Icon(icon, color: color, size: 12), const SizedBox(width: 4),
-        Text(label, style: const TextStyle(color: Colors.white60, fontSize: 12, fontWeight: FontWeight.w600))]),
+        TX(label, style: const TextStyle(color: Colors.white60, fontSize: 12, fontWeight: FontWeight.w600))]),
       const SizedBox(height: 3),
-      Text(value, style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w900)),
+      TX(value, style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w900)),
     ]));
 }
 
@@ -6282,7 +6341,7 @@ class _HourlyChart extends StatelessWidget {
           topTitles:    const AxisTitles(sideTitles: SideTitles(showTitles: false)),
           bottomTitles: AxisTitles(sideTitles: SideTitles(showTitles: true, interval: 6,
             getTitlesWidget: (v, _) { final h = v.toInt(); if (h % 6 != 0 || h >= 24) return const SizedBox.shrink();
-              return Text('${h}h', style: const TextStyle(fontSize: 12, color: Color(0xFF90A4AE))); })),
+              return Text('$h${tr('h')}', style: const TextStyle(fontSize: 12, color: Color(0xFF90A4AE))); })),
         ),
         lineBarsData: [LineChartBarData(
           spots: spots, isCurved: true, color: lineColor, barWidth: 2,
@@ -6303,7 +6362,7 @@ class _LegendDot extends StatelessWidget {
   Widget build(BuildContext context) => Row(mainAxisSize: MainAxisSize.min, children: [
     Container(width: 8, height: 8, decoration: BoxDecoration(shape: BoxShape.circle, color: color)),
     const SizedBox(width: 4),
-    Text(label, style: const TextStyle(fontSize: 12, color: Color(0xFF78909C))),
+    TX(label, style: const TextStyle(fontSize: 12, color: Color(0xFF78909C))),
   ]);
 }
 
@@ -6352,7 +6411,7 @@ class _WeatherAnimIconState extends State<_WeatherAnimIcon>
         animation: _anim,
         builder: (_, __) => Transform.translate(
           offset: Offset((_anim.value - 0.5) * 4, 0),
-          child: Text('⛅', style: TextStyle(fontSize: s * 0.75)),
+          child: TX('⛅', style: TextStyle(fontSize: s * 0.75)),
         ),
       );
     } else if (widget.tempC >= 35) {
@@ -6361,7 +6420,7 @@ class _WeatherAnimIconState extends State<_WeatherAnimIcon>
         animation: _anim,
         builder: (_, __) => Transform.scale(
           scale: 0.9 + _anim.value * 0.15,
-          child: Text('🌡️', style: TextStyle(fontSize: s * 0.72)),
+          child: TX('🌡️', style: TextStyle(fontSize: s * 0.72)),
         ),
       );
     } else {
@@ -6370,7 +6429,7 @@ class _WeatherAnimIconState extends State<_WeatherAnimIcon>
         animation: _anim,
         builder: (_, __) => Transform.rotate(
           angle: (_anim.value - 0.5) * 0.3,
-          child: Text('☀️', style: TextStyle(fontSize: s * 0.75)),
+          child: TX('☀️', style: TextStyle(fontSize: s * 0.75)),
         ),
       );
     }

@@ -1,16 +1,34 @@
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/foundation.dart' show kIsWeb, defaultTargetPlatform, TargetPlatform;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'notification_api_service.dart';
 import 'streak_service.dart';
 
 // ═══════════════════════════════════════════════════════════════════════════
+//  Background FCM handler — MUST be a top-level (or static) function per
+//  the firebase_messaging plugin's requirements, since it runs in its own
+//  isolate when a push arrives while the app is fully killed. Deliberately
+//  does nothing beyond what the OS already does by default (show the
+//  notification tray entry) — no Flutter UI, plugins, or app state are
+//  reliably available in this isolate.
+// ═══════════════════════════════════════════════════════════════════════════
+@pragma('vm:entry-point')
+Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {}
+
+// ═══════════════════════════════════════════════════════════════════════════
 //  NOTIFICATION SERVICE
-//  Uses flutter_local_notifications only (no workmanager).
-//  Background task: notifications are scheduled when the app is open.
-//  When the app is closed, flutter_local_notifications can still deliver
-//  scheduled notifications on Android/iOS without any background process.
+//  Uses flutter_local_notifications for locally-triggered reminders, and
+//  (optionally) Firebase Cloud Messaging for backend-driven daily push —
+//  see notifications/API.txt. FCM setup is entirely best-effort: every
+//  call in this file is wrapped so that if no Firebase project has been
+//  configured yet (no google-services.json / GoogleService-Info.plist),
+//  it fails silently and the rest of the app — including the REST-only
+//  in-app inbox, which needs no FCM token at all — keeps working exactly
+//  as before.
 // ═══════════════════════════════════════════════════════════════════════════
 
 class NotificationService {
@@ -19,10 +37,14 @@ class NotificationService {
 
   final _plugin = FlutterLocalNotificationsPlugin();
   bool _initialized = false;
+  bool _fcmInitialized = false;
 
   static const _chFarm   = 'cropeye_farm';
   static const _chStreak = 'cropeye_streak';
   static const _chAlert  = 'cropeye_alerts';
+  static const _chRemote = 'cropeye_remote';
+
+  static const _kFcmTokenKey = 'fcm_device_token';
 
   Future<void> init() async {
     if (_initialized) return;
@@ -45,8 +67,108 @@ class NotificationService {
         _chStreak, 'Streak Reminders', importance: Importance.high));
     await androidImpl?.createNotificationChannel(const AndroidNotificationChannel(
         _chAlert, 'Farm Alerts', importance: Importance.max));
+    await androidImpl?.createNotificationChannel(const AndroidNotificationChannel(
+        _chRemote, 'Farm Updates', importance: Importance.high));
 
     _initialized = true;
+  }
+
+  // ── FCM: call once after a successful login ─────────────────────────────
+  // Requests permission, grabs the device's FCM token, registers it with
+  // the backend (POST /api/notifications/device-token/), listens for
+  // foreground pushes (shown via flutter_local_notifications, since FCM
+  // itself only auto-displays in background/killed states), and listens
+  // for token refresh so the backend always has the current one.
+  //
+  // Returns true only if a real token was obtained and registered — false
+  // (silently) if Firebase isn't configured on this build, permission was
+  // denied, or the backend call failed. The REST inbox/preferences flow
+  // doesn't depend on this succeeding at all.
+  Future<bool> initFcmAndRegister() async {
+    if (kIsWeb || _fcmInitialized) return false;
+    try {
+      await Firebase.initializeApp();
+    } catch (_) {
+      // No google-services.json / GoogleService-Info.plist yet, or
+      // Firebase project not configured — FCM push simply won't be
+      // available on this build until that's added. Everything else
+      // keeps working.
+      return false;
+    }
+
+    try {
+      final messaging = FirebaseMessaging.instance;
+      final settings = await messaging.requestPermission(
+        alert: true, badge: true, sound: true,
+      );
+      if (settings.authorizationStatus == AuthorizationStatus.denied) {
+        return false;
+      }
+
+      final token = await messaging.getToken();
+      if (token == null) return false;
+
+      await init(); // ensure local-notifications channels exist for foreground display
+      FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
+
+      final ok = await NotificationApiService.registerDeviceToken(
+        token, platform: _platformString(),
+      );
+      if (ok) {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(_kFcmTokenKey, token);
+      }
+
+      // Re-register whenever the OS rotates the token — the backend must
+      // always have the current one or pushes silently stop arriving.
+      messaging.onTokenRefresh.listen((newToken) async {
+        final refreshedOk = await NotificationApiService.registerDeviceToken(
+          newToken, platform: _platformString(),
+        );
+        if (refreshedOk) {
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setString(_kFcmTokenKey, newToken);
+        }
+      });
+
+      // Foreground: FCM doesn't auto-show a tray notification while the
+      // app is open, so surface it ourselves via the same local-
+      // notifications channel other reminders already use.
+      FirebaseMessaging.onMessage.listen((message) {
+        final n = message.notification;
+        if (n == null) return;
+        _show(5001, _chRemote, 'Farm Updates',
+            n.title ?? 'CropO', n.body ?? '');
+      });
+
+      _fcmInitialized = ok;
+      return ok;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  // ── FCM: call on logout ──────────────────────────────────────────────────
+  Future<void> removeFcmRegistration() async {
+    if (kIsWeb) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final token = prefs.getString(_kFcmTokenKey);
+      if (token != null) {
+        await NotificationApiService.removeDeviceToken(token);
+        await prefs.remove(_kFcmTokenKey);
+      }
+      await FirebaseMessaging.instance.deleteToken();
+    } catch (_) {
+      // Best-effort — if this fails, the stale token just sits unused on
+      // the backend until it's overwritten by the next login elsewhere.
+    }
+    _fcmInitialized = false;
+  }
+
+  String _platformString() {
+    if (kIsWeb) return 'web';
+    return defaultTargetPlatform == TargetPlatform.iOS ? 'ios' : 'android';
   }
 
   // No-op — background tasks removed (workmanager incompatible)

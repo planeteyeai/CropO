@@ -22,6 +22,7 @@ import 'farmer_rack_booking_screen.dart' show FarmerRackBookingScreen;
 import '../widgets/photo_picker_field.dart';
 import 'warehouse_manager_screen.dart' show WarehouseManagerScreen, WMView;
 
+import '../widgets/tx.dart';
 // ═══════════════════════════════════════════════════════════════════════════
 //  MARKET & STORAGE FINDER  —  powered by OpenStreetMap / Overpass API
 //  No API key required. Completely free.
@@ -482,7 +483,7 @@ class _MarketStorageScreenState extends State<MarketStorageScreen>
       mode: LaunchMode.externalApplication);
 
   void _snack(String m) => ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(m), behavior: SnackBarBehavior.floating));
+      SnackBar(content: TX(m), behavior: SnackBarBehavior.floating));
 
   void _openDetail(PlaceResult p) => showModalBottomSheet(
     context: context, isScrollControlled: true,
@@ -555,7 +556,7 @@ class _MarketStorageScreenState extends State<MarketStorageScreen>
             children: [
           Text(AppStrings.of(context).marketStorage, style: const TextStyle(fontSize: 20,
               fontWeight: FontWeight.w900, color: Color(0xFF1A1A2E))),
-          Text('Near ${widget.fieldName}', style: const TextStyle(
+          Text('${tr('Near ')}${widget.fieldName}', style: const TextStyle(
               fontSize: 13, color: Colors.black45, fontWeight: FontWeight.w600)),
         ])),
         Row(mainAxisSize: MainAxisSize.min, children: [
@@ -580,7 +581,7 @@ class _MarketStorageScreenState extends State<MarketStorageScreen>
               child: Row(mainAxisSize: MainAxisSize.min, children: [
                 const Icon(Icons.radar, color: Color(0xFFFF385C), size: 14),
                 const SizedBox(width: 4),
-                Text('$_radius km', style: const TextStyle(fontSize: 13,
+                Text('$_radius${tr(' km')}', style: const TextStyle(fontSize: 13,
                     color: Color(0xFF1A1A2E), fontWeight: FontWeight.w700)),
                 const Icon(Icons.arrow_drop_down, color: Color(0xFF1A1A2E), size: 14),
               ]))),
@@ -602,7 +603,7 @@ class _MarketStorageScreenState extends State<MarketStorageScreen>
                     width: 14, height: 14,
                     decoration: const BoxDecoration(
                         color: Color(0xFFE53935), shape: BoxShape.circle),
-                    child: Center(child: Text('$_notifCount',
+                    child: Center(child: TX('$_notifCount',
                         style: const TextStyle(color: Colors.white,
                             fontSize: 11, fontWeight: FontWeight.w900))))),
             ])),
@@ -621,9 +622,9 @@ class _MarketStorageScreenState extends State<MarketStorageScreen>
           const SizedBox(width: 8),
           Expanded(child: TextField(controller: _searchCtrl,
             style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-            decoration: const InputDecoration(
-              hintText: 'Search warehouses, cold storage...',
-              hintStyle: TextStyle(color: Color(0xFF9CA3AF), fontSize: 14),
+            decoration: InputDecoration(
+              hintText: tr('Search warehouses, cold storage...'),
+              hintStyle: const TextStyle(color: Color(0xFF9CA3AF), fontSize: 14),
               border: InputBorder.none, isDense: true,
               contentPadding: EdgeInsets.zero),
             onSubmitted: (_) { _fetchPlaces(); _fetchRegisteredWarehouses(search: _searchCtrl.text); },
@@ -638,7 +639,7 @@ class _MarketStorageScreenState extends State<MarketStorageScreen>
               decoration: const BoxDecoration(color: Color(0xFFFF385C),
                   borderRadius: BorderRadius.horizontal(
                       right: Radius.circular(12))),
-              child: const Center(child: Text('Go', style: TextStyle(
+              child: const Center(child: TX('Go', style: TextStyle(
                   fontSize: 14, fontWeight: FontWeight.w900, color: Colors.white))))),
         ])),
     ]),
@@ -669,7 +670,7 @@ class _MarketStorageScreenState extends State<MarketStorageScreen>
             border: Border(bottom: BorderSide(
                 color: active ? color : Colors.grey.shade200, width: 2.5)),
           ),
-          child: Text(label, textAlign: TextAlign.center,
+          child: TX(label, textAlign: TextAlign.center,
             style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800,
               color: active ? Colors.white : Colors.black54)),
         ),
@@ -725,8 +726,10 @@ class _WarehouseListPage extends StatelessWidget {
       itemBuilder: (_, i) {
         if (i == 0) return _WarehouseOwnersList(warehouses: warehouses, loading: loading);
         if (i == 1) {
-          if (mapLoading) return const Padding(padding: EdgeInsets.symmetric(vertical: 16),
+          if (mapLoading) {
+            return const Padding(padding: EdgeInsets.symmetric(vertical: 16),
             child: Center(child: CircularProgressIndicator(color: AppColors.primary)));
+          }
           if (mapError != null) return const SizedBox.shrink();
           if (mapResults.isEmpty) return const SizedBox.shrink();
           return const SizedBox.shrink();
@@ -834,7 +837,7 @@ class _WarehouseOwnersListState extends State<_WarehouseOwnersList> {
         Row(children: [
           const Icon(Icons.mail_rounded, size: 16, color: Color(0xFFFF385C)),
           const SizedBox(width: 6),
-          Text('Warehouse Invitations (${_invitations.length})',
+          Text('${tr('Warehouse Invitations (')}${_invitations.length})',
               style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: Color(0xFF1A1A2E))),
         ]),
         const SizedBox(height: 10),
@@ -852,14 +855,14 @@ class _WarehouseOwnersListState extends State<_WarehouseOwnersList> {
               border: Border.all(color: const Color(0xFFFFE4E6)),
             ),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(whName, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900)),
+              TX(whName, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900)),
               if (location.isNotEmpty || rackCode.isNotEmpty)
                 Padding(padding: const EdgeInsets.only(top: 2),
-                    child: Text([if (location.isNotEmpty) location, if (rackCode.isNotEmpty) 'Rack $rackCode'].join(' · '),
+                    child: TX([if (location.isNotEmpty) location, if (rackCode.isNotEmpty) 'Rack $rackCode'].join(' · '),
                         style: const TextStyle(fontSize: 12, color: Colors.black54))),
               if (message.isNotEmpty)
                 Padding(padding: const EdgeInsets.only(top: 6),
-                    child: Text(message, style: const TextStyle(fontSize: 13, fontStyle: FontStyle.italic, color: Colors.black87))),
+                    child: TX(message, style: const TextStyle(fontSize: 13, fontStyle: FontStyle.italic, color: Colors.black87))),
               const SizedBox(height: 10),
               Row(children: [
                 Expanded(child: OutlinedButton(
@@ -868,7 +871,7 @@ class _WarehouseOwnersListState extends State<_WarehouseOwnersList> {
                       foregroundColor: Colors.black54,
                       side: const BorderSide(color: Color(0xFFE5E7EB)),
                       padding: const EdgeInsets.symmetric(vertical: 10)),
-                  child: const Text('Decline', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                  child: const TX('Decline', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
                 )),
                 const SizedBox(width: 8),
                 Expanded(child: ElevatedButton(
@@ -876,7 +879,7 @@ class _WarehouseOwnersListState extends State<_WarehouseOwnersList> {
                   style: ElevatedButton.styleFrom(
                       backgroundColor: const Color(0xFFFF385C), foregroundColor: Colors.white,
                       elevation: 0, padding: const EdgeInsets.symmetric(vertical: 10)),
-                  child: const Text('Accept', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                  child: const TX('Accept', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
                 )),
               ]),
             ]),
@@ -911,7 +914,7 @@ class _WarehouseOwnersListState extends State<_WarehouseOwnersList> {
           borderRadius: BorderRadius.circular(16),
           border: Border.all(color: active ? const Color(0xFF111827) : const Color(0xFFE5E7EB)),
         ),
-        child: Text(label, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800,
+        child: TX(label, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800,
             color: active ? Colors.white : const Color(0xFF4B5563))),
       ),
     );
@@ -919,8 +922,10 @@ class _WarehouseOwnersListState extends State<_WarehouseOwnersList> {
 
   @override
   Widget build(BuildContext context) {
-    if (widget.loading) return const Padding(padding: EdgeInsets.all(24),
+    if (widget.loading) {
+      return const Padding(padding: EdgeInsets.all(24),
       child: Center(child: CircularProgressIndicator(color: AppColors.primary)));
+    }
     if (widget.warehouses.isEmpty) return const SizedBox.shrink();
 
     final filtered = _filter == 'All' ? widget.warehouses : widget.warehouses.where((w) {
@@ -933,7 +938,7 @@ class _WarehouseOwnersListState extends State<_WarehouseOwnersList> {
       // Filter Storage row
       Padding(padding: const EdgeInsets.fromLTRB(4, 0, 4, 12),
         child: Row(children: [
-          const Text('FILTER STORAGE:', style: TextStyle(fontSize: 10,
+          const TX('FILTER STORAGE:', style: TextStyle(fontSize: 10,
               fontWeight: FontWeight.w800, color: Color(0xFF6B7280))),
           const Spacer(),
           _filterChip('All'),
@@ -951,14 +956,14 @@ class _WarehouseOwnersListState extends State<_WarehouseOwnersList> {
               style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900,
                   color: Color(0xFF1A1A2E))),
             const SizedBox(height: 2),
-            const Text('Verified agricultural storage hosts in your region',
+            const TX('Verified agricultural storage hosts in your region',
                 style: TextStyle(fontSize: 11, color: Color(0xFF6B7280), height: 1.2)),
           ])),
           const SizedBox(width: 8),
           ElevatedButton.icon(
             onPressed: () => _openAddWarehouse(context),
             icon: const Icon(Icons.add, size: 16, color: Colors.white),
-            label: const Text('Add Warehouse',
+            label: const TX('Add Warehouse',
                 style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white)),
             style: ElevatedButton.styleFrom(
               backgroundColor: const Color(0xFFFF385C),
@@ -971,7 +976,7 @@ class _WarehouseOwnersListState extends State<_WarehouseOwnersList> {
       ),
       if (filtered.isEmpty)
         Padding(padding: const EdgeInsets.symmetric(vertical: 24),
-          child: Center(child: Text('No ${_filter.toLowerCase()} storage warehouses nearby.',
+          child: Center(child: Text('${tr('No ')}${_filter.toLowerCase()}${tr(' storage warehouses nearby.')}',
               style: const TextStyle(color: Colors.black45, fontSize: 13)))),
       ...filtered.map((w) {
         final name     = w['warehouse_name']?.toString() ?? w['name']?.toString() ?? 'Warehouse';
@@ -1013,7 +1018,7 @@ class _WarehouseOwnersListState extends State<_WarehouseOwnersList> {
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                     decoration: BoxDecoration(color: Colors.white.withOpacity(0.95), borderRadius: BorderRadius.circular(20)),
-                    child: Text(isCold ? 'COLD STORAGE' : 'NORMAL STORAGE',
+                    child: TX(isCold ? 'COLD STORAGE' : 'NORMAL STORAGE',
                         style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800,
                             color: isCold ? const Color(0xFF0369A1) : const Color(0xFF7A4D00))),
                   ),
@@ -1031,25 +1036,25 @@ class _WarehouseOwnersListState extends State<_WarehouseOwnersList> {
               Padding(
                 padding: const EdgeInsets.fromLTRB(14, 22, 14, 14),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(name, style: const TextStyle(fontSize: 15,
+                  TX(name, style: const TextStyle(fontSize: 15,
                       fontWeight: FontWeight.w800, color: Color(0xFF1A1A2E))),
                   if (location.isNotEmpty) ...[
                     const SizedBox(height: 3),
                     Row(children: [
                       const Icon(Icons.location_on_rounded, size: 13, color: Color(0xFFFF385C)),
                       const SizedBox(width: 3),
-                      Expanded(child: Text(location, maxLines: 1, overflow: TextOverflow.ellipsis,
+                      Expanded(child: TX(location, maxLines: 1, overflow: TextOverflow.ellipsis,
                           style: const TextStyle(fontSize: 12.5, color: Colors.black45))),
                     ]),
                   ],
                   if (owner.isNotEmpty) ...[
                     const SizedBox(height: 6),
                     Row(children: [
-                      const Text('Host: ', style: TextStyle(fontSize: 11, color: Colors.grey)),
+                      const TX('Host: ', style: TextStyle(fontSize: 11, color: Colors.grey)),
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                         decoration: BoxDecoration(color: Colors.grey.shade100, borderRadius: BorderRadius.circular(6)),
-                        child: Text(owner, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                        child: TX(owner, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
                       ),
                     ]),
                   ],
@@ -1060,10 +1065,10 @@ class _WarehouseOwnersListState extends State<_WarehouseOwnersList> {
                         RichText(text: TextSpan(children: [
                           TextSpan(text: '₹$rate', style: const TextStyle(fontSize: 15,
                               fontWeight: FontWeight.w900, color: Color(0xFF1A1A2E))),
-                          const TextSpan(text: ' /ton/mo', style: TextStyle(fontSize: 11, color: Colors.black45)),
+                          TextSpan(text: tr(' /ton/mo'), style: const TextStyle(fontSize: 11, color: Colors.black45)),
                         ]))
                       else if (capacity.isNotEmpty)
-                        Text('$capacity tons capacity', style: const TextStyle(
+                        Text('$capacity${tr(' tons capacity')}', style: const TextStyle(
                             fontSize: 13, fontWeight: FontWeight.w700, color: Colors.black54)),
                     ]),
                     const Icon(Icons.chevron_right_rounded, color: Colors.black26),
@@ -1126,7 +1131,7 @@ class _VehicleBookingFormSheetState extends State<_VehicleBookingFormSheet> {
         Row(children: [
           const Icon(Icons.local_shipping_rounded, color: _green),
           const SizedBox(width: 8),
-          Expanded(child: Text('Book $number',
+          Expanded(child: Text('${tr('Book ')}$number',
               style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900,
                   color: Color(0xFF1B5E20)))),
           IconButton(icon: const Icon(Icons.close_rounded),
@@ -1150,7 +1155,7 @@ class _VehicleBookingFormSheetState extends State<_VehicleBookingFormSheet> {
         const SizedBox(height: 4),
         TextField(controller: _noteCtrl, maxLines: 2,
           decoration: InputDecoration(
-            labelText: 'Note (optional)',
+            labelText: tr('Note (optional)'),
             filled: true, fillColor: Colors.white,
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)))),
         const SizedBox(height: 16),
@@ -1164,7 +1169,7 @@ class _VehicleBookingFormSheetState extends State<_VehicleBookingFormSheet> {
             padding: const EdgeInsets.symmetric(vertical: 16),
             shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(14))),
-          child: const Text('Send booking request',
+          child: const TX('Send booking request',
               style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)))),
       ])),
     );
@@ -1181,10 +1186,10 @@ class _VehicleBookingFormSheetState extends State<_VehicleBookingFormSheet> {
           child: Row(children: [
             Icon(icon, size: 18, color: _green),
             const SizedBox(width: 12),
-            Text(label, style: const TextStyle(fontWeight: FontWeight.w600,
+            TX(label, style: const TextStyle(fontWeight: FontWeight.w600,
                 color: Color(0xFF1B5E20))),
             const Spacer(),
-            Text(value, style: const TextStyle(fontWeight: FontWeight.w800)),
+            TX(value, style: const TextStyle(fontWeight: FontWeight.w800)),
             const Icon(Icons.chevron_right_rounded, color: Colors.grey),
           ]))));
 }
@@ -1246,26 +1251,32 @@ class _VehicleListPageState extends State<_VehicleListPage> {
         farmerNote: result['note'] ?? '');
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('Booking request sent! Check My Bookings tab.'),
+          content: TX('Booking request sent! Check My Bookings tab.'),
           backgroundColor: Color(0xFF2E7D32)));
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(ApiService.friendlyError(e)), backgroundColor: Colors.red));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: TX(ApiService.friendlyError(e)), backgroundColor: Colors.red));
+      }
     } finally { if (mounted) setState(() => _bookingAssetId = null); }
   }
   @override
   Widget build(BuildContext context) {
     if (_loadingV) return const Center(child: CircularProgressIndicator(color: _blue));
-    if (_errorV != null) return Center(child: Padding(padding: const EdgeInsets.all(24),
-        child: Text(_errorV!, textAlign: TextAlign.center,
+    if (_errorV != null) {
+      return Center(child: Padding(padding: const EdgeInsets.all(24),
+        child: TX(_errorV!, textAlign: TextAlign.center,
             style: const TextStyle(color: Colors.red))));
-    if (_vehicles.isEmpty) return const Center(child: Column(mainAxisSize: MainAxisSize.min,
+    }
+    if (_vehicles.isEmpty) {
+      return const Center(child: Column(mainAxisSize: MainAxisSize.min,
         children: [
-          Text('🚛', style: TextStyle(fontSize: 48)),
+          TX('🚛', style: TextStyle(fontSize: 48)),
           SizedBox(height: 12),
-          Text('No vehicles available', style: TextStyle(fontSize: 15,
+          TX('No vehicles available', style: TextStyle(fontSize: 15,
               fontWeight: FontWeight.w700, color: Colors.black54)),
         ]));
+    }
     return RefreshIndicator(onRefresh: _loadVehicles, color: _blue,
       child: ListView.builder(
         padding: const EdgeInsets.all(14),
@@ -1319,7 +1330,7 @@ class _VehicleCard extends StatelessWidget {
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
               decoration: BoxDecoration(color: const Color(0xFF2E7D32), borderRadius: BorderRadius.circular(12)),
-              child: const Text('AVAILABLE', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: Colors.white)),
+              child: const TX('AVAILABLE', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: Colors.white)),
             ),
           ),
         ]),
@@ -1330,7 +1341,7 @@ class _VehicleCard extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                 decoration: BoxDecoration(color: const Color(0xFF1E293B), borderRadius: BorderRadius.circular(6)),
-                child: Text(number, style: const TextStyle(fontSize: 10, color: Colors.white,
+                child: TX(number, style: const TextStyle(fontSize: 10, color: Colors.white,
                     fontWeight: FontWeight.bold, letterSpacing: 0.3)),
               ),
             ]),
@@ -1338,7 +1349,7 @@ class _VehicleCard extends StatelessWidget {
             Row(children: [
               Icon(vehicleCategoryIcon(cat), size: 17, color: _accent),
               const SizedBox(width: 6),
-              Expanded(child: Text(vehicleCategoryLabel(cat), style: const TextStyle(
+              Expanded(child: TX(vehicleCategoryLabel(cat), style: const TextStyle(
                   fontSize: 16, fontWeight: FontWeight.w900, color: _accent))),
             ]),
             if (location.isNotEmpty) ...[
@@ -1346,7 +1357,7 @@ class _VehicleCard extends StatelessWidget {
               Row(children: [
                 const Icon(Icons.location_on_outlined, size: 14, color: _accent),
                 const SizedBox(width: 4),
-                Expanded(child: Text(location, maxLines: 1, overflow: TextOverflow.ellipsis,
+                Expanded(child: TX(location, maxLines: 1, overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontSize: 12, color: Colors.black54))),
               ]),
             ],
@@ -1355,7 +1366,7 @@ class _VehicleCard extends StatelessWidget {
               Row(children: [
                 const Icon(Icons.event_available_rounded, size: 13, color: Colors.black38),
                 const SizedBox(width: 6),
-                Expanded(child: Text('$date  $from – $to',
+                Expanded(child: TX('$date  $from – $to',
                     style: const TextStyle(fontSize: 12.5, color: Colors.black54))),
               ]),
             ],
@@ -1365,8 +1376,8 @@ class _VehicleCard extends StatelessWidget {
                   initials: owner.isNotEmpty ? owner[0].toUpperCase() : '?'),
               const SizedBox(width: 8),
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                const Text('Driver', style: TextStyle(fontSize: 10, color: Colors.grey)),
-                Text(owner.isNotEmpty ? owner : '--', maxLines: 1, overflow: TextOverflow.ellipsis,
+                const TX('Driver', style: TextStyle(fontSize: 10, color: Colors.grey)),
+                TX(owner.isNotEmpty ? owner : '--', maxLines: 1, overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
               ])),
               if (phone.isNotEmpty)
@@ -1390,7 +1401,7 @@ class _VehicleCard extends StatelessWidget {
                     ? const SizedBox(width: 14, height: 14,
                         child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                     : const SizedBox.shrink(),
-                label: Text(booking ? 'Booking...' : 'Book Transit',
+                label: TX(booking ? 'Booking...' : 'Book Transit',
                     style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12)),
               ),
             ]),
@@ -1488,8 +1499,10 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
       }
       if (mounted) setState(() { _all = list; _loading = false; });
     } catch (e) {
-      if (mounted) setState(() {
+      if (mounted) {
+        setState(() {
         _error = ApiService.friendlyError(e); _loading = false; });
+      }
     }
   }
 
@@ -1515,12 +1528,14 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
       }
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('Booking cancelled.'),
+          content: TX('Booking cancelled.'),
           backgroundColor: _green, behavior: SnackBarBehavior.floating));
       _load();
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(ApiService.friendlyError(e)), backgroundColor: Colors.red));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: TX(ApiService.friendlyError(e)), backgroundColor: Colors.red));
+      }
     } finally {
       if (mounted) setState(() => _cancellingIds.remove(id));
     }
@@ -1529,15 +1544,15 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
   void _confirmCancel(Map<String,dynamic> b) {
     showDialog(context: context, builder: (_) => AlertDialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      title: const Text('Cancel Booking', style: TextStyle(fontWeight: FontWeight.w900)),
-      content: const Text('Cancel this pending booking request?'),
+      title: const TX('Cancel Booking', style: TextStyle(fontWeight: FontWeight.w900)),
+      content: const TX('Cancel this pending booking request?'),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Keep it')),
+        TextButton(onPressed: () => Navigator.pop(context), child: const TX('Keep it')),
         ElevatedButton(
           onPressed: () { Navigator.pop(context); _cancel(b); },
           style: ElevatedButton.styleFrom(backgroundColor: Colors.red,
               foregroundColor: Colors.white),
-          child: const Text('Yes, cancel')),
+          child: const TX('Yes, cancel')),
       ],
     ));
   }
@@ -1556,7 +1571,7 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
       }
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(book
+        content: TX(book
             ? 'Booking requested — waiting for the warehouse to confirm.'
             : 'Quote declined.'),
         backgroundColor: book ? _green : Colors.red.shade700,
@@ -1568,8 +1583,10 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
       );
       _load();
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(ApiService.friendlyError(e)), backgroundColor: Colors.red));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: TX(ApiService.friendlyError(e)), backgroundColor: Colors.red));
+      }
     } finally {
       if (mounted) setState(() => _respondingIds.remove(id));
     }
@@ -1578,15 +1595,15 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
   void _confirmRejectQuote(Map<String,dynamic> b) {
     showDialog(context: context, builder: (_) => AlertDialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      title: const Text('Decline Quote', style: TextStyle(fontWeight: FontWeight.w900)),
-      content: const Text('Decline this price and close the request?'),
+      title: const TX('Decline Quote', style: TextStyle(fontWeight: FontWeight.w900)),
+      content: const TX('Decline this price and close the request?'),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Go back')),
+        TextButton(onPressed: () => Navigator.pop(context), child: const TX('Go back')),
         ElevatedButton(
           onPressed: () { Navigator.pop(context); _respondToQuote(b, book: false); },
           style: ElevatedButton.styleFrom(backgroundColor: Colors.red,
               foregroundColor: Colors.white),
-          child: const Text('Decline')),
+          child: const TX('Decline')),
       ],
     ));
   }
@@ -1594,17 +1611,19 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
   @override
   Widget build(BuildContext context) {
     if (_loading) return const Center(child: CircularProgressIndicator(color: _purple));
-    if (_error != null) return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-      const Text('⚠️', style: TextStyle(fontSize: 36)),
+    if (_error != null) {
+      return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+      const TX('⚠️', style: TextStyle(fontSize: 36)),
       const SizedBox(height: 8),
-      Text(_error!, textAlign: TextAlign.center,
+      TX(_error!, textAlign: TextAlign.center,
           style: const TextStyle(fontSize: 14, color: Colors.black45)),
       const SizedBox(height: 12),
       ElevatedButton(onPressed: _load,
           style: ElevatedButton.styleFrom(backgroundColor: _purple,
               foregroundColor: Colors.white),
-          child: const Text('Retry')),
+          child: const TX('Retry')),
     ]));
+    }
 
     return Column(children: [
       Container(
@@ -1620,10 +1639,10 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
         labelStyle: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800),
         labelPadding: const EdgeInsets.symmetric(horizontal: 6),
         tabs: [
-          Tab(text: 'PENDING (${_pending.length})'),
-          Tab(text: 'ACCEPTED (${_accepted.length})'),
-          const Tab(text: 'OTHER'),
-          Tab(text: 'INVITED (${_acceptedInvites.length})'),
+          Tab(text: '${tr('PENDING (')}${_pending.length})'),
+          Tab(text: '${tr('ACCEPTED (')}${_accepted.length})'),
+          Tab(text: tr('OTHER')),
+          Tab(text: '${tr('INVITED (')}${_acceptedInvites.length})'),
         ])),
       Expanded(child: TabBarView(controller: _tabs, children: [
         _bookingList(_pending,  isPending: true),
@@ -1645,12 +1664,12 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
       return RefreshIndicator(onRefresh: _loadAcceptedInvites,
         child: ListView(padding: const EdgeInsets.all(24), children: [
           Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const Text('🏭', style: TextStyle(fontSize: 40)),
+            const TX('🏭', style: TextStyle(fontSize: 40)),
             const SizedBox(height: 8),
-            const Text('No accepted invitations yet',
+            const TX('No accepted invitations yet',
                 style: TextStyle(fontSize: 15, color: Colors.black45, fontWeight: FontWeight.w700)),
             const SizedBox(height: 4),
-            Text('Warehouses you\'ve accepted an invite from will show up here.',
+            TX('Warehouses you\'ve accepted an invite from will show up here.',
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 12.5, color: Colors.grey.shade500)),
           ])),
@@ -1690,13 +1709,13 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
               ),
               child: Row(children: [
                 CircleAvatar(radius: 22, backgroundColor: _purple.withOpacity(0.12),
-                    child: Icon(Icons.warehouse_rounded, color: _purple, size: 22)),
+                    child: const Icon(Icons.warehouse_rounded, color: _purple, size: 22)),
                 const SizedBox(width: 12),
                 Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(whName, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+                  TX(whName, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
                   if (location.isNotEmpty || rackCode.isNotEmpty)
                     Padding(padding: const EdgeInsets.only(top: 2),
-                        child: Text([if (location.isNotEmpty) location, if (rackCode.isNotEmpty) 'Rack $rackCode'].join(' · '),
+                        child: TX([if (location.isNotEmpty) location, if (rackCode.isNotEmpty) 'Rack $rackCode'].join(' · '),
                             style: const TextStyle(fontSize: 12.5, color: Colors.black54))),
                 ])),
                 Icon(Icons.chevron_right_rounded, color: Colors.grey.shade400),
@@ -1709,16 +1728,18 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
   }
 
   Widget _bookingList(List<Map<String,dynamic>> items, {required bool isPending}) {
-    if (items.isEmpty) return RefreshIndicator(onRefresh: _load,
+    if (items.isEmpty) {
+      return RefreshIndicator(onRefresh: _load,
       child: ListView(padding: const EdgeInsets.all(24), children: [
         Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Text('📋', style: TextStyle(fontSize: 40)),
+          const TX('📋', style: TextStyle(fontSize: 40)),
           const SizedBox(height: 8),
-          Text(isPending ? 'No pending bookings' : 'Nothing here yet',
+          TX(isPending ? 'No pending bookings' : 'Nothing here yet',
               style: const TextStyle(fontSize: 15, color: Colors.black45,
                   fontWeight: FontWeight.w700)),
         ])),
       ]));
+    }
     return RefreshIndicator(onRefresh: _load, color: _purple,
       child: ListView.builder(
         padding: const EdgeInsets.all(14),
@@ -1773,11 +1794,11 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
               Row(children: [
                 _pill(isVehicle ? 'VEHICLE' : 'RACK', isVehicle ? _blue : _green),
                 const SizedBox(width: 6),
-                Flexible(child: Text(title, style: const TextStyle(
+                Flexible(child: TX(title, style: const TextStyle(
                     fontSize: 15, fontWeight: FontWeight.w900))),
               ]),
               if (provider.isNotEmpty)
-                Text(provider, style: const TextStyle(fontSize: 13, color: Colors.black45)),
+                TX(provider, style: const TextStyle(fontSize: 13, color: Colors.black45)),
             ])),
             Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
               Container(
@@ -1785,7 +1806,7 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
                 decoration: BoxDecoration(color: color.withOpacity(0.12),
                     borderRadius: BorderRadius.circular(8),
                     border: Border.all(color: color.withOpacity(0.3))),
-                child: Text(status.toUpperCase(),
+                child: TX(status.toUpperCase(),
                     style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: color))),
               if (status == 'pending' && id != null) ...[
                 const SizedBox(height: 5),
@@ -1799,7 +1820,7 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
                     child: cancelling
                         ? const SizedBox(width: 14, height: 14,
                             child: CircularProgressIndicator(strokeWidth: 2, color: Colors.red))
-                        : const Text('Cancel', style: TextStyle(fontSize: 12,
+                        : const TX('Cancel', style: TextStyle(fontSize: 12,
                             fontWeight: FontWeight.w800, color: Colors.red)))),
               ],
             ]),
@@ -1807,7 +1828,7 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
           // Date / time for vehicles
           if (date.isNotEmpty || from.isNotEmpty) ...[
             const SizedBox(height: 6),
-            Text([if (date.isNotEmpty) date, if (from.isNotEmpty) '$from – $to'].join('  ·  '),
+            TX([if (date.isNotEmpty) date, if (from.isNotEmpty) '$from – $to'].join('  ·  '),
                 style: const TextStyle(fontSize: 13, color: Colors.black45)),
           ],
           // Crop name
@@ -1816,7 +1837,7 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
             Row(children: [
               const Icon(Icons.grass_rounded, size: 13, color: Colors.black45),
               const SizedBox(width: 5),
-              Text(cropName, style: const TextStyle(fontSize: 14,
+              TX(cropName, style: const TextStyle(fontSize: 14,
                   fontWeight: FontWeight.w700, color: Colors.black54)),
             ]),
           ],
@@ -1833,21 +1854,21 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
                     const Icon(Icons.currency_rupee_rounded, size: 13, color: Color(0xFFFF385C)),
                     const SizedBox(width: 6),
                     if (discountedPrice != null) ...[
-                      Text('₹$originalPrice',
+                      TX('₹$originalPrice',
                           style: const TextStyle(fontSize: 13, color: Colors.black38,
                               decoration: TextDecoration.lineThrough)),
                       const SizedBox(width: 6),
-                      Text('₹$discountedPrice quoted',
+                      Text('₹$discountedPrice${tr(' quoted')}',
                           style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900,
                               color: Color(0xFFFF385C))),
                     ] else
-                      Text('₹$originalPrice quoted',
+                      Text('₹$originalPrice${tr(' quoted')}',
                           style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w900,
                               color: Color(0xFFFF385C))),
                   ]),
                   if (finalPrice != null && status == 'awaiting_confirmation') ...[
                     const SizedBox(height: 3),
-                    Text('You booked at ₹$finalPrice',
+                    Text('${tr('You booked at ₹')}$finalPrice',
                         style: TextStyle(fontSize: 13, color: Colors.blue.shade700,
                             fontWeight: FontWeight.w700)),
                   ],
@@ -1855,14 +1876,14 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
                   Row(children: [
                     const Icon(Icons.currency_rupee_rounded, size: 13, color: _green),
                     const SizedBox(width: 6),
-                    Text('Confirmed: ₹$confPrice', style: const TextStyle(
+                    Text('${tr('Confirmed: ₹')}$confPrice', style: const TextStyle(
                         fontSize: 13, fontWeight: FontWeight.w800, color: _green)),
                   ])
                 else if (estPrice != null)
                   Row(children: [
                     const Icon(Icons.currency_rupee_rounded, size: 13, color: Colors.black45),
                     const SizedBox(width: 6),
-                    Text('Estimated: ₹$estPrice',
+                    Text('${tr('Estimated: ₹')}$estPrice',
                         style: const TextStyle(fontSize: 13, color: Colors.black54)),
                   ]),
               ])),
@@ -1878,7 +1899,7 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
                     side: BorderSide(color: Colors.red.shade300),
                     padding: const EdgeInsets.symmetric(vertical: 10),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
-                child: const Text('Decline', style: TextStyle(
+                child: const TX('Decline', style: TextStyle(
                     fontWeight: FontWeight.w800, fontSize: 14)))),
               const SizedBox(width: 10),
               Expanded(flex: 2, child: ElevatedButton(
@@ -1890,7 +1911,7 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
                 child: responding
                     ? const SizedBox(width: 18, height: 18,
                         child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                    : const Text('Book', style: TextStyle(
+                    : const TX('Book', style: TextStyle(
                         fontWeight: FontWeight.w900, fontSize: 14)))),
             ]),
           ],
@@ -1901,10 +1922,10 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
               decoration: BoxDecoration(color: _blue.withOpacity(0.08),
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(color: _blue.withOpacity(0.3))),
-              child: Row(children: [
-                const Icon(Icons.hourglass_top_rounded, size: 16, color: _blue),
-                const SizedBox(width: 8),
-                const Expanded(child: Text(
+              child: const Row(children: [
+                Icon(Icons.hourglass_top_rounded, size: 16, color: _blue),
+                SizedBox(width: 8),
+                Expanded(child: TX(
                     'Waiting for the warehouse to confirm your booking.',
                     style: TextStyle(fontSize: 13, height: 1.4,
                         fontWeight: FontWeight.w700, color: _blue))),
@@ -1919,7 +1940,7 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
               child: Row(children: [
                 Icon(Icons.store_rounded, size: 13, color: color),
                 const SizedBox(width: 6),
-                Expanded(child: Text(providerNote,
+                Expanded(child: TX(providerNote,
                     style: TextStyle(fontSize: 13, color: color, fontWeight: FontWeight.w600))),
               ])),
           ],
@@ -1934,10 +1955,10 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
                 border: Border.all(
                     color: status == 'accepted' ? _green : Colors.red.shade300)),
               child: Row(children: [
-                Text(status == 'accepted' ? '🎉' : '❌',
+                TX(status == 'accepted' ? '🎉' : '❌',
                     style: const TextStyle(fontSize: 18)),
                 const SizedBox(width: 8),
-                Expanded(child: Text(
+                Expanded(child: TX(
                   status == 'accepted'
                       ? 'Booking accepted! The provider will contact you.'
                       : 'Booking rejected.${(status == "rejected" && b["rejected_by"] == "farmer") ? "" : (providerNote.isNotEmpty ? " $providerNote" : "")}',
@@ -1956,7 +1977,7 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
               SizedBox(width: double.infinity, child: OutlinedButton.icon(
                 onPressed: () => _openChat(b),
                 icon: const Icon(Icons.chat_bubble_outline_rounded, size: 17),
-                label: Text(
+                label: TX(
                     provider.isNotEmpty ? 'Chat with $provider' : 'Chat with warehouse',
                     overflow: TextOverflow.ellipsis),
                 style: OutlinedButton.styleFrom(
@@ -1971,7 +1992,7 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                     decoration: BoxDecoration(color: Colors.red, borderRadius: BorderRadius.circular(10)),
-                    child: Text('${_unreadChatByBooking[id]}',
+                    child: TX('${_unreadChatByBooking[id]}',
                         style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w800)),
                   ),
                 ),
@@ -2000,7 +2021,7 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
     decoration: BoxDecoration(color: color.withOpacity(0.12),
         borderRadius: BorderRadius.circular(20)),
-    child: Text(label, style: TextStyle(fontSize: 11,
+    child: TX(label, style: TextStyle(fontSize: 11,
         fontWeight: FontWeight.w900, color: color)));
 }
 
@@ -2050,7 +2071,7 @@ class _RegisteredWarehousesSection extends StatelessWidget {
           Container(padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
             decoration: BoxDecoration(color: AppColors.primary,
                 borderRadius: BorderRadius.circular(10)),
-            child: Text('${warehouses.length}',
+            child: TX('${warehouses.length}',
                 style: const TextStyle(fontSize: 12,
                     fontWeight: FontWeight.w900, color: Colors.white))),
         ])),
@@ -2100,14 +2121,14 @@ class _WarehouseCard extends StatelessWidget {
           const SizedBox(width: 10),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-            Text(name, style: const TextStyle(fontSize: 15,
+            TX(name, style: const TextStyle(fontSize: 15,
                 fontWeight: FontWeight.w800, color: AppColors.textDark)),
             if (owner.isNotEmpty)
-              Text('Owner: $owner', style: const TextStyle(
+              Text('${tr('Owner: ')}$owner', style: const TextStyle(
                   fontSize: 13, fontWeight: FontWeight.w600,
                   color: AppColors.textMedium)),
             if (location.isNotEmpty)
-              Text(location, style: const TextStyle(
+              TX(location, style: const TextStyle(
                   fontSize: 13, color: AppColors.textMedium)),
           ])),
           Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -2116,7 +2137,7 @@ class _WarehouseCard extends StatelessWidget {
                     ? Colors.blue.withOpacity(0.10)
                     : Colors.orange.withOpacity(0.10),
                 borderRadius: BorderRadius.circular(8)),
-            child: Text('$typeIcon $typeLabel',
+            child: TX('$typeIcon $typeLabel',
                 style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800,
                     color: type == 'cold' ? Colors.blue : Colors.orange))),
         ]),
@@ -2128,7 +2149,7 @@ class _WarehouseCard extends StatelessWidget {
             if (capacity.isNotEmpty) ...[
               const Icon(Icons.scale_rounded, size: 13, color: AppColors.textMedium),
               const SizedBox(width: 4),
-              Text('$capacity tons', style: const TextStyle(
+              Text('$capacity${tr(' tons')}', style: const TextStyle(
                   fontSize: 13, fontWeight: FontWeight.w700,
                   color: AppColors.textMedium)),
               const SizedBox(width: 12),
@@ -2136,7 +2157,7 @@ class _WarehouseCard extends StatelessWidget {
             if (gst.isNotEmpty) ...[
               const Icon(Icons.receipt_long_rounded, size: 13, color: AppColors.textMedium),
               const SizedBox(width: 4),
-              Flexible(child: Text(gst, overflow: TextOverflow.ellipsis,
+              Flexible(child: TX(gst, overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600,
                       color: AppColors.textMedium))),
               const SizedBox(width: 12),
@@ -2154,7 +2175,7 @@ class _WarehouseCard extends StatelessWidget {
                     const Icon(Icons.phone_rounded,
                         size: 13, color: AppColors.primary),
                     const SizedBox(width: 5),
-                    Text(phone, style: const TextStyle(fontSize: 14,
+                    TX(phone, style: const TextStyle(fontSize: 14,
                         fontWeight: FontWeight.w700, color: AppColors.primary)),
                   ])))),
           ]),
@@ -2192,7 +2213,7 @@ class _RadiusPicker extends StatelessWidget {
               Icon(Icons.radar, size: 16, color: current==r
                   ? AppColors.primary : Colors.grey.shade400),
               const SizedBox(width: 10),
-              Text('$r km', style: TextStyle(fontWeight: FontWeight.w700,
+              Text('$r${tr(' km')}', style: TextStyle(fontWeight: FontWeight.w700,
                   color: current==r ? AppColors.primary : AppColors.textDark)),
               if (current==r) ...const [Spacer(),
                 Icon(Icons.check_circle_rounded, color: AppColors.primary, size: 18)],
@@ -2255,14 +2276,14 @@ class _PlaceCard extends StatelessWidget {
           const SizedBox(width: 12),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-            Text(place.name, style: const TextStyle(fontSize: 14,
+            TX(place.name, style: const TextStyle(fontSize: 14,
                 fontWeight: FontWeight.w800, color: AppColors.textDark),
                 maxLines: 2, overflow: TextOverflow.ellipsis),
             const SizedBox(height: 3),
             Row(children: [
               Icon(Icons.location_on_rounded, size: 11,
                   color: Colors.grey.shade400), const SizedBox(width: 2),
-              Expanded(child: Text(place.address, style: const TextStyle(
+              Expanded(child: TX(place.address, style: const TextStyle(
                   fontSize: 13, color: AppColors.textMedium,
                   fontWeight: FontWeight.w500),
                   maxLines: 1, overflow: TextOverflow.ellipsis)),
@@ -2285,7 +2306,7 @@ class _PlaceCard extends StatelessWidget {
               child: const Column(mainAxisSize: MainAxisSize.min, children: [
                 Icon(Icons.directions_rounded, size: 16, color: Color(0xFF1565C0)),
                 SizedBox(height: 2),
-                Text('Go', style: TextStyle(fontSize: 12,
+                TX('Go', style: TextStyle(fontSize: 12,
                     fontWeight: FontWeight.w800, color: Color(0xFF1565C0))),
               ]))),
         ])))));
@@ -2305,7 +2326,7 @@ class _PlaceCard extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(color: c.withOpacity(0.10),
           borderRadius: BorderRadius.circular(6)),
-      child: Text(t, style: TextStyle(fontSize: 12,
+      child: TX(t, style: TextStyle(fontSize: 12,
           fontWeight: FontWeight.w700, color: c)));
 }
 
@@ -2331,13 +2352,13 @@ class _PlaceDetailSheet extends StatelessWidget {
               color: Colors.grey.shade300, borderRadius: BorderRadius.circular(2))),
           Expanded(child: ListView(controller: ctrl,
             padding: const EdgeInsets.fromLTRB(20,16,20,32), children: [
-            Text(place.name, style: const TextStyle(fontSize: 20,
+            TX(place.name, style: const TextStyle(fontSize: 20,
                 fontWeight: FontWeight.w900, color: AppColors.textDark)),
             const SizedBox(height: 6),
             Row(children: [
               const Icon(Icons.location_on_rounded, size: 14, color: AppColors.textMedium),
               const SizedBox(width: 4),
-              Expanded(child: Text(place.address, style: const TextStyle(
+              Expanded(child: TX(place.address, style: const TextStyle(
                   fontSize: 14, color: AppColors.textMedium, fontWeight: FontWeight.w500))),
             ]),
             const SizedBox(height: 12),
@@ -2373,7 +2394,7 @@ class _PlaceDetailSheet extends StatelessWidget {
               child: const Row(children: [
                 Icon(Icons.info_outline, size: 14, color: AppColors.textMedium),
                 SizedBox(width: 8),
-                Expanded(child: Text('Data from OpenStreetMap contributors.',
+                Expanded(child: TX('Data from OpenStreetMap contributors.',
                     style: TextStyle(fontSize: 12, color: AppColors.textMedium))),
               ])),
           ])),
@@ -2384,7 +2405,7 @@ class _PlaceDetailSheet extends StatelessWidget {
       decoration: BoxDecoration(color: c.withOpacity(0.10),
           borderRadius: BorderRadius.circular(8),
           border: Border.all(color: c.withOpacity(0.25))),
-      child: Text(t, style: TextStyle(fontSize: 13,
+      child: TX(t, style: TextStyle(fontSize: 13,
           fontWeight: FontWeight.w700, color: c)));
 }
 
@@ -2408,14 +2429,14 @@ class _PriceHistoryChart extends StatelessWidget {
               blurRadius: 12, offset: const Offset(0,4))]),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Padding(padding: const EdgeInsets.fromLTRB(16,14,12,0), child: Row(children: [
-          const Text('📈', style: TextStyle(fontSize: 18)), const SizedBox(width: 8),
+          const TX('📈', style: TextStyle(fontSize: 18)), const SizedBox(width: 8),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(history != null
+            TX(history != null
                 ? '${history!.crop.toUpperCase()} — Price History'
                 : 'Crop Price History',
                 style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900,
                     color: AppColors.textDark)),
-            Text('Last $days days · ₹/quintal', style: const TextStyle(
+            Text('${tr('Last ')}$days${tr(' days · ₹/quintal')}', style: const TextStyle(
                 fontSize: 12, color: AppColors.textMedium, fontWeight: FontWeight.w600)),
           ])),
           Row(mainAxisSize: MainAxisSize.min,
@@ -2427,7 +2448,7 @@ class _PriceHistoryChart extends StatelessWidget {
                   decoration: BoxDecoration(
                     color: days==d ? AppColors.primary : Colors.grey.shade100,
                     borderRadius: BorderRadius.circular(8)),
-                  child: Text('${d}d', style: TextStyle(fontSize: 12,
+                  child: Text('$d${tr('d')}', style: TextStyle(fontSize: 12,
                       fontWeight: FontWeight.w800,
                       color: days==d ? Colors.white : Colors.grey.shade600)))
               )).toList()),
@@ -2440,14 +2461,14 @@ class _PriceHistoryChart extends StatelessWidget {
                   color: AppColors.primary, strokeWidth: 2))
               : error != null
                   ? Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-                      const Text('⚠️', style: TextStyle(fontSize: 24)),
+                      const TX('⚠️', style: TextStyle(fontSize: 24)),
                       const SizedBox(height: 6),
-                      Text(error!, textAlign: TextAlign.center, style: const TextStyle(
+                      TX(error!, textAlign: TextAlign.center, style: const TextStyle(
                           fontSize: 13, color: AppColors.textMedium)),
                       TextButton(onPressed: onRefresh, child: Text(AppStrings.of(context).retry)),
                     ]))
                   : (history==null || history!.history.isEmpty)
-                      ? const Center(child: Text('No price history data',
+                      ? const Center(child: TX('No price history data',
                           style: TextStyle(color: AppColors.textMedium)))
                       : _chart())),
         if (history!=null && history!.history.isNotEmpty) _footer(),
@@ -2475,7 +2496,7 @@ class _PriceHistoryChart extends StatelessWidget {
         rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
         leftTitles:  AxisTitles(sideTitles: SideTitles(showTitles: true,
           reservedSize: 46,
-          getTitlesWidget: (v,_) => Text('₹${v.toInt()}', style: const TextStyle(
+          getTitlesWidget: (v,_) => TX('₹${v.toInt()}', style: const TextStyle(
               fontSize: 11, color: AppColors.textMedium, fontWeight: FontWeight.w600)))),
         bottomTitles: AxisTitles(sideTitles: SideTitles(showTitles: true,
           reservedSize: 22,
@@ -2486,7 +2507,7 @@ class _PriceHistoryChart extends StatelessWidget {
             final p = pts[i].date.split('-');
             if (p.length<3) return const SizedBox.shrink();
             return Padding(padding: const EdgeInsets.only(top: 4),
-                child: Text('${p[2]}/${p[1]}', style: const TextStyle(
+                child: TX('${p[2]}/${p[1]}', style: const TextStyle(
                     fontSize: 11, color: AppColors.textMedium, fontWeight: FontWeight.w600)));
           }))),
       lineTouchData: LineTouchData(enabled: true,
@@ -2549,9 +2570,9 @@ class _PriceHistoryChart extends StatelessWidget {
   }
   Widget _fs(String l, String v, Color c) =>
       Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(l, style: const TextStyle(fontSize: 11,
+        TX(l, style: const TextStyle(fontSize: 11,
             color: AppColors.textMedium, fontWeight: FontWeight.w600)),
-        Text(v, style: TextStyle(fontSize: 14,
+        TX(v, style: TextStyle(fontSize: 14,
             fontWeight: FontWeight.w900, color: c)),
       ]);
 }
@@ -2636,14 +2657,14 @@ class _TrustedWarehousesSheetState extends State<_TrustedWarehousesSheet> {
             Container(padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(color: const Color(0xFF2E7D32).withOpacity(0.1),
                   borderRadius: BorderRadius.circular(10)),
-              child: const Text('🏭', style: TextStyle(fontSize: 20))),
+              child: const TX('🏭', style: TextStyle(fontSize: 20))),
             const SizedBox(width: 12),
             const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-              Text('Our Trusted Warehouses',
+              TX('Our Trusted Warehouses',
                   style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900,
                       color: Color(0xFF1A1A2E))),
-              Text('Verified & registered on cropO',
+              TX('Verified & registered on cropO',
                   style: TextStyle(fontSize: 13, color: Colors.black38)),
             ])),
             Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -2653,7 +2674,7 @@ class _TrustedWarehousesSheetState extends State<_TrustedWarehousesSheet> {
                 const Icon(Icons.verified_rounded,
                     color: Color(0xFF2E7D32), size: 12),
                 const SizedBox(width: 4),
-                Text('${_warehouses.length} listed',
+                Text('${_warehouses.length}${tr(' listed')}',
                     style: const TextStyle(fontSize: 12,
                         fontWeight: FontWeight.w800, color: Color(0xFF2E7D32))),
               ])),
@@ -2665,11 +2686,11 @@ class _TrustedWarehousesSheetState extends State<_TrustedWarehousesSheet> {
             ? const Center(child: CircularProgressIndicator(
                 color: Color(0xFF2E7D32)))
             : _error != null
-              ? Center(child: Text(_error!,
+              ? Center(child: TX(_error!,
                   style: const TextStyle(color: Colors.red)))
               : _warehouses.isEmpty
                 ? Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-                    const Text('🏭', style: TextStyle(fontSize: 40)),
+                    const TX('🏭', style: TextStyle(fontSize: 40)),
                     const SizedBox(height: 8),
                     Text(AppStrings.of(context).noWarehousesFound,
                         style: const TextStyle(fontSize: 15,
@@ -2713,10 +2734,10 @@ class _TrustedWarehousesSheetState extends State<_TrustedWarehousesSheet> {
           const SizedBox(width: 10),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-            Text(name, style: const TextStyle(fontSize: 15,
+            TX(name, style: const TextStyle(fontSize: 15,
                 fontWeight: FontWeight.w800, color: Color(0xFF1A1A2E))),
             if (location != '--')
-              Text(location, style: const TextStyle(
+              TX(location, style: const TextStyle(
                   fontSize: 13, color: Colors.black45)),
           ])),
           Container(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -2725,7 +2746,7 @@ class _TrustedWarehousesSheetState extends State<_TrustedWarehousesSheet> {
                     ? Colors.blue.withOpacity(0.10)
                     : Colors.orange.withOpacity(0.10),
                 borderRadius: BorderRadius.circular(8)),
-            child: Text(isCold ? '❄️ Cold' : '📦 Normal',
+            child: TX(isCold ? '❄️ Cold' : '📦 Normal',
                 style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800,
                     color: isCold ? Colors.blue : Colors.orange))),
         ]),
@@ -2737,7 +2758,7 @@ class _TrustedWarehousesSheetState extends State<_TrustedWarehousesSheet> {
             if (capacity.isNotEmpty) ...[
               const Icon(Icons.scale_rounded, size: 13, color: Colors.black38),
               const SizedBox(width: 4),
-              Text('$capacity tons',
+              Text('$capacity${tr(' tons')}',
                   style: const TextStyle(fontSize: 13,
                       fontWeight: FontWeight.w600, color: Colors.black54)),
               const SizedBox(width: 10),
@@ -2753,7 +2774,7 @@ class _TrustedWarehousesSheetState extends State<_TrustedWarehousesSheet> {
                   const Icon(Icons.phone_rounded, size: 13,
                       color: Color(0xFF2E7D32)),
                   const SizedBox(width: 5),
-                  Text(phone, style: const TextStyle(fontSize: 14,
+                  TX(phone, style: const TextStyle(fontSize: 14,
                       fontWeight: FontWeight.w700,
                       color: Color(0xFF2E7D32))),
                 ]))),
@@ -2847,7 +2868,7 @@ class _AvailableRacksSheetState extends State<_AvailableRacksSheet> {
               border: Border.all(
                   color: active ? _purple : Colors.grey.shade300),
             ),
-            child: Text(
+            child: TX(
               label,
               textAlign: TextAlign.center,
               style: TextStyle(
@@ -2866,7 +2887,7 @@ class _AvailableRacksSheetState extends State<_AvailableRacksSheet> {
     if (ApiService.accessToken == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Please login as a farmer to request rack storage'),
+          content: TX('Please login as a farmer to request rack storage'),
           backgroundColor: Color(0xFFE65100),
         ),
       );
@@ -2876,7 +2897,7 @@ class _AvailableRacksSheetState extends State<_AvailableRacksSheet> {
     final id = ApiService.resolveRackId(rack);
     if (id == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Invalid rack — missing id')),
+        const SnackBar(content: TX('Invalid rack — missing id')),
       );
       return;
     }
@@ -2891,7 +2912,7 @@ class _AvailableRacksSheetState extends State<_AvailableRacksSheet> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              '${rack['warehouse_name'] ?? 'Warehouse'} · Rack ${rack['rack_code'] ?? ''}',
+              '${rack['warehouse_name'] ?? 'Warehouse'}${tr(' · Rack ')}${rack['rack_code'] ?? ''}',
               style: const TextStyle(
                   fontSize: 14, fontWeight: FontWeight.w700),
             ),
@@ -2899,10 +2920,10 @@ class _AvailableRacksSheetState extends State<_AvailableRacksSheet> {
             TextField(
               controller: noteCtrl,
               maxLines: 3,
-              decoration: const InputDecoration(
-                labelText: 'Note for warehouse (optional)',
-                hintText: 'e.g. Need storage for 5 tons',
-                border: OutlineInputBorder(),
+              decoration: InputDecoration(
+                labelText: tr('Note for warehouse (optional)'),
+                hintText: tr('e.g. Need storage for 5 tons'),
+                border: const OutlineInputBorder(),
               ),
             ),
           ],
@@ -2951,7 +2972,7 @@ class _AvailableRacksSheetState extends State<_AvailableRacksSheet> {
       });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(res['message']?.toString() ??
+          content: TX(res['message']?.toString() ??
               'Booking request submitted.'),
           backgroundColor: const Color(0xFF2E7D32),
         ),
@@ -2965,7 +2986,7 @@ class _AvailableRacksSheetState extends State<_AvailableRacksSheet> {
       final msg = ApiService.friendlyError(e);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(msg),
+          content: TX(msg),
           backgroundColor: Colors.red.shade700,
           duration: const Duration(seconds: 6),
         ),
@@ -2976,13 +2997,13 @@ class _AvailableRacksSheetState extends State<_AvailableRacksSheet> {
           builder: (ctx) => AlertDialog(
             title: Text(AppStrings.of(context).bookingFailed),
             content: Text(
-              '$msg\n\n'
+              tr('$msg\n\n'
               'The app sent the correct request to:\n'
               'POST /api/farmers/farmer/rack-bookings/\n\n'
               'HTTP 500 means the Railway backend crashed — '
               'this must be fixed on the server. '
               'Open DevTools → Network → rack-bookings → Response '
-              'and share that with your backend team.',
+              'and share that with your backend team.'),
               style: const TextStyle(fontSize: 14, height: 1.4),
             ),
             actions: [
@@ -3025,19 +3046,19 @@ class _AvailableRacksSheetState extends State<_AvailableRacksSheet> {
                 color: _purple.withOpacity(0.1),
                 borderRadius: BorderRadius.circular(10),
               ),
-              child: const Text('📦', style: TextStyle(fontSize: 20)),
+              child: const TX('📦', style: TextStyle(fontSize: 20)),
             ),
             const SizedBox(width: 12),
             const Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Requested',
+                  TX('Requested',
                       style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.w900,
                           color: Color(0xFF1A1A2E))),
-                  Text('Book racks or track your requests',
+                  TX('Book racks or track your requests',
                       style: TextStyle(fontSize: 13, color: Colors.black38)),
                 ],
               ),
@@ -3051,7 +3072,7 @@ class _AvailableRacksSheetState extends State<_AvailableRacksSheet> {
               child: Row(mainAxisSize: MainAxisSize.min, children: [
                 const Icon(Icons.shelves, color: _purple, size: 12),
                 const SizedBox(width: 4),
-                Text('${_racks.length} open',
+                Text('${_racks.length}${tr(' open')}',
                     style: const TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w800,
@@ -3083,7 +3104,7 @@ class _AvailableRacksSheetState extends State<_AvailableRacksSheet> {
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Text(_error!,
+                                TX(_error!,
                                     textAlign: TextAlign.center,
                                     style: TextStyle(
                                         color: Colors.red.shade700,
@@ -3116,9 +3137,9 @@ class _AvailableRacksSheetState extends State<_AvailableRacksSheet> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text('📭', style: TextStyle(fontSize: 40)),
+                TX('📭', style: TextStyle(fontSize: 40)),
                 SizedBox(height: 8),
-                Text('No available racks right now',
+                TX('No available racks right now',
                     style: TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w700,
@@ -3151,11 +3172,11 @@ class _AvailableRacksSheetState extends State<_AvailableRacksSheet> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(_bookingsError!,
+              TX(_bookingsError!,
                   textAlign: TextAlign.center,
                   style: TextStyle(color: Colors.red.shade700, fontSize: 14)),
               const SizedBox(height: 8),
-              const Text(
+              const TX(
                 'Make sure you are logged in as a farmer.',
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 13, color: Colors.black45),
@@ -3180,9 +3201,9 @@ class _AvailableRacksSheetState extends State<_AvailableRacksSheet> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text('📋', style: TextStyle(fontSize: 40)),
+            TX('📋', style: TextStyle(fontSize: 40)),
             SizedBox(height: 8),
-            Text('No requests yet',
+            TX('No requests yet',
                 style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w700,
@@ -3245,12 +3266,12 @@ class _AvailableRacksSheetState extends State<_AvailableRacksSheet> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(warehouse,
+                  TX(warehouse,
                       style: const TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.w800)),
                   if (location.isNotEmpty)
-                    Text(location,
+                    TX(location,
                         style: const TextStyle(
                             fontSize: 13, color: Colors.black45)),
                 ],
@@ -3263,7 +3284,7 @@ class _AvailableRacksSheetState extends State<_AvailableRacksSheet> {
                 color: statusBg,
                 borderRadius: BorderRadius.circular(8),
               ),
-              child: Text(
+              child: TX(
                 status.toUpperCase(),
                 style: TextStyle(
                   fontSize: 12,
@@ -3283,12 +3304,12 @@ class _AvailableRacksSheetState extends State<_AvailableRacksSheet> {
           ]),
           if (farmerNote.isNotEmpty) ...[
             const SizedBox(height: 8),
-            Text('Your note: $farmerNote',
+            Text('${tr('Your note: ')}$farmerNote',
                 style: const TextStyle(fontSize: 13, color: Colors.black54)),
           ],
           if (ownerNote.isNotEmpty) ...[
             const SizedBox(height: 4),
-            Text('Warehouse: $ownerNote',
+            Text('${tr('Warehouse: ')}$ownerNote',
                 style: TextStyle(
                     fontSize: 13,
                     color: Colors.grey.shade600,
@@ -3353,7 +3374,7 @@ class _AvailableRacksSheetState extends State<_AvailableRacksSheet> {
               height: 14,
               child: CircularProgressIndicator(strokeWidth: 2),
             )
-          : Text(
+          : TX(
               status == 'filled' ? 'BOOK' : status.toUpperCase(),
               style: TextStyle(
                 fontSize: 12,
@@ -3402,13 +3423,13 @@ class _AvailableRacksSheetState extends State<_AvailableRacksSheet> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(warehouse,
+                  TX(warehouse,
                       style: const TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.w800,
                           color: Color(0xFF1A1A2E))),
                   if (location.isNotEmpty && location != '--')
-                    Text(location,
+                    TX(location,
                         style: const TextStyle(
                             fontSize: 13, color: Colors.black45)),
                 ],
@@ -3446,7 +3467,7 @@ class _AvailableRacksSheetState extends State<_AvailableRacksSheet> {
         children: [
           Icon(icon, size: 13, color: Colors.black38),
           const SizedBox(width: 4),
-          Text(text,
+          TX(text,
               style: const TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
@@ -3544,14 +3565,14 @@ class _WarehouseOwnersSheetState extends State<_WarehouseOwnersSheet> {
             Container(padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(color: _green.withOpacity(0.1),
                   borderRadius: BorderRadius.circular(10)),
-              child: const Text('🏭', style: TextStyle(fontSize: 20))),
+              child: const TX('🏭', style: TextStyle(fontSize: 20))),
             const SizedBox(width: 12),
             const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-              Text('Warehouses',
+              TX('Warehouses',
                   style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900,
                       color: Color(0xFF1A1A2E))),
-              Text('Tap a warehouse to view racks, vehicles & book',
+              TX('Tap a warehouse to view racks, vehicles & book',
                   style: TextStyle(fontSize: 13, color: Colors.black38)),
             ])),
           ])),
@@ -3560,14 +3581,14 @@ class _WarehouseOwnersSheetState extends State<_WarehouseOwnersSheet> {
         Expanded(child: _loading
             ? const Center(child: CircularProgressIndicator(color: _green))
             : _error != null
-              ? Center(child: Text(_error!,
+              ? Center(child: TX(_error!,
                   style: const TextStyle(color: Colors.red)))
               : _warehouses.isEmpty
                 ? const Center(child: Column(mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text('🏭', style: TextStyle(fontSize: 40)),
+                      TX('🏭', style: TextStyle(fontSize: 40)),
                       SizedBox(height: 8),
-                      Text('No warehouses registered yet',
+                      TX('No warehouses registered yet',
                           style: TextStyle(fontSize: 15, color: Colors.black45,
                               fontWeight: FontWeight.w700)),
                     ]))
@@ -3606,10 +3627,10 @@ class _WarehouseOwnersSheetState extends State<_WarehouseOwnersSheet> {
           const SizedBox(width: 12),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-            Text(name, style: const TextStyle(fontSize: 15,
+            TX(name, style: const TextStyle(fontSize: 15,
                 fontWeight: FontWeight.w800, color: Color(0xFF1A1A2E))),
             if (location.isNotEmpty)
-              Text(location, style: const TextStyle(
+              TX(location, style: const TextStyle(
                   fontSize: 13, color: Colors.black45)),
             const SizedBox(height: 4),
             Row(children: [
@@ -3619,12 +3640,12 @@ class _WarehouseOwnersSheetState extends State<_WarehouseOwnersSheet> {
                   color: isCold ? Colors.blue.withOpacity(0.10)
                                : Colors.orange.withOpacity(0.10),
                   borderRadius: BorderRadius.circular(6)),
-                child: Text(isCold ? '❄️ Cold' : '📦 Normal',
+                child: TX(isCold ? '❄️ Cold' : '📦 Normal',
                     style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800,
                         color: isCold ? Colors.blue : Colors.orange))),
               if (capacity.isNotEmpty) ...[
                 const SizedBox(width: 8),
-                Text('$capacity tons',
+                Text('$capacity${tr(' tons')}',
                     style: const TextStyle(fontSize: 12, color: Colors.black38,
                         fontWeight: FontWeight.w600)),
               ],
@@ -3656,8 +3677,8 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
   late TabController _tabs;
 
   // Price calculator (INFO tab)
-  double _calcTons = 1.0;
-  int    _calcDays = 7;
+  final double _calcTons = 1.0;
+  final int    _calcDays = 7;
 
   // Racks
   List<Map<String,dynamic>> _racks          = [];
@@ -3844,7 +3865,7 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
       if (!mounted) return;
       final ok = res['success'] == true;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(ok ? 'Quotation requested! The warehouse will send you a price.' : res['message']?.toString() ?? 'Failed'),
+        content: TX(ok ? 'Quotation requested! The warehouse will send you a price.' : res['message']?.toString() ?? 'Failed'),
         backgroundColor: ok ? _green : Colors.red));
       if (ok) {
         _loadRacks(); _loadBookings();
@@ -3856,9 +3877,11 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
         );
       }
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(ApiService.friendlyError(e)),
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: TX(ApiService.friendlyError(e)),
           backgroundColor: Colors.red.shade700));
+      }
     } finally {
       if (mounted) setState(() => _pendingBookings.remove(id));
     }
@@ -3877,12 +3900,14 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
       }
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('Booking cancelled.'),
+          content: TX('Booking cancelled.'),
           backgroundColor: _green, behavior: SnackBarBehavior.floating));
       _loadBookings();
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(ApiService.friendlyError(e)), backgroundColor: Colors.red));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: TX(ApiService.friendlyError(e)), backgroundColor: Colors.red));
+      }
     } finally {
       if (mounted) setState(() => _cancellingIds.remove(id));
     }
@@ -3891,14 +3916,14 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
   void _showCancelDialog(Map<String,dynamic> b) {
     showDialog(context: context, builder: (_) => AlertDialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      title: const Text('Cancel Booking', style: TextStyle(fontWeight: FontWeight.w900)),
-      content: const Text('Cancel this pending booking request?'),
+      title: const TX('Cancel Booking', style: TextStyle(fontWeight: FontWeight.w900)),
+      content: const TX('Cancel this pending booking request?'),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Keep it')),
+        TextButton(onPressed: () => Navigator.pop(context), child: const TX('Keep it')),
         ElevatedButton(
           onPressed: () { Navigator.pop(context); _cancelBooking(b); },
           style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white),
-          child: const Text('Yes, cancel')),
+          child: const TX('Yes, cancel')),
       ],
     ));
   }
@@ -3907,8 +3932,8 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
 
   @override
   Widget build(BuildContext context) {
-    final headerColor = const Color(0xFFB0003A);
-    final headerColor2 = const Color(0xFFFF385C);
+    const headerColor = Color(0xFFB0003A);
+    const headerColor2 = Color(0xFFFF385C);
     return Container(
       height: MediaQuery.of(context).size.height * 0.88,
       decoration: const BoxDecoration(
@@ -3936,7 +3961,7 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                 decoration: BoxDecoration(color: _isCold ? Colors.blue : Colors.orange,
                     borderRadius: BorderRadius.circular(16)),
-                child: Text(_isCold ? 'COLD STORAGE' : 'NORMAL STORAGE',
+                child: TX(_isCold ? 'COLD STORAGE' : 'NORMAL STORAGE',
                     style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: Colors.white)),
               ),
             ])),
@@ -3950,14 +3975,14 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
             )),
             Positioned(bottom: 14, left: 14, right: 14, child: Column(
               crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(_whName, style: const TextStyle(fontSize: 19,
+                TX(_whName, style: const TextStyle(fontSize: 19,
                     fontWeight: FontWeight.w900, color: Colors.white)),
                 if (_location.isNotEmpty) ...[
                   const SizedBox(height: 2),
                   Row(children: [
                     const Icon(Icons.location_on_rounded, size: 13, color: Color(0xFFFF385C)),
                     const SizedBox(width: 4),
-                    Expanded(child: Text(_location, maxLines: 1, overflow: TextOverflow.ellipsis,
+                    Expanded(child: TX(_location, maxLines: 1, overflow: TextOverflow.ellipsis,
                         style: const TextStyle(fontSize: 12, color: Colors.white70))),
                   ]),
                 ],
@@ -3988,7 +4013,7 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
                   if (_notifUnread > 0) Positioned(right: -3, top: -3,
                     child: Container(width: 14, height: 14,
                       decoration: const BoxDecoration(color: Colors.red, shape: BoxShape.circle),
-                      child: Center(child: Text('$_notifUnread',
+                      child: Center(child: TX('$_notifUnread',
                           style: const TextStyle(color: Colors.white, fontSize: 11,
                               fontWeight: FontWeight.w900))))),
                 ])),
@@ -4002,10 +4027,10 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
               labelColor: Colors.white,
               unselectedLabelColor: Colors.white60,
               labelStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800),
-              tabs: const [
-                Tab(text: 'INFO'),
-                Tab(text: 'RACKS'),
-                Tab(text: 'VEHICLES'),
+              tabs: [
+                Tab(text: tr('INFO')),
+                Tab(text: tr('RACKS')),
+                Tab(text: tr('VEHICLES')),
               ],
             ),
           ]),
@@ -4031,16 +4056,16 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
                   ),
                   const SizedBox(width: 12),
                   Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    const Text('WAREHOUSE HOST', style: TextStyle(fontSize: 9,
+                    const TX('WAREHOUSE HOST', style: TextStyle(fontSize: 9,
                         fontWeight: FontWeight.w900, color: Color(0xFF9CA3AF))),
-                    Text(_hostName, style: const TextStyle(fontSize: 15,
+                    TX(_hostName, style: const TextStyle(fontSize: 15,
                         fontWeight: FontWeight.w900, color: Colors.black87)),
                   ])),
                   if (_phone.isNotEmpty)
                     ElevatedButton.icon(
                       onPressed: () => launchUrl(Uri.parse('tel:$_phone')),
                       icon: const Icon(Icons.phone_outlined, size: 14, color: Colors.black87),
-                      label: const Text('Call Host', style: TextStyle(
+                      label: const TX('Call Host', style: TextStyle(
                           fontSize: 12, fontWeight: FontWeight.bold, color: Colors.black87)),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: Colors.white, elevation: 0,
@@ -4060,9 +4085,9 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
                     color: const Color(0xFFF9FAFB), borderRadius: BorderRadius.circular(20),
                     border: Border.all(color: const Color(0xFFF3F4F6))),
                   child: Column(children: [
-                    const Text('Total Capacity', style: TextStyle(fontSize: 12, color: Color(0xFF6B7280))),
+                    const TX('Total Capacity', style: TextStyle(fontSize: 12, color: Color(0xFF6B7280))),
                     const SizedBox(height: 4),
-                    Text(_capacity > 0 ? '${_capacity.toStringAsFixed(0)} Tons' : '--',
+                    TX(_capacity > 0 ? '${_capacity.toStringAsFixed(0)} Tons' : '--',
                         style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: Colors.black)),
                   ]),
                 )),
@@ -4073,15 +4098,15 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
                     color: const Color(0xFFF9FAFB), borderRadius: BorderRadius.circular(20),
                     border: Border.all(color: const Color(0xFFF3F4F6))),
                   child: Column(children: [
-                    const Text('Est. Rate / Ton', style: TextStyle(fontSize: 12, color: Color(0xFF6B7280))),
+                    const TX('Est. Rate / Ton', style: TextStyle(fontSize: 12, color: Color(0xFF6B7280))),
                     const SizedBox(height: 4),
                     _hasPricing
                         ? RichText(text: TextSpan(children: [
                             TextSpan(text: '₹${_baseRate.toStringAsFixed(0)}', style: const TextStyle(
                                 fontSize: 18, fontWeight: FontWeight.w900, color: Color(0xFFFF385C))),
-                            const TextSpan(text: '/day', style: TextStyle(fontSize: 12, color: Color(0xFF6B7280))),
+                            TextSpan(text: tr('/day'), style: const TextStyle(fontSize: 12, color: Color(0xFF6B7280))),
                           ]))
-                        : const Text('--', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: Colors.black)),
+                        : const TX('--', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: Colors.black)),
                   ]),
                 )),
               ]),
@@ -4113,12 +4138,12 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
           _racksLoading
               ? const Center(child: CircularProgressIndicator(color: _green))
               : _racksError != null
-                ? Center(child: Text(_racksError!, style: const TextStyle(color: Colors.red)))
+                ? Center(child: TX(_racksError!, style: const TextStyle(color: Colors.red)))
                 : _racks.isEmpty
                   ? const Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-                      Text('🏭', style: TextStyle(fontSize: 40)),
+                      TX('🏭', style: TextStyle(fontSize: 40)),
                       SizedBox(height: 8),
-                      Text('No racks available', style: TextStyle(
+                      TX('No racks available', style: TextStyle(
                           fontSize: 15, color: Colors.black45, fontWeight: FontWeight.w700)),
                     ]))
                   : RefreshIndicator(onRefresh: _loadRacks, color: _green,
@@ -4139,12 +4164,12 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
           _vehiclesLoading
               ? const Center(child: CircularProgressIndicator(color: _green))
               : _vehiclesError != null
-                ? Center(child: Text(_vehiclesError!, style: const TextStyle(color: Colors.red)))
+                ? Center(child: TX(_vehiclesError!, style: const TextStyle(color: Colors.red)))
                 : _vehicles.isEmpty
                   ? const Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-                      Text('🚛', style: TextStyle(fontSize: 40)),
+                      TX('🚛', style: TextStyle(fontSize: 40)),
                       SizedBox(height: 8),
-                      Text('No vehicles available', style: TextStyle(
+                      TX('No vehicles available', style: TextStyle(
                           fontSize: 15, color: Colors.black45, fontWeight: FontWeight.w700)),
                     ]))
                   : RefreshIndicator(onRefresh: _loadVehicles, color: _green,
@@ -4205,23 +4230,23 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
               Row(children: [
                 const Icon(Icons.request_quote_rounded, color: _green),
                 const SizedBox(width: 8),
-                Expanded(child: Text('Ask Quotation — Rack ${rack['rack_code'] ?? ''}',
+                Expanded(child: Text('${tr('Ask Quotation — Rack ')}${rack['rack_code'] ?? ''}',
                     style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900,
                         color: Color(0xFF1B5E20)))),
                 IconButton(icon: const Icon(Icons.close_rounded),
                     onPressed: () => Navigator.pop(ctx)),
               ]),
               const SizedBox(height: 4),
-              const Text('Tell the warehouse what you need — they\'ll send back a price.',
+              const TX('Tell the warehouse what you need — they\'ll send back a price.',
                   style: TextStyle(fontSize: 14, color: Colors.black45)),
               const SizedBox(height: 14),
-              const Text('Crop', style: TextStyle(fontSize: 14,
+              const TX('Crop', style: TextStyle(fontSize: 14,
                   fontWeight: FontWeight.w700, color: Colors.black54)),
               const SizedBox(height: 6),
               TextField(
                 controller: cropCtrl,
                 decoration: InputDecoration(
-                  hintText: 'e.g. Wheat, Onion, Sugarcane',
+                  hintText: tr('e.g. Wheat, Onion, Sugarcane'),
                   isDense: true,
                   contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
@@ -4230,17 +4255,17 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
               ),
               const SizedBox(height: 14),
               Row(children: [
-                const Text('Quantity', style: TextStyle(fontSize: 14,
+                const TX('Quantity', style: TextStyle(fontSize: 14,
                     fontWeight: FontWeight.w700, color: Colors.black54)),
                 const Spacer(),
-                Text('${sheetTons.toStringAsFixed(1)} tons',
+                Text('${sheetTons.toStringAsFixed(1)}${tr(' tons')}',
                     style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: _green)),
               ]),
               Slider(value: sheetTons, min: 0.5, max: 50, divisions: 99,
                 activeColor: _green, inactiveColor: _green.withOpacity(0.15),
                 onChanged: (v) => ss(() => sheetTons = double.parse(v.toStringAsFixed(1)))),
               const SizedBox(height: 6),
-              const Text('Storage period', style: TextStyle(fontSize: 14,
+              const TX('Storage period', style: TextStyle(fontSize: 14,
                   fontWeight: FontWeight.w700, color: Colors.black54)),
               const SizedBox(height: 8),
               Row(children: [
@@ -4254,8 +4279,8 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
                       const Icon(Icons.calendar_today_rounded, size: 14, color: Colors.black45),
                       const SizedBox(width: 8),
                       Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        const Text('Start', style: TextStyle(fontSize: 12, color: Colors.black45)),
-                        Text(fmtDate(sheetStart), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+                        const TX('Start', style: TextStyle(fontSize: 12, color: Colors.black45)),
+                        TX(fmtDate(sheetStart), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
                       ]),
                     ]),
                   ),
@@ -4271,27 +4296,27 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
                       const Icon(Icons.event_available_rounded, size: 14, color: Colors.black45),
                       const SizedBox(width: 8),
                       Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        const Text('End', style: TextStyle(fontSize: 12, color: Colors.black45)),
-                        Text(fmtDate(sheetEnd), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
+                        const TX('End', style: TextStyle(fontSize: 12, color: Colors.black45)),
+                        TX(fmtDate(sheetEnd), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
                       ]),
                     ]),
                   ),
                 )),
               ]),
               const SizedBox(height: 6),
-              Text('$days day${days == 1 ? '' : 's'} total',
+              Text('$days${tr(' day')}${days == 1 ? '' : 's'}${tr(' total')}',
                   style: TextStyle(fontSize: 13, color: Colors.grey.shade500)),
               const SizedBox(height: 10),
-              const Text('Distance from your farm (km)', style: TextStyle(fontSize: 14,
+              const TX('Distance from your farm (km)', style: TextStyle(fontSize: 14,
                   fontWeight: FontWeight.w700, color: Colors.black54)),
               const SizedBox(height: 6),
               TextField(
                 controller: distCtrl,
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
                 decoration: InputDecoration(
-                  hintText: 'e.g. 12',
+                  hintText: tr('e.g. 12'),
                   isDense: true,
-                  suffixText: 'km',
+                  suffixText: tr('km'),
                   contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                   filled: true, fillColor: const Color(0xFFF5F5F5),
@@ -4305,7 +4330,7 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
                   child: Row(children: [
                     const Icon(Icons.info_outline_rounded, size: 14, color: _green),
                     const SizedBox(width: 6),
-                    Expanded(child: Text('Ballpark: ₹${price.toStringAsFixed(0)} — the warehouse will send you their actual price.',
+                    Expanded(child: Text('${tr('Ballpark: ₹')}${price.toStringAsFixed(0)}${tr(' — the warehouse will send you their actual price.')}',
                         style: const TextStyle(fontSize: 14,
                             fontWeight: FontWeight.w700, color: _green))),
                   ])),
@@ -4325,7 +4350,7 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
                     foregroundColor: Colors.white,
                     padding: const EdgeInsets.symmetric(vertical: 14),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14))),
-                child: const Text('Ask Quotation',
+                child: const TX('Ask Quotation',
                     style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900)))),
             ]),
           )),
@@ -4366,11 +4391,11 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
               Row(children: [
                 _pill(isVehicle ? 'VEHICLE' : 'RACK', isVehicle ? _blue : _green),
                 const SizedBox(width: 6),
-                Flexible(child: Text(title, style: const TextStyle(
+                Flexible(child: TX(title, style: const TextStyle(
                     fontSize: 15, fontWeight: FontWeight.w900))),
               ]),
               if ((b['provider_name']?.toString() ?? '').isNotEmpty)
-                Text(b['provider_name'].toString(),
+                TX(b['provider_name'].toString(),
                     style: const TextStyle(fontSize: 13, color: Colors.black45)),
             ])),
             Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
@@ -4379,7 +4404,7 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
                 decoration: BoxDecoration(color: color.withOpacity(0.12),
                     borderRadius: BorderRadius.circular(8),
                     border: Border.all(color: color.withOpacity(0.3))),
-                child: Text(status.toUpperCase(),
+                child: TX(status.toUpperCase(),
                     style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: color))),
               if (isPending && id != null) ...[
                 const SizedBox(height: 6),
@@ -4393,7 +4418,7 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
                     child: isCancelling
                         ? const SizedBox(width: 14, height: 14,
                             child: CircularProgressIndicator(strokeWidth: 2, color: Colors.red))
-                        : const Text('Cancel', style: TextStyle(fontSize: 12,
+                        : const TX('Cancel', style: TextStyle(fontSize: 12,
                             fontWeight: FontWeight.w800, color: Colors.red)))),
               ],
             ]),
@@ -4407,10 +4432,10 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
                 const Icon(Icons.currency_rupee_rounded, size: 13, color: _green),
                 const SizedBox(width: 6),
                 if (confPrice != null)
-                  Text('Confirmed: ₹$confPrice', style: const TextStyle(
+                  Text('${tr('Confirmed: ₹')}$confPrice', style: const TextStyle(
                       fontSize: 13, fontWeight: FontWeight.w800, color: _green))
                 else if (estPrice != null)
-                  Text('Estimated: ₹$estPrice', style: const TextStyle(
+                  Text('${tr('Estimated: ₹')}$estPrice', style: const TextStyle(
                       fontSize: 13, color: Colors.black54)),
               ])),
           ],
@@ -4422,7 +4447,7 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
               child: Row(children: [
                 Icon(Icons.store_rounded, size: 13, color: color),
                 const SizedBox(width: 6),
-                Expanded(child: Text(providerNote,
+                Expanded(child: TX(providerNote,
                     style: TextStyle(fontSize: 13, color: color, fontWeight: FontWeight.w600))),
               ])),
           ],
@@ -4434,9 +4459,9 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(color: status == 'accepted' ? _green : Colors.red.shade300)),
               child: Row(children: [
-                Text(status == 'accepted' ? '🎉' : '❌', style: const TextStyle(fontSize: 18)),
+                TX(status == 'accepted' ? '🎉' : '❌', style: const TextStyle(fontSize: 18)),
                 const SizedBox(width: 8),
-                Expanded(child: Text(
+                Expanded(child: TX(
                   status == 'accepted'
                       ? 'Booking accepted! The warehouse will contact you.'
                       : 'Booking rejected.${providerNote.isNotEmpty ? " $providerNote" : ""}',
@@ -4461,22 +4486,22 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
     child: Row(children: [
       Icon(icon, size: 15, color: _isCold ? _blue : _green),
       const SizedBox(width: 8),
-      Expanded(child: Text(text, style: const TextStyle(fontSize: 14, color: Colors.black54))),
+      Expanded(child: TX(text, style: const TextStyle(fontSize: 14, color: Colors.black54))),
     ]));
 
   Widget _pill(String label, Color color) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
     decoration: BoxDecoration(color: color.withOpacity(0.12), borderRadius: BorderRadius.circular(6)),
-    child: Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: color)));
+    child: TX(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: color)));
 
   Widget _priceRow(String label, String value, {bool bold = false, bool big = false}) =>
     Padding(padding: const EdgeInsets.symmetric(vertical: 2),
       child: Row(children: [
-        Expanded(child: Text(label, style: TextStyle(
+        Expanded(child: TX(label, style: TextStyle(
             fontSize: big ? 13 : 11,
             fontWeight: bold ? FontWeight.w700 : FontWeight.w500,
             color: bold ? const Color(0xFF1A1A2E) : Colors.black54))),
-        Text(value, style: TextStyle(
+        TX(value, style: TextStyle(
             fontSize: big ? 15 : 11,
             fontWeight: bold ? FontWeight.w900 : FontWeight.w600,
             color: bold ? (_isCold ? _blue : _green) : Colors.black54)),
@@ -4515,9 +4540,9 @@ class _DetailRackCard extends StatelessWidget {
           const SizedBox(width: 12),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-            Text('Rack $code', style: const TextStyle(fontSize: 14,
+            Text('${tr('Rack ')}$code', style: const TextStyle(fontSize: 14,
                 fontWeight: FontWeight.w800)),
-            Text('$capacity tons',
+            Text('$capacity${tr(' tons')}',
                 style: const TextStyle(fontSize: 13, color: Colors.black45)),
           ])),
           if (isEmpty)
@@ -4533,14 +4558,14 @@ class _DetailRackCard extends StatelessWidget {
                   ? const SizedBox(width: 14, height: 14,
                       child: CircularProgressIndicator(strokeWidth: 2,
                           color: Colors.white))
-                  : const Text('Ask Quotation', style: TextStyle(
+                  : const TX('Ask Quotation', style: TextStyle(
                       fontSize: 13, fontWeight: FontWeight.w800)))
           else
             Container(padding: const EdgeInsets.symmetric(
                 horizontal: 8, vertical: 4),
               decoration: BoxDecoration(color: Colors.grey.shade100,
                   borderRadius: BorderRadius.circular(8)),
-              child: Text(status.toUpperCase(),
+              child: TX(status.toUpperCase(),
                   style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800,
                       color: Colors.grey.shade600))),
         ])));
@@ -4572,12 +4597,12 @@ class _DetailVehicleCard extends StatelessWidget {
           const SizedBox(width: 12),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-            Text(number, style: const TextStyle(fontSize: 14,
+            TX(number, style: const TextStyle(fontSize: 14,
                 fontWeight: FontWeight.w800)),
             if (cat.isNotEmpty)
-              Text(cat, style: const TextStyle(fontSize: 13, color: Colors.black45)),
+              TX(cat, style: const TextStyle(fontSize: 13, color: Colors.black45)),
             if (date.isNotEmpty)
-              Text('$date  $from – $to',
+              TX('$date  $from – $to',
                   style: const TextStyle(fontSize: 12, color: Colors.black38)),
           ])),
           Container(
@@ -4585,7 +4610,7 @@ class _DetailVehicleCard extends StatelessWidget {
             decoration: BoxDecoration(
                 color: const Color(0xFF2E7D32).withOpacity(0.10),
                 borderRadius: BorderRadius.circular(8)),
-            child: const Text('AVAILABLE', style: TextStyle(
+            child: const TX('AVAILABLE', style: TextStyle(
                 fontSize: 12, fontWeight: FontWeight.w800,
                 color: Color(0xFF2E7D32)))),
         ])));
@@ -4618,10 +4643,10 @@ class _DetailBookingCard extends StatelessWidget {
           const SizedBox(width: 12),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-            Text(title, style: const TextStyle(fontSize: 14,
+            TX(title, style: const TextStyle(fontSize: 14,
                 fontWeight: FontWeight.w800)),
             if (sub.toString().isNotEmpty)
-              Text(sub.toString(), style: const TextStyle(
+              TX(sub.toString(), style: const TextStyle(
                   fontSize: 13, color: Colors.black45)),
           ])),
           Container(padding: const EdgeInsets.symmetric(
@@ -4629,7 +4654,7 @@ class _DetailBookingCard extends StatelessWidget {
             decoration: BoxDecoration(color: color.withOpacity(0.12),
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(color: color.withOpacity(0.3))),
-            child: Text(status.toUpperCase(),
+            child: TX(status.toUpperCase(),
                 style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800,
                     color: color))),
         ])));
@@ -4663,7 +4688,7 @@ class _DetailNotifCard extends StatelessWidget {
               shape: BoxShape.circle),
           child: Icon(icon, color: color, size: 18)),
         const SizedBox(width: 12),
-        Expanded(child: Text(notif['message']?.toString() ?? '',
+        Expanded(child: TX(notif['message']?.toString() ?? '',
             style: TextStyle(fontSize: 14,
                 fontWeight: read ? FontWeight.w500 : FontWeight.w800))),
         if (!read)
@@ -4742,7 +4767,7 @@ class _FarmerNotificationsSheetState
             Icon(Icons.notifications_rounded,
                 color: Color(0xFF2E7D32), size: 24),
             SizedBox(width: 10),
-            Expanded(child: Text('Booking Notifications',
+            Expanded(child: TX('Booking Notifications',
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900,
                     color: Color(0xFF1A1A2E)))),
           ])),
@@ -4752,14 +4777,14 @@ class _FarmerNotificationsSheetState
             ? const Center(child: CircularProgressIndicator(
                 color: Color(0xFF2E7D32)))
             : _error != null
-              ? Center(child: Text(_error!,
+              ? Center(child: TX(_error!,
                   style: const TextStyle(color: Colors.red)))
               : _notifs.isEmpty
                 ? const Center(child: Column(mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text('🔔', style: TextStyle(fontSize: 40)),
+                      TX('🔔', style: TextStyle(fontSize: 40)),
                       SizedBox(height: 8),
-                      Text('No notifications yet',
+                      TX('No notifications yet',
                           style: TextStyle(fontSize: 15, color: Colors.black45,
                               fontWeight: FontWeight.w700)),
                     ]))
@@ -4792,7 +4817,7 @@ class _FarmerNotificationsSheetState
                             Expanded(child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(n['message']?.toString() ?? '',
+                                TX(n['message']?.toString() ?? '',
                                     style: TextStyle(fontSize: 14,
                                         fontWeight: read
                                             ? FontWeight.w500

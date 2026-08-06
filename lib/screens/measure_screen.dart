@@ -7,6 +7,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import '../widgets/crop_field_overlay.dart';
 
+import '../widgets/tx.dart';
 // ══════════════════════════════════════════════════════════════════════════
 //  MeasureScreen — tap-to-measure field tools
 //
@@ -115,7 +116,7 @@ class _MeasureScreenState extends State<MeasureScreen>
       TravelLocationService.postBatch(travelPoints);
     }
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text('Saved: $label', style: const TextStyle(fontWeight: FontWeight.w700)),
+      content: Text('${tr('Saved: ')}$label', style: const TextStyle(fontWeight: FontWeight.w700)),
       backgroundColor: _toolColor,
       behavior: SnackBarBehavior.floating,
       duration: const Duration(seconds: 2),
@@ -225,11 +226,11 @@ class _MeasureScreenState extends State<MeasureScreen>
                   fontSize: 14, fontWeight: FontWeight.w600));
         }
         return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(_fmtDist(_totalDistM),
+          TX(_fmtDist(_totalDistM),
               style: TextStyle(color: _toolColor, fontSize: 22,
                   fontWeight: FontWeight.w900)),
           if (n > 2)
-            Text('$n points · ${n - 1} segments',
+            Text('$n${tr(' points · ')}${n - 1}${tr(' segments')}',
                 style: const TextStyle(color: Colors.white54, fontSize: 13)),
         ]);
 
@@ -241,24 +242,24 @@ class _MeasureScreenState extends State<MeasureScreen>
         }
         final d = _distM(_points[0], _points[1]);
         return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(_fmtDist(d),
+          TX(_fmtDist(d),
               style: TextStyle(color: _toolColor, fontSize: 22,
                   fontWeight: FontWeight.w900)),
-          const Text('between 2 points',
+          const TX('between 2 points',
               style: TextStyle(color: Colors.white54, fontSize: 13)),
         ]);
 
       case _MeasureTool.area:
         if (n < 3) {
-          return Text('Tap ${3 - n} more point${(3 - n) == 1 ? '' : 's'}',
+          return Text('${tr('Tap ')}${3 - n}${tr(' more point')}${(3 - n) == 1 ? '' : 's'}',
               style: TextStyle(color: _toolColor.withOpacity(0.7),
                   fontSize: 14, fontWeight: FontWeight.w600));
         }
         return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(_fmtArea(_areaSqM),
+          TX(_fmtArea(_areaSqM),
               style: TextStyle(color: _toolColor, fontSize: 16,
                   fontWeight: FontWeight.w900)),
-          Text('$n-point polygon',
+          Text('$n${tr('-point polygon')}',
               style: const TextStyle(color: Colors.white54, fontSize: 13)),
         ]);
     }
@@ -391,7 +392,7 @@ class _MeasureScreenState extends State<MeasureScreen>
                           blurRadius: 8)],
                       ),
                       child: Center(
-                        child: Text('${i + 1}',
+                        child: TX('${i + 1}',
                           style: TextStyle(
                             fontSize: 12, fontWeight: FontWeight.w900,
                             color: isFirst ? _toolColor : Colors.white)),
@@ -433,11 +434,11 @@ class _MeasureScreenState extends State<MeasureScreen>
                   child: Row(mainAxisSize: MainAxisSize.min, children: [
                     Icon(_toolIcon, color: _toolColor, size: 16),
                     const SizedBox(width: 8),
-                    Text(_toolLabel,
+                    TX(_toolLabel,
                         style: TextStyle(color: _toolColor,
                             fontWeight: FontWeight.w800, fontSize: 14)),
                     const SizedBox(width: 6),
-                    Text('· ${widget.fieldName}',
+                    TX('· ${widget.fieldName}',
                         style: const TextStyle(color: Colors.white54, fontSize: 13)),
                   ]),
                 ),
@@ -489,7 +490,7 @@ class _MeasureScreenState extends State<MeasureScreen>
                       child: Row(mainAxisSize: MainAxisSize.min, children: [
                         const Icon(Icons.bookmarks_outlined, color: Colors.white70, size: 15),
                         const SizedBox(width: 4),
-                        Text('${_saved.length}', style: const TextStyle(
+                        TX('${_saved.length}', style: const TextStyle(
                             color: Colors.white70, fontWeight: FontWeight.w700, fontSize: 14)),
                       ]),
                     ),
@@ -551,27 +552,27 @@ class _MeasureScreenState extends State<MeasureScreen>
                 Row(children: [
                   Icon(_toolIcon, color: _toolColor, size: 16),
                   const SizedBox(width: 8),
-                  Text(_toolLabel.toUpperCase(),
+                  TX(_toolLabel.toUpperCase(),
                       style: TextStyle(color: _toolColor, fontSize: 12,
                           fontWeight: FontWeight.w900, letterSpacing: 1)),
                   const Spacer(),
-                  Text('${_points.length} point${_points.length == 1 ? '' : 's'}',
+                  Text('${_points.length}${tr(' point')}${_points.length == 1 ? '' : 's'}',
                       style: const TextStyle(color: Colors.white38, fontSize: 12)),
                 ]),
                 const SizedBox(height: 8),
                 _resultContent(),
                 const SizedBox(height: 6),
-                Text(_toolHint,
+                TX(_toolHint,
                     style: const TextStyle(color: Colors.white30, fontSize: 12)),
                 // Irrigation estimate for area tool
                 if (_tool == _MeasureTool.area && _points.length >= 3) ...[
                   const SizedBox(height: 8),
                   const Divider(color: Colors.white12, height: 1),
                   const SizedBox(height: 8),
-                  Text('💧 Drip irrigation est: ${(_areaSqM * 4.5 / 1000).toStringAsFixed(1)} kL/day',
+                  Text('${tr('💧 Drip irrigation est: ')}${(_areaSqM * 4.5 / 1000).toStringAsFixed(1)}${tr(' kL/day')}',
                       style: const TextStyle(color: Color(0xFF29B6F6),
                           fontSize: 13, fontWeight: FontWeight.w700)),
-                  Text('🌿 Sprinkler est: ${(_areaSqM * 6.0 / 1000).toStringAsFixed(1)} kL/day',
+                  Text('${tr('🌿 Sprinkler est: ')}${(_areaSqM * 6.0 / 1000).toStringAsFixed(1)}${tr(' kL/day')}',
                       style: const TextStyle(color: Color(0xFF66BB6A),
                           fontSize: 13, fontWeight: FontWeight.w600)),
                 ],
@@ -622,10 +623,10 @@ class _MeasureScreenState extends State<MeasureScreen>
                       return ListTile(
                         dense: true,
                         leading: Icon(_iconFor(s.tool), color: c, size: 18),
-                        title: Text(s.name, style: const TextStyle(
+                        title: TX(s.name, style: const TextStyle(
                             color: Colors.white, fontSize: 14,
                             fontWeight: FontWeight.w700)),
-                        subtitle: Text(s.label, style: TextStyle(
+                        subtitle: TX(s.label, style: TextStyle(
                             color: c, fontSize: 13, fontWeight: FontWeight.w600)),
                         trailing: GestureDetector(
                           onTap: () => setState(() => _saved.removeAt(_saved.length - 1 - i)),
@@ -664,7 +665,7 @@ class _MeasureScreenState extends State<MeasureScreen>
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Icon(icon, color: selected ? color : Colors.white38, size: 18),
           const SizedBox(height: 3),
-          Text(label,
+          TX(label,
               textAlign: TextAlign.center,
               style: TextStyle(
                   color: selected ? color : Colors.white38,

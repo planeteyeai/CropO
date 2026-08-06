@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../constants/app_constants.dart';
 
+import '../widgets/tx.dart';
 class NoPlotsScreen extends StatelessWidget {
   final VoidCallback onAddPlot;
   final VoidCallback onLogout;
@@ -32,11 +33,11 @@ class NoPlotsScreen extends StatelessWidget {
                     color: AppColors.primary, size: 56),
               ),
               const SizedBox(height: 28),
-              const Text('No Plots Yet',
+              const TX('No Plots Yet',
                   style: TextStyle(fontSize: 28, fontWeight: FontWeight.w900,
                       color: AppColors.textDark, letterSpacing: -0.5)),
               const SizedBox(height: 12),
-              const Text(
+              const TX(
                 "You're logged in! Add your first plot\nto start monitoring your fields.",
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600,
@@ -52,7 +53,7 @@ class NoPlotsScreen extends StatelessWidget {
                 child: const Row(mainAxisSize: MainAxisSize.min, children: [
                   Icon(Icons.info_outline, color: AppColors.primary, size: 16),
                   SizedBox(width: 8),
-                  Flexible(child: Text(
+                  Flexible(child: TX(
                     'Just registered? Tap Refresh — your plot may still be loading.',
                     style: TextStyle(fontSize: 14, color: AppColors.primary,
                         fontWeight: FontWeight.w600),
@@ -67,7 +68,7 @@ class NoPlotsScreen extends StatelessWidget {
                   child: OutlinedButton.icon(
                     onPressed: onRefresh,
                     icon: const Icon(Icons.refresh_rounded, size: 20),
-                    label: const Text('Refresh Plots',
+                    label: const TX('Refresh Plots',
                         style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: AppColors.primary,
@@ -95,7 +96,7 @@ class NoPlotsScreen extends StatelessWidget {
                   child: const Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Text('Add My First Plot',
+                        TX('Add My First Plot',
                             style: TextStyle(fontWeight: FontWeight.w900, fontSize: 17)),
                         SizedBox(width: 10),
                         Icon(Icons.add_location_alt_outlined, size: 22),
@@ -119,7 +120,7 @@ class NoPlotsScreen extends StatelessWidget {
                       children: [
                         Icon(Icons.logout, size: 18),
                         SizedBox(width: 8),
-                        Text('Sign Out',
+                        TX('Sign Out',
                             style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
                       ]),
                 ),

@@ -3,6 +3,7 @@ import '../constants/app_constants.dart';
 import '../services/diary_service.dart';
 import '../services/diary_pdf_service.dart';
 
+import '../widgets/tx.dart';
 // ═══════════════════════════════════════════════════════════════════════════
 //  DAY DIARY — everything recorded for one date: pesticide/fertilizer
 //  applications, spraying, irrigation, recommendations followed, sensor
@@ -92,14 +93,14 @@ class _DayDiaryScreenState extends State<DayDiaryScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text('Delete entry?', style: TextStyle(fontWeight: FontWeight.w800)),
-        content: Text('"${e.title}" will be removed from your diary.'),
+        title: const TX('Delete entry?', style: TextStyle(fontWeight: FontWeight.w800)),
+        content: Text('"${e.title}${tr('" will be removed from your diary.')}'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const TX('Cancel')),
           ElevatedButton(
             onPressed: () => Navigator.pop(ctx, true),
             style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white),
-            child: const Text('Delete')),
+            child: const TX('Delete')),
         ],
       ),
     );
@@ -116,7 +117,7 @@ class _DayDiaryScreenState extends State<DayDiaryScreen> {
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not generate the PDF. Please try again.')));
+          const SnackBar(content: TX('Could not generate the PDF. Please try again.')));
       }
     } finally {
       if (mounted) setState(() => _exporting = false);
@@ -137,22 +138,22 @@ class _DayDiaryScreenState extends State<DayDiaryScreen> {
             child: Row(children: [
               Icon(Icons.picture_as_pdf_rounded, color: _green),
               SizedBox(width: 10),
-              Text('Download report', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+              TX('Download report', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
             ]),
           ),
           ListTile(
             leading: const Icon(Icons.today_rounded, color: _green),
-            title: const Text('This day'),
+            title: const TX('This day'),
             onTap: () { Navigator.pop(context); _export(DiaryReportRange.day); },
           ),
           ListTile(
             leading: const Icon(Icons.view_week_rounded, color: _green),
-            title: const Text('This week'),
+            title: const TX('This week'),
             onTap: () { Navigator.pop(context); _export(DiaryReportRange.week); },
           ),
           ListTile(
             leading: const Icon(Icons.calendar_month_rounded, color: _green),
-            title: const Text('This month'),
+            title: const TX('This month'),
             onTap: () { Navigator.pop(context); _export(DiaryReportRange.month); },
           ),
           const SizedBox(height: 8),
@@ -183,7 +184,7 @@ class _DayDiaryScreenState extends State<DayDiaryScreen> {
         onPressed: () => _openEntrySheet(),
         backgroundColor: _green,
         icon: const Icon(Icons.add_rounded, color: Colors.white),
-        label: const Text('Add entry', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+        label: const TX('Add entry', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
       ),
     );
   }
@@ -203,9 +204,9 @@ class _DayDiaryScreenState extends State<DayDiaryScreen> {
           icon: const Icon(Icons.arrow_back_rounded, color: Colors.white),
         ),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('Day Diary', style: TextStyle(
+          const TX('Day Diary', style: TextStyle(
               fontSize: 12, fontWeight: FontWeight.w700, color: Colors.white70, letterSpacing: 1)),
-          Text(_dateLabel, style: const TextStyle(
+          TX(_dateLabel, style: const TextStyle(
               fontSize: 17, fontWeight: FontWeight.w800, color: Colors.white)),
         ])),
         IconButton(
@@ -222,12 +223,12 @@ class _DayDiaryScreenState extends State<DayDiaryScreen> {
   Widget _buildEmpty() => Center(child: Padding(
     padding: const EdgeInsets.all(32),
     child: Column(mainAxisSize: MainAxisSize.min, children: [
-      Text('🌱', style: TextStyle(fontSize: 44, color: Colors.grey.shade300)),
+      TX('🌱', style: TextStyle(fontSize: 44, color: Colors.grey.shade300)),
       const SizedBox(height: 12),
-      const Text('Nothing recorded for this day',
+      const TX('Nothing recorded for this day',
           style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: Color(0xFF6B7280))),
       const SizedBox(height: 6),
-      Text('Tap "Add entry" to log spraying, fertilizer, irrigation, or\nanything else you did on the farm.',
+      TX('Tap "Add entry" to log spraying, fertilizer, irrigation, or\nanything else you did on the farm.',
           textAlign: TextAlign.center,
           style: TextStyle(fontSize: 13.5, color: Colors.grey.shade400, height: 1.5)),
     ]),
@@ -247,21 +248,21 @@ class _DayDiaryScreenState extends State<DayDiaryScreen> {
           width: 40, height: 40,
           decoration: BoxDecoration(color: e.category.color.withOpacity(0.12), shape: BoxShape.circle),
           alignment: Alignment.center,
-          child: Text(e.category.emoji, style: const TextStyle(fontSize: 18)),
+          child: TX(e.category.emoji, style: const TextStyle(fontSize: 18)),
         ),
         const SizedBox(width: 12),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            Expanded(child: Text(e.title, style: const TextStyle(
+            Expanded(child: TX(e.title, style: const TextStyle(
                 fontSize: 15, fontWeight: FontWeight.w800, color: Color(0xFF1B1B1B)))),
-            Text(e.formattedTime, style: TextStyle(fontSize: 12.5, color: Colors.grey.shade400)),
+            TX(e.formattedTime, style: TextStyle(fontSize: 12.5, color: Colors.grey.shade400)),
           ]),
           const SizedBox(height: 2),
-          Text(e.category.label, style: TextStyle(
+          TX(e.category.label, style: TextStyle(
               fontSize: 11.5, fontWeight: FontWeight.w700, color: e.category.color)),
           if (e.detail.isNotEmpty) ...[
             const SizedBox(height: 6),
-            Text(e.detail, style: TextStyle(fontSize: 13.5, color: Colors.grey.shade600, height: 1.4)),
+            TX(e.detail, style: TextStyle(fontSize: 13.5, color: Colors.grey.shade600, height: 1.4)),
           ],
           if (e.valueLabel.isNotEmpty) ...[
             const SizedBox(height: 8),
@@ -271,7 +272,7 @@ class _DayDiaryScreenState extends State<DayDiaryScreen> {
                 color: e.category.color.withOpacity(0.08),
                 borderRadius: BorderRadius.circular(10),
               ),
-              child: Text(e.valueLabel, style: TextStyle(
+              child: TX(e.valueLabel, style: TextStyle(
                   fontSize: 12.5, fontWeight: FontWeight.w800, color: e.category.color)),
             ),
           ],
@@ -293,7 +294,7 @@ class _DayDiaryScreenState extends State<DayDiaryScreen> {
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         Icon(icon, size: 15, color: c),
         const SizedBox(width: 4),
-        Text(label, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: c)),
+        TX(label, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: c)),
       ]),
     );
   }
@@ -408,17 +409,17 @@ class _EntryFormSheetState extends State<_EntryFormSheet> {
                     decoration: BoxDecoration(color: Colors.grey.shade300, borderRadius: BorderRadius.circular(4)))),
                 const SizedBox(height: 16),
                 Row(children: [
-                  Expanded(child: Text(isEdit ? 'Edit entry' : 'Add diary entry',
+                  Expanded(child: TX(isEdit ? 'Edit entry' : 'Add diary entry',
                       style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800))),
                   if (isEdit)
                     IconButton(onPressed: _delete, icon: Icon(Icons.delete_outline_rounded, color: Colors.red.shade400)),
                 ]),
                 const SizedBox(height: 4),
-                Text('${widget.date.day}/${widget.date.month}/${widget.date.year}',
+                TX('${widget.date.day}/${widget.date.month}/${widget.date.year}',
                     style: TextStyle(fontSize: 13, color: Colors.grey.shade500)),
                 const SizedBox(height: 16),
 
-                const Text('Category', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Color(0xFF6B7280))),
+                const TX('Category', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Color(0xFF6B7280))),
                 const SizedBox(height: 8),
                 Wrap(spacing: 8, runSpacing: 8, children: [
                   for (final c in DiaryService.manualCategories) _categoryChip(c),
@@ -469,7 +470,7 @@ class _EntryFormSheetState extends State<_EntryFormSheet> {
                     child: Row(children: [
                       const Icon(Icons.access_time_rounded, size: 18, color: _green),
                       const SizedBox(width: 10),
-                      Text(_time.format(context), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+                      TX(_time.format(context), style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
                     ]),
                   ),
                 ),
@@ -484,7 +485,7 @@ class _EntryFormSheetState extends State<_EntryFormSheet> {
                       padding: const EdgeInsets.symmetric(vertical: 15),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                     ),
-                    child: Text(isEdit ? 'Save changes' : 'Add to diary',
+                    child: TX(isEdit ? 'Save changes' : 'Add to diary',
                         style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
                   ),
                 ),
@@ -498,7 +499,7 @@ class _EntryFormSheetState extends State<_EntryFormSheet> {
 
   Widget _label(String text) => Padding(
     padding: const EdgeInsets.only(bottom: 6),
-    child: Text(text, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Color(0xFF6B7280))),
+    child: TX(text, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: Color(0xFF6B7280))),
   );
 
   InputDecoration _inputDecoration(String hint) => InputDecoration(
@@ -521,9 +522,9 @@ class _EntryFormSheetState extends State<_EntryFormSheet> {
           borderRadius: BorderRadius.circular(14),
         ),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Text(c.emoji, style: const TextStyle(fontSize: 14)),
+          TX(c.emoji, style: const TextStyle(fontSize: 14)),
           const SizedBox(width: 6),
-          Text(c.label, style: TextStyle(
+          TX(c.label, style: TextStyle(
               fontSize: 13, fontWeight: FontWeight.w700,
               color: sel ? Colors.white : Colors.grey.shade600)),
         ]),

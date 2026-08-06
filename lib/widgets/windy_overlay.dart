@@ -2,6 +2,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import '../services/weather_service.dart';
 
+import 'tx.dart';
 // WindyMapOverlay is kept as a no-op so existing references compile cleanly.
 // Wind particles have been permanently disabled per product requirements.
 class WindyMapOverlay extends StatelessWidget {
@@ -56,14 +57,14 @@ class WindyInfoBadge extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
         // Weather emoji
-        Text(
+        TX(
           _conditionIcon(w.condition),
           style: const TextStyle(fontSize: 18),
         ),
         const SizedBox(width: 5),
 
         // Temperature
-        Text(
+        TX(
           w.tempLabel,
           style: const TextStyle(
             fontSize: 14,
@@ -208,9 +209,9 @@ class _LiveWeatherFlipBadgeState extends State<LiveWeatherFlipBadge>
         child: const Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text('⛅', style: TextStyle(fontSize: 20)),
+            TX('⛅', style: TextStyle(fontSize: 20)),
             SizedBox(width: 6),
-            Text('Live', style: _labelStyle),
+            TX('Live', style: _labelStyle),
             SizedBox(width: 8),
             SizedBox(
               width: 12,
@@ -232,9 +233,9 @@ class _LiveWeatherFlipBadgeState extends State<LiveWeatherFlipBadge>
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(emoji, style: const TextStyle(fontSize: 20)),
+          TX(emoji, style: const TextStyle(fontSize: 20)),
           const SizedBox(width: 6),
-          const Text('Live', style: _labelStyle),
+          const TX('Live', style: _labelStyle),
         ],
       ),
     );

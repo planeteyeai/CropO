@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'farm_bubble_popup.dart' show FarmBubbleConfig;
 
+import 'tx.dart';
 // ═══════════════════════════════════════════════════════════════════════════
 //  ANIMAL POPUP OVERLAY — center-screen version of the engage-tip popup
 //
@@ -160,7 +161,7 @@ class _AnimalPopupOverlayState extends State<AnimalPopupOverlay>
             children: [
               Row(children: [
                 Expanded(
-                  child: Text(cfg.typeLabel.toUpperCase(),
+                  child: TX(cfg.typeLabel.toUpperCase(),
                       style: TextStyle(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w800,
@@ -174,11 +175,11 @@ class _AnimalPopupOverlayState extends State<AnimalPopupOverlay>
                 ),
               ]),
               const SizedBox(height: 8),
-              Text(cfg.title,
+              TX(cfg.title,
                   style: const TextStyle(
                       fontSize: 18, fontWeight: FontWeight.w900, color: Colors.black87)),
               const SizedBox(height: 8),
-              Text(cfg.message,
+              TX(cfg.message,
                   style: const TextStyle(fontSize: 14.5, height: 1.4, color: Colors.black54)),
               if (cfg.ctaLabel != null) ...[
                 const SizedBox(height: 16),
@@ -195,7 +196,7 @@ class _AnimalPopupOverlayState extends State<AnimalPopupOverlay>
                           padding: const EdgeInsets.symmetric(vertical: 13),
                           shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(12))),
-                      child: Text(cfg.ctaLabel!,
+                      child: TX(cfg.ctaLabel!,
                           style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
                     )),
               ],

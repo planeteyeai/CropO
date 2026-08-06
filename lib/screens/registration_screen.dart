@@ -10,6 +10,7 @@ import '../widgets/photo_picker_field.dart';
 import 'map_plot_screen.dart';
 import 'face_auth_screen.dart';
 
+import '../widgets/tx.dart';
 class RegistrationScreen extends StatefulWidget {
   final void Function(Map<String, dynamic>?) onComplete;
   final VoidCallback onBack;
@@ -265,11 +266,11 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
               Container(margin: const EdgeInsets.only(bottom: 16), padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(color: Colors.red.shade50, borderRadius: BorderRadius.circular(16),
                   border: Border.all(color: Colors.red.shade200)),
-                child: Text(_error!, style: TextStyle(color: Colors.red.shade700, fontSize: 14))),
+                child: TX(_error!, style: TextStyle(color: Colors.red.shade700, fontSize: 14))),
             ],
 
             // ─── Photo (optional) ────────────────────────────────────────
-            Text('PROFILE PHOTO', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w900,
+            const TX('PROFILE PHOTO', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900,
                 color: AppColors.textLight, letterSpacing: 1.5)),
             const SizedBox(height: 8),
             Row(children: [
@@ -284,7 +285,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
               ),
               const SizedBox(width: 16),
               Expanded(
-                child: Text('A clear photo of your face — shown on your profile and to '
+                child: TX('A clear photo of your face — shown on your profile and to '
                     'warehouses you book with. Optional, add it later if you skip now.',
                     style: TextStyle(fontSize: 12.5, color: Colors.grey.shade600, height: 1.35)),
               ),
@@ -296,38 +297,38 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
 
             // ─── Personal Info ─────────────────────────────────────────
             Row(children: [
-              Expanded(child: LabeledField(label: 'First Name', controller: _first, validator: req)),
+              Expanded(child: LabeledField(label: tr('First Name'), controller: _first, validator: req)),
               const SizedBox(width: 14),
-              Expanded(child: LabeledField(label: 'Last Name', controller: _last, validator: req)),
+              Expanded(child: LabeledField(label: tr('Last Name'), controller: _last, validator: req)),
             ]),
             const SizedBox(height: 20),
-            LabeledField(label: 'Username', controller: _user, validator: req),
+            LabeledField(label: tr('Username'), controller: _user, validator: req),
             const SizedBox(height: 20),
-            LabeledField(label: 'Email Address', controller: _email,
+            LabeledField(label: tr('Email Address'), controller: _email,
               keyboardType: TextInputType.emailAddress,
               validator: (v) => v!.isEmpty ? 'Required' : !v.contains('@') ? 'Invalid email' : null),
             const SizedBox(height: 20),
-            LabeledField(label: 'Password', controller: _pass, obscure: true,
+            LabeledField(label: tr('Password'), controller: _pass, obscure: true,
               validator: (v) => v!.length < 6 ? 'Min 6 characters' : null),
             const SizedBox(height: 20),
-            LabeledField(label: 'Confirm Password', controller: _passConfirm, obscure: true,
+            LabeledField(label: tr('Confirm Password'), controller: _passConfirm, obscure: true,
               validator: (v) => v!.isEmpty ? 'Please confirm your password' : null),
             const SizedBox(height: 20),
-            LabeledField(label: 'Phone Number', controller: _phone,
+            LabeledField(label: tr('Phone Number'), controller: _phone,
               hint: '+919876543210', keyboardType: TextInputType.phone, validator: req),
             const SizedBox(height: 20),
 
             // ─── Location ────────────────────────────────────────────────
             Row(children: [
-              Expanded(child: LabeledField(label: 'Village', controller: _village, validator: req)),
+              Expanded(child: LabeledField(label: tr('Village'), controller: _village, validator: req)),
               const SizedBox(width: 14),
-              Expanded(child: LabeledField(label: 'Taluka', controller: _taluka, validator: req)),
+              Expanded(child: LabeledField(label: tr('Taluka'), controller: _taluka, validator: req)),
             ]),
             const SizedBox(height: 20),
             Row(children: [
-              Expanded(child: LabeledField(label: 'District', controller: _district, validator: req)),
+              Expanded(child: LabeledField(label: tr('District'), controller: _district, validator: req)),
               const SizedBox(width: 14),
-              Expanded(child: LabeledField(label: 'State', controller: _state, validator: req)),
+              Expanded(child: LabeledField(label: tr('State'), controller: _state, validator: req)),
             ]),
             const SizedBox(height: 28),
 
@@ -343,7 +344,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
             const SizedBox(height: 20),
 
             AutocompleteSearchField(
-              label: 'Crop Type', hint: 'Type to search crops...',
+              label: tr('Crop Type'), hint: tr('Type to search crops...'),
               suggestions: commonCrops,
               onSelected: (v) => setState(() { _cropType = v; _cropVariety = ''; }),
               initial: _cropType,
@@ -351,7 +352,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
             const SizedBox(height: 20),
 
             AutocompleteSearchField(
-              label: 'Crop Variety', hint: 'Type to search variety...',
+              label: tr('Crop Variety'), hint: tr('Type to search variety...'),
               suggestions: (_cropType.isNotEmpty && commonVarieties.containsKey(_cropType))
                   ? commonVarieties[_cropType]!
                   : commonVarieties.values.expand((v) => v).toSet().toList(),
@@ -374,7 +375,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                   child: Row(children: [
                     const Icon(Icons.calendar_today, size: 18, color: AppColors.textLight),
                     const SizedBox(width: 12),
-                    Text(DateFormat('dd-MM-yyyy').format(_plantDate),
+                    TX(DateFormat('dd-MM-yyyy').format(_plantDate),
                       style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.textDark)),
                   ])),
               ),
@@ -389,7 +390,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
             Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               const Padding(
                 padding: EdgeInsets.only(left: 8, bottom: 8),
-                child: Text('SOIL TYPE',
+                child: TX('SOIL TYPE',
                     style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900,
                         color: AppColors.textLight, letterSpacing: 1.5)),
               ),
@@ -407,7 +408,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                     style: const TextStyle(fontWeight: FontWeight.w700,
                         color: AppColors.textDark, fontSize: 15),
                     items: _soilPresets.keys.map((soil) => DropdownMenuItem(
-                      value: soil, child: Text(soil),
+                      value: soil, child: TX(soil),
                     )).toList(),
                     onChanged: (v) => setState(() => _soilType = v ?? _soilType),
                   ),
@@ -418,7 +419,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                 padding: const EdgeInsets.only(left: 8),
                 child: Builder(builder: (ctx) {
                   final s = _soilPresets[_soilType]!;
-                  return Text('Sand ${s['sand']}%  ·  Silt ${s['silt']}%  ·  Clay ${s['clay']}%',
+                  return Text('${tr('Sand ')}${s['sand']}${tr('%  ·  Silt ')}${s['silt']}${tr('%  ·  Clay ')}${s['clay']}%',
                       style: TextStyle(fontSize: 13, color: Colors.grey.shade500,
                           fontWeight: FontWeight.w600));
                 }),
@@ -427,7 +428,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
             const SizedBox(height: 32),
 
             PrimaryButton(
-              label: 'Register',
+              label: tr('Register'),
               loading: _loading,
               icon: Icons.arrow_forward,
               onTap: () {

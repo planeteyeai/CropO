@@ -2243,8 +2243,8 @@ class _FieldPainter extends CustomPainter {
       while (colX < b.right + plantGap * 0.5) {
         final ci = (colX / plantGap).floor();
         // Deterministic jitter — same value every frame regardless of zoom
-        final jx = ((row * 73  + ci * 37) % 11 - 5.0) / 5.0 * jitterMax;
-        final jy = ((row * 53  + ci * 61) % 11 - 5.0) / 5.0 * jitterMax;
+        const jx = 0.0; // jitter removed — plants sit on the exact grid
+        const jy = 0.0; // jitter removed — plants sit on the exact grid
         final pos = Offset(colX + jx, rowY + jy);
 
         if (pos.dx > b.left - headR * 2 && pos.dx < b.right  + headR * 2 &&
@@ -2485,8 +2485,8 @@ class _FieldPainter extends CustomPainter {
 
       while (colX < b.right + plantGap * 0.5) {
         final ci = (colX / plantGap).floor();
-        final jx = ((row * 79 + ci * 41) % 17 - 8.0) / 8.0 * jMax;
-        final jy = ((row * 61 + ci * 53) % 17 - 8.0) / 8.0 * jMax;
+        const jx = 0.0; // jitter removed — plants sit on the exact grid
+        const jy = 0.0; // jitter removed — plants sit on the exact grid
         final px = colX + jx;
         final py = rowY + jy;
 
@@ -2847,8 +2847,8 @@ class _FieldPainter extends CustomPainter {
         final thisH = stalkH * heightScale * hVar;
 
         // Very subtle jitter (≤6% of stalkGap) — keeps the grass-dense look
-        final jx = ((ri * 71 + si * 43) % 13 - 6.0) / 6.0 * stalkGap * 0.06;
-        final jy = ((ri * 59 + si * 31) % 13 - 6.0) / 6.0 * stalkGap * 0.04;
+        const jx = 0.0; // jitter removed — plants sit on the exact grid
+        const jy = 0.0; // jitter removed — plants sit on the exact grid
 
         _drawSesameStem(
           canvas,
@@ -3430,8 +3430,8 @@ class _FieldPainter extends CustomPainter {
       var col  = 0;
       while (colX <= b.right + plantGap) {
         // Deterministic jitter per plant
-        final jx = ((col * 1453 + row * 179) % 13 - 6.0) * 0.55;
-        final jy = ((col * 997  + row *  83) % 11 - 5.0) * 0.45;
+        const jx = 0.0; // jitter removed — plants sit on the exact grid
+        const jy = 0.0; // jitter removed — plants sit on the exact grid
         final px = colX + jx;
         final py = rowY + jy;
 
@@ -3675,8 +3675,8 @@ class _FieldPainter extends CustomPainter {
         final swayAngle = sin(wind * pi * 2 + phase) * maxSway * _leanSign *
                           (0.5 + _speedN * 0.5);
         final opacity  = (0.82 + rowFrac * 0.18).clamp(0.0, 1.0);
-        final jx = (phase - pi) * 1.0;
-        final jy = (rot * 15).clamp(-2.0, 2.0);
+        const jx = 0.0; // jitter removed — plants sit on the exact grid
+        const jy = 0.0; // jitter removed — plants sit on the exact grid
 
         paint.color = Color.fromRGBO(255, 255, 255, opacity);
         canvas.save();
@@ -3735,8 +3735,8 @@ class _FieldPainter extends CustomPainter {
 
       canvas.save();
       // Small random position jitter (±3 px) removes grid regularity
-      final jx = (pp.p.phase - pi) * 1.2; // deterministic, looks random
-      final jy = (pp.p.rot * 20).clamp(-3.0, 3.0);
+      const jx = 0.0; // jitter removed — plants sit on the exact grid
+      const jy = 0.0; // jitter removed — plants sit on the exact grid
       canvas.translate(pp.px.dx + jx, pp.px.dy + jy);
       canvas.rotate(pp.p.rot + swayAngle);   // gentle tilt + wind
       canvas.translate(-fw / 2, -fh);        // anchor at base-centre
@@ -4472,57 +4472,69 @@ List<_Plant> _buildGrid(List<LatLng> poly, double rowM, double colM) {
 
   var latStep = rowM / 111320.0;
   var lngStep = colM / (111320.0 * cos(cLat * pi / 180));
-  const maxP = kIsWeb ? 6000 : 2200;
+  const maxP = kIsWeb ? 6000 : 3000;
 
-  for (var iter = 0; iter < 20; iter++) {
+  // ── FIX: inflate spacing BEFORE generation, until the estimate is
+  // safely under budget — no cap this time. The earlier version capped
+  // inflation at 1.5x and then, if that still wasn't enough, generated
+  // the full dense grid anyway and subsampled by taking every Nth point
+  // from a FLATTENED (row, col) list. That looked fine in theory, but
+  // for an irregular (non-rectangular) polygon, different rows contain
+  // different numbers of in-polygon points — so "every Nth element of
+  // the flattened list" does NOT line up with "every Nth column within
+  // every row". The stride drifts row to row, which is exactly what
+  // produced the scattered, non-aligned look instead of clean rows.
+  //
+  // The fix here is simpler and more robust: keep inflating latStep/
+  // lngStep by the SAME multiplier each iteration (so rows stay evenly
+  // spaced from each other, and columns stay evenly spaced from each
+  // other — spacing gets coarser, never crooked) until the estimate is
+  // comfortably under maxP. Generation below then never needs to
+  // truncate or subsample at all — every row that has any in-polygon
+  // points gets ALL of its in-polygon points, edge to edge.
+  for (var iter = 0; iter < 40; iter++) {
     final est = ((maxLat - minLat) / latStep).ceil() *
                 ((maxLng - minLng) / lngStep).ceil();
-    if (est <= maxP * 1.4) break;
-    latStep *= 1.18;
-    lngStep *= 1.18;
+    if (est <= maxP * 0.85) break; // headroom: polygon clipping + edge
+                                    // tolerance in _inPoly can add a few
+                                    // points back beyond the bbox estimate
+    latStep *= 1.15;
+    lngStep *= 1.15;
   }
 
   final out = <_Plant>[];
   var row = 0;
-
-  // Start one step before bbox and end one step after — ensures the
-  // plant grid reaches the polygon boundary on all sides.
   for (var lat = minLat - latStep; lat <= maxLat + latStep; lat += latStep) {
-    // No stagger or jitter — perfectly uniform aligned rows
-    final rowFrac  = (lat - minLat) / ((maxLat - minLat).clamp(1e-9, 1.0));
-
+    final rowFrac = (lat - minLat) / ((maxLat - minLat).clamp(1e-9, 1.0));
     var col = 0;
     for (var lng = minLng - lngStep;
          lng <= maxLng + lngStep; lng += lngStep) {
-      // ── KEY CHANGE ──────────────────────────────────────────────────
-      // Seed from (row, col) indices — NOT from absolute lat/lng.
-      // This makes the per-plant variation (rotation, scale, phase,
-      // variant) identical for any two fields of the same crop type,
-      // regardless of where on the map they are located.
-      final seed = Object.hash(row, col);
-      final rng  = Random(seed);
-
-      // No position jitter — plants sit on exact grid intersections
-      final ll   = LatLng(lat, lng);
-      // Use the un-jittered grid point for the boundary check so edge
-      // plants are never skipped due to jitter pushing them outside.
-      final llCheck = LatLng(lat, lng);
-      if (!_inPoly(llCheck, poly) && !_inPoly(ll, poly)) continue;
-
-      out.add(_Plant(
-        ll:       ll,
-        rot:      (rng.nextDouble() - 0.5) * 8 * pi / 180,
-        scale:    0.80 + rng.nextDouble() * 0.40,
-        phase:    rng.nextDouble() * pi * 2,
-        rowFrac:  rowFrac,
-        opacity:  0.80 + rng.nextDouble() * 0.20,
-        variant:  rng.nextInt(3),
-      ));
-      if (out.length >= maxP) break;
+      final ll = LatLng(lat, lng);
+      if (_inPoly(ll, poly)) {
+        // Seed from (row, col) indices — NOT absolute lat/lng — so the
+        // per-plant variation (rotation, scale, phase, variant) is
+        // identical for any two fields of the same crop type, regardless
+        // of where they are on the map.
+        final seed = Object.hash(row, col);
+        final rng  = Random(seed);
+        out.add(_Plant(
+          ll:       ll,
+          rot:      (rng.nextDouble() - 0.5) * 8 * pi / 180,
+          scale:    0.80 + rng.nextDouble() * 0.40,
+          phase:    rng.nextDouble() * pi * 2,
+          rowFrac:  rowFrac,
+          opacity:  0.80 + rng.nextDouble() * 0.20,
+          variant:  rng.nextInt(3),
+        ));
+      }
       col++;
     }
-    if (out.length >= maxP) break;
     row++;
+    // Hard safety net for a truly pathological input (e.g. someone sets
+    // an unreasonably tiny spacing on an unreasonably huge field) — this
+    // should never actually trigger given the inflation pass above, but
+    // it's here so nothing can hang or blow memory if it somehow does.
+    if (out.length > maxP * 3) break;
   }
 
   // Back-to-front sort (painter's algorithm)

@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 import '../constants/app_constants.dart';
 import '../config/app_env.dart';
 
+import '../widgets/tx.dart';
 // ═══════════════════════════════════════════════════════════════════════════
 //  CROPEYE CHATBOT SCREEN
 //  Connects to FastAPI /api/v1/chat endpoint
@@ -44,14 +45,14 @@ class _ChatbotScreenState extends State<ChatbotScreen>
 
     // Welcome message
     _messages.add(_ChatMessage(
-      text: '🌾 नमस्ते! I\'m your CropEye Assistant.\n\n'
+      text: tr('🌾 नमस्ते! I\'m your CropEye Assistant.\n\n'
           'I can help you with:\n'
           '• Field water & irrigation analysis\n'
           '• Crop health & NDVI data\n'
           '• Soil nutrients & fertilizer advice\n'
           '• Pest risk & weather info\n'
           '• How to use any feature in the app\n\n'
-          'Ask me anything in English, Hindi, Marathi or Kannada! 🙏',
+          'Ask me anything in English, Hindi, Marathi or Kannada! 🙏'),
       isUser: false,
       timestamp: DateTime.now(),
     ));
@@ -149,7 +150,7 @@ class _ChatbotScreenState extends State<ChatbotScreen>
     setState(() {
       _isLoading = false;
       _messages.add(_ChatMessage(
-        text: 'Sorry, I could not connect to the server. Please check your internet and try again.',
+        text: tr('Sorry, I could not connect to the server. Please check your internet and try again.'),
         isUser: false,
         timestamp: DateTime.now(),
         isError: true,
@@ -217,7 +218,7 @@ class _ChatbotScreenState extends State<ChatbotScreen>
                   shape: BoxShape.circle,
                   color: Colors.white.withOpacity(0.15),
                 ),
-                child: const Text('🌾',
+                child: const TX('🌾',
                     style: TextStyle(fontSize: 22),
                     textAlign: TextAlign.center),
               ),
@@ -225,10 +226,10 @@ class _ChatbotScreenState extends State<ChatbotScreen>
               Expanded(child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text('CropEye Assistant',
+                  const TX('CropEye Assistant',
                       style: TextStyle(color: Colors.white,
                           fontWeight: FontWeight.w900, fontSize: 16)),
-                  Text(widget.field.name,
+                  TX(widget.field.name,
                       style: TextStyle(
                           color: Colors.white.withOpacity(0.7),
                           fontSize: 13, fontWeight: FontWeight.w600)),
@@ -245,7 +246,7 @@ class _ChatbotScreenState extends State<ChatbotScreen>
                 child: const Row(mainAxisSize: MainAxisSize.min, children: [
                   Icon(Icons.circle, color: Color(0xFF76FF03), size: 7),
                   SizedBox(width: 4),
-                  Text('Live', style: TextStyle(color: Color(0xFF76FF03),
+                  TX('Live', style: TextStyle(color: Color(0xFF76FF03),
                       fontSize: 12, fontWeight: FontWeight.w800)),
                 ]),
               ),
@@ -287,7 +288,7 @@ class _ChatbotScreenState extends State<ChatbotScreen>
                       border: Border.all(
                           color: AppColors.primary.withOpacity(0.3)),
                     ),
-                    child: Text(_quickActions[i]['label']!,
+                    child: TX(_quickActions[i]['label']!,
                         style: const TextStyle(
                             fontSize: 14, fontWeight: FontWeight.w700,
                             color: AppColors.primary)),
@@ -316,10 +317,9 @@ class _ChatbotScreenState extends State<ChatbotScreen>
                   minLines: 1,
                   style: const TextStyle(fontSize: 15,
                       color: AppColors.textDark),
-                  decoration: const InputDecoration(
-                    hintText:
-                        'Ask in English, हिंदी, मराठी or ಕನ್ನಡ...',
-                    hintStyle: TextStyle(
+                  decoration: InputDecoration(
+                    hintText: tr('Ask in English, हिंदी, मराठी or ಕನ್ನಡ...'),
+                    hintStyle: const TextStyle(
                         color: AppColors.textLight, fontSize: 14),
                     border: InputBorder.none,
                     isDense: true,
@@ -394,7 +394,7 @@ class _MessageBubble extends StatelessWidget {
                 shape: BoxShape.circle,
                 color: AppColors.primary.withOpacity(0.12),
               ),
-              child: const Text('🌾',
+              child: const TX('🌾',
                   style: TextStyle(fontSize: 16),
                   textAlign: TextAlign.center),
             ),
@@ -427,7 +427,7 @@ class _MessageBubble extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
+                  TX(
                     message.text,
                     style: TextStyle(
                       fontSize: 15,
@@ -452,7 +452,7 @@ class _MessageBubble extends StatelessWidget {
                             color: AppColors.primary.withOpacity(0.10),
                             borderRadius: BorderRadius.circular(6),
                           ),
-                          child: Text('📡 $s',
+                          child: TX('📡 $s',
                               style: const TextStyle(
                                   fontSize: 12,
                                   color: AppColors.primary,
@@ -489,7 +489,7 @@ class _TypingIndicator extends StatelessWidget {
             shape: BoxShape.circle,
             color: AppColors.primary.withOpacity(0.12),
           ),
-          child: const Text('🌾',
+          child: const TX('🌾',
               style: TextStyle(fontSize: 16),
               textAlign: TextAlign.center),
         ),

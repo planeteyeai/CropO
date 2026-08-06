@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../constants/app_constants.dart' show SoilData;
 import '../services/soil_param_api.dart';
 
+import '../widgets/tx.dart';
 // ═══════════════════════════════════════════════════════════════════════════
 //  SOIL 3D PANEL
 //
@@ -179,27 +180,27 @@ class _Soil3DPanelState extends State<Soil3DPanel>
     final an = _analysisData;
     return [
       _NutrientInfo(
-          key: 'N', label: 'Nitrogen', emoji: '🔋',
+          key: 'N', label: tr('Nitrogen'), emoji: '🔋',
           value: npk?.soilN ?? widget.soilData.nitrogen, max: 500, unit: 'mg/kg',
           trend: npk?.nitrogenTrend ?? const [], trendDates: npk?.trendDates ?? const []),
       _NutrientInfo(
-          key: 'P', label: 'Phosphorus', emoji: '💎',
+          key: 'P', label: tr('Phosphorus'), emoji: '💎',
           value: npk?.soilP ?? widget.soilData.phosphorus, max: 200, unit: 'mg/kg',
           trend: npk?.phosphorusTrend ?? const [], trendDates: npk?.trendDates ?? const []),
       _NutrientInfo(
-          key: 'K', label: 'Potassium', emoji: '⚡',
+          key: 'K', label: tr('Potassium'), emoji: '⚡',
           value: npk?.soilK ?? widget.soilData.potassium, max: 400, unit: 'mg/kg',
           trend: npk?.potassiumTrend ?? const [], trendDates: npk?.trendDates ?? const []),
       _NutrientInfo(
-          key: 'CEC', label: 'CEC', emoji: '🧲',
+          key: 'CEC', label: tr('CEC'), emoji: '🧲',
           value: an?.cec ?? widget.soilData.cec, max: 60, unit: 'cmol/kg',
           trend: an?.cecTrend ?? const [], trendDates: an?.trendDates ?? const []),
       _NutrientInfo(
-          key: 'pH', label: 'pH', emoji: '🧪',
+          key: 'pH', label: tr('pH'), emoji: '🧪',
           value: an?.ph ?? widget.soilData.ph, max: 14, unit: '',
           trend: an?.phTrend ?? const [], trendDates: an?.trendDates ?? const []),
       _NutrientInfo(
-          key: 'OC', label: 'Organic Carbon', emoji: '🍂',
+          key: 'OC', label: tr('Organic Carbon'), emoji: '🍂',
           value: an?.oc ?? widget.soilData.oc, max: 20, unit: '%',
           trend: an?.ocTrend ?? const [], trendDates: an?.trendDates ?? const []),
     ];
@@ -289,7 +290,7 @@ class _Soil3DPanelState extends State<Soil3DPanel>
               if (_loading)
                 const Positioned(
                   top: 8, left: 0, right: 0,
-                  child: Center(child: Text('Loading live soil data…',
+                  child: Center(child: TX('Loading live soil data…',
                       style: TextStyle(color: Colors.white38, fontSize: 12))),
                 ),
               // ── Bouncing nutrient bubbles ─────────────────────────
@@ -313,7 +314,7 @@ class _Soil3DPanelState extends State<Soil3DPanel>
               Positioned(
                 left: 0, right: 0, bottom: 10,
                 child: Center(
-                  child: Text('Drag to rotate 360° · tap a bubble for details',
+                  child: TX('Drag to rotate 360° · tap a bubble for details',
                       style: TextStyle(color: Colors.white.withOpacity(0.4), fontSize: 11.5)),
                 ),
               ),
@@ -341,7 +342,7 @@ class _Soil3DPanelState extends State<Soil3DPanel>
           icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white, size: 18),
         ),
         const Expanded(
-          child: Text('Soil Nutrients — 3D', style: TextStyle(
+          child: TX('Soil Nutrients — 3D', style: TextStyle(
               color: Colors.white, fontSize: 18, fontWeight: FontWeight.w900)),
         ),
         Container(
@@ -350,7 +351,7 @@ class _Soil3DPanelState extends State<Soil3DPanel>
               color: color.withOpacity(0.18),
               borderRadius: BorderRadius.circular(14),
               border: Border.all(color: color.withOpacity(0.6))),
-          child: Text('$pct%', style: TextStyle(
+          child: TX('$pct%', style: TextStyle(
               color: color, fontWeight: FontWeight.w900, fontSize: 14)),
         ),
       ]),
@@ -398,8 +399,8 @@ class _OrbitBubble extends StatelessWidget {
               border: Border.all(color: Colors.white.withOpacity(0.5), width: 1.5),
             ),
             child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-              Text(info.emoji, style: const TextStyle(fontSize: 18)),
-              Text(info.key, style: const TextStyle(
+              TX(info.emoji, style: const TextStyle(fontSize: 18)),
+              TX(info.key, style: const TextStyle(
                   color: Colors.white, fontSize: 12, fontWeight: FontWeight.w900)),
             ]),
           ),
@@ -463,8 +464,8 @@ class _Soil3DPainter extends CustomPainter {
     }
     faces.sort((a, b) => b.key.compareTo(a.key));
 
-    final soilLight = const Color(0xFF8D6E63);
-    final soilDark = const Color(0xFF4E342E);
+    const soilLight = Color(0xFF8D6E63);
+    const soilDark = Color(0xFF4E342E);
     for (final f in faces) {
       final i = f.value;
       final j = (i + 1) % n;
@@ -535,24 +536,24 @@ class _NutrientDetailSheet extends StatelessWidget {
           Container(
             width: 52, height: 52,
             decoration: BoxDecoration(shape: BoxShape.circle, color: info.tierColor.withOpacity(0.15)),
-            child: Center(child: Text(info.emoji, style: const TextStyle(fontSize: 24))),
+            child: Center(child: TX(info.emoji, style: const TextStyle(fontSize: 24))),
           ),
           const SizedBox(width: 12),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(info.label, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
-            Text('${info.value.toStringAsFixed(info.unit == '' ? 2 : 1)} ${info.unit}',
+            TX(info.label, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
+            TX('${info.value.toStringAsFixed(info.unit == '' ? 2 : 1)} ${info.unit}',
                 style: TextStyle(fontSize: 14, color: Colors.grey.shade600, fontWeight: FontWeight.w600)),
           ])),
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
             decoration: BoxDecoration(color: info.tierColor.withOpacity(0.15),
                 borderRadius: BorderRadius.circular(12)),
-            child: Text(info.tier, style: TextStyle(color: info.tierColor, fontWeight: FontWeight.w800, fontSize: 13)),
+            child: TX(info.tier, style: TextStyle(color: info.tierColor, fontWeight: FontWeight.w800, fontSize: 13)),
           ),
         ]),
         const SizedBox(height: 18),
         if (info.trend.length >= 2) ...[
-          const Text('3-MONTH TREND', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900,
+          const TX('3-MONTH TREND', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900,
               color: Colors.black45, letterSpacing: 1.2)),
           const SizedBox(height: 8),
           SizedBox(height: 90, child: CustomPaint(
@@ -562,16 +563,16 @@ class _NutrientDetailSheet extends StatelessWidget {
           if (info.trendDates.length == info.trend.length) ...[
             const SizedBox(height: 4),
             Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-              Text(info.trendDates.first, style: const TextStyle(fontSize: 11, color: Colors.black38)),
-              Text(info.trendDates.last, style: const TextStyle(fontSize: 11, color: Colors.black38)),
+              TX(info.trendDates.first, style: const TextStyle(fontSize: 11, color: Colors.black38)),
+              TX(info.trendDates.last, style: const TextStyle(fontSize: 11, color: Colors.black38)),
             ]),
           ],
           const SizedBox(height: 18),
         ],
-        const Text('WHAT THIS MEANS', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900,
+        const TX('WHAT THIS MEANS', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900,
             color: Colors.black45, letterSpacing: 1.2)),
         const SizedBox(height: 6),
-        Text(info.requirementNote, style: const TextStyle(fontSize: 14, height: 1.4, color: Colors.black87)),
+        TX(info.requirementNote, style: const TextStyle(fontSize: 14, height: 1.4, color: Colors.black87)),
       ]),
     );
   }

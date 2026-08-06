@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../constants/app_constants.dart';
 import '../services/api_service.dart';
 
+import '../widgets/tx.dart';
 // ═══════════════════════════════════════════════════════════════════════════
 //  WHOLESALER  —  Register / Login / Dashboard
 //  Endpoints: /api/farmers/wholesaler/
@@ -72,10 +73,10 @@ class _WSRoleChoice extends StatelessWidget {
                 blurRadius: 20, offset: const Offset(0,8))]),
           child: const Icon(Icons.shopping_cart_rounded, size: 54, color: Colors.white)),
         const SizedBox(height: 24),
-        const Text('Wholesaler', style: TextStyle(
+        const TX('Wholesaler', style: TextStyle(
             fontSize: 26, fontWeight: FontWeight.w900, color: Color(0xFF1A1A2E))),
         const SizedBox(height: 8),
-        const Text('Buy crops directly from farmers.\nSee harvest schedules, prices & available stock.',
+        const TX('Buy crops directly from farmers.\nSee harvest schedules, prices & available stock.',
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 14, color: Color(0xFF7E8A9A), height: 1.5)),
         const Spacer(),
@@ -86,7 +87,7 @@ class _WSRoleChoice extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(vertical: 18),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                 elevation: 4),
-            child: const Text('Register as Wholesaler',
+            child: const TX('Register as Wholesaler',
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)))),
         const SizedBox(height: 12),
         SizedBox(width: double.infinity,
@@ -95,7 +96,7 @@ class _WSRoleChoice extends StatelessWidget {
                 side: const BorderSide(color: Color(0xFFE65100), width: 2),
                 padding: const EdgeInsets.symmetric(vertical: 18),
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
-            child: const Text('Login to Marketplace',
+            child: const TX('Login to Marketplace',
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)))),
         const SizedBox(height: 24),
       ]),
@@ -194,7 +195,7 @@ class _WSRegisterViewState extends State<_WSRegisterView> {
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: const Color(0xFFFFF3E0),
     appBar: AppBar(backgroundColor: const Color(0xFFE65100), foregroundColor: Colors.white,
-        title: const Text('Register as Wholesaler',
+        title: const TX('Register as Wholesaler',
             style: TextStyle(fontWeight: FontWeight.w800)),
         leading: IconButton(
             icon: const Icon(Icons.arrow_back_rounded), onPressed: widget.onBack),
@@ -204,7 +205,7 @@ class _WSRegisterViewState extends State<_WSRegisterView> {
 
         _sec('🔐 Account Credentials'),
         _f(_userCtrl, 'Username *', Icons.account_circle_rounded,
-            hint: 'e.g. trader_asha or use email',
+            hint: tr('e.g. trader_asha or use email'),
             validator: (v) => v!.isEmpty ? 'Required' : null),
         _f(_passCtrl, 'Password *', Icons.lock_rounded,
             obscure: _obscure,
@@ -235,14 +236,14 @@ class _WSRegisterViewState extends State<_WSRegisterView> {
         _f(_gstCtrl, 'GST Number (optional)', Icons.receipt_long_rounded),
 
         _sec('🌾 Crops of Interest'),
-        const Text('Select the crops you want to buy from farmers:',
+        const TX('Select the crops you want to buy from farmers:',
             style: TextStyle(fontSize: 14, color: Color(0xFF78909C))),
         const SizedBox(height: 10),
         if (_cropsLoading)
           const Center(child: Padding(padding: EdgeInsets.all(16),
               child: CircularProgressIndicator(color: Color(0xFFE65100))))
         else if (_cropTypes.isEmpty)
-          const Text('Could not load crop types. Check connection.',
+          const TX('Could not load crop types. Check connection.',
               style: TextStyle(fontSize: 14, color: Colors.red))
         else
           Wrap(spacing: 8, runSpacing: 8, children: _cropTypes.map((ct) {
@@ -261,7 +262,7 @@ class _WSRegisterViewState extends State<_WSRegisterView> {
                   border: Border.all(
                       color: sel ? const Color(0xFFE65100) : Colors.grey.shade300,
                       width: 1.5)),
-                child: Text(name, style: TextStyle(
+                child: TX(name, style: TextStyle(
                     fontSize: 14, fontWeight: FontWeight.w700,
                     color: sel ? Colors.white : const Color(0xFF4A5568)))));
           }).toList()),
@@ -272,7 +273,7 @@ class _WSRegisterViewState extends State<_WSRegisterView> {
             decoration: BoxDecoration(color: Colors.red.shade50,
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(color: Colors.red.shade200)),
-            child: Text(_error!, style: TextStyle(color: Colors.red.shade700))),
+            child: TX(_error!, style: TextStyle(color: Colors.red.shade700))),
         ],
         const SizedBox(height: 28),
         SizedBox(width: double.infinity,
@@ -284,13 +285,13 @@ class _WSRegisterViewState extends State<_WSRegisterView> {
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
             child: _loading
                 ? const CircularProgressIndicator(color: Colors.white, strokeWidth: 2)
-                : const Text('Register', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)))),
+                : const TX('Register', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)))),
         const SizedBox(height: 40),
       ])),
   );
 
   Widget _sec(String t) => Padding(padding: const EdgeInsets.symmetric(vertical: 12),
-    child: Text(t, style: const TextStyle(fontSize: 15,
+    child: TX(t, style: const TextStyle(fontSize: 15,
         fontWeight: FontWeight.w900, color: Color(0xFFBF360C))));
 
   Widget _f(TextEditingController ctrl, String label, IconData icon,
@@ -354,7 +355,7 @@ class _WSLoginViewState extends State<_WSLoginView> {
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: const Color(0xFFFFF3E0),
     appBar: AppBar(backgroundColor: const Color(0xFFE65100), foregroundColor: Colors.white,
-        title: const Text('Wholesaler Login',
+        title: const TX('Wholesaler Login',
             style: TextStyle(fontWeight: FontWeight.w800)),
         leading: IconButton(
             icon: const Icon(Icons.arrow_back_rounded), onPressed: widget.onBack),
@@ -374,7 +375,7 @@ class _WSLoginViewState extends State<_WSLoginView> {
                     onPressed: () => setState(() => _obscure = !_obscure)))),
         if (_error != null) ...[
           const SizedBox(height: 12),
-          Text(_error!, style: TextStyle(color: Colors.red.shade600, fontSize: 14)),
+          TX(_error!, style: TextStyle(color: Colors.red.shade600, fontSize: 14)),
         ],
         const SizedBox(height: 24),
         SizedBox(width: double.infinity,
@@ -386,7 +387,7 @@ class _WSLoginViewState extends State<_WSLoginView> {
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
             child: _loading
                 ? const CircularProgressIndicator(color: Colors.white, strokeWidth: 2)
-                : const Text('Login',
+                : const TX('Login',
                     style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)))),
       ])),
   );
@@ -471,9 +472,9 @@ class _WSDashboardState extends State<_WSDashboard>
                       const SizedBox(width: 12),
                       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                        Text(name, style: const TextStyle(fontSize: 18,
+                        TX(name, style: const TextStyle(fontSize: 18,
                             fontWeight: FontWeight.w900, color: Colors.white)),
-                        Text(widget.profile['city']?.toString() ?? '',
+                        TX(widget.profile['city']?.toString() ?? '',
                             style: const TextStyle(fontSize: 14, color: Colors.white70)),
                       ])),
                     ]),
@@ -483,9 +484,9 @@ class _WSDashboardState extends State<_WSDashboard>
             ),
             bottom: TabBar(controller: _tabs,
               indicatorColor: Colors.white, indicatorWeight: 3,
-              tabs: const [
-                Tab(icon: Icon(Icons.agriculture_rounded, size: 18), text: 'Farmers'),
-                Tab(icon: Icon(Icons.inventory_2_rounded, size: 18), text: 'Available Crops'),
+              tabs: [
+                Tab(icon: const Icon(Icons.agriculture_rounded, size: 18), text: tr('Farmers')),
+                Tab(icon: const Icon(Icons.inventory_2_rounded, size: 18), text: tr('Available Crops')),
               ]),
           ),
         ],
@@ -533,12 +534,12 @@ class _WSDashboardState extends State<_WSDashboard>
     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
         CircleAvatar(radius: 24, backgroundColor: const Color(0xFFE65100).withOpacity(0.10),
-            child: const Text('🧑‍🌾', style: TextStyle(fontSize: 22))),
+            child: const TX('🧑‍🌾', style: TextStyle(fontSize: 22))),
         const SizedBox(width: 12),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(f['farmer_name']?.toString() ?? '--', style: const TextStyle(
+          TX(f['farmer_name']?.toString() ?? '--', style: const TextStyle(
               fontSize: 15, fontWeight: FontWeight.w800, color: Color(0xFF1A1A2E))),
-          Text(f['location']?.toString() ?? '--', style: const TextStyle(
+          TX(f['location']?.toString() ?? '--', style: const TextStyle(
               fontSize: 14, color: Color(0xFF78909C))),
         ])),
         if (f['phone'] != null)
@@ -569,45 +570,45 @@ class _WSDashboardState extends State<_WSDashboard>
       Container(padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(color: const Color(0xFFE65100).withOpacity(0.08),
             borderRadius: BorderRadius.circular(14)),
-        child: const Text('🌾', style: TextStyle(fontSize: 28))),
+        child: const TX('🌾', style: TextStyle(fontSize: 28))),
       const SizedBox(width: 14),
       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(c['crop_name']?.toString() ?? '--', style: const TextStyle(
+        TX(c['crop_name']?.toString() ?? '--', style: const TextStyle(
             fontSize: 15, fontWeight: FontWeight.w800, color: Color(0xFF1A1A2E))),
         const SizedBox(height: 4),
-        Text('${c['total_quantity'] ?? '--'} kg  •  ${c['number_of_farmers'] ?? '--'} farmers',
+        Text('${c['total_quantity'] ?? '--'}${tr(' kg  •  ')}${c['number_of_farmers'] ?? '--'}${tr(' farmers')}',
             style: const TextStyle(fontSize: 13, color: Color(0xFF78909C),
                 fontWeight: FontWeight.w600)),
         const SizedBox(height: 4),
-        Text('Harvest: ${c['harvest_period'] ?? '--'}  •  ₹${c['average_price'] ?? '--'}/kg',
+        Text('${tr('Harvest: ')}${c['harvest_period'] ?? '--'}  •  ₹${c['average_price'] ?? '--'}${tr('/kg')}',
             style: const TextStyle(fontSize: 13, color: Color(0xFF78909C))),
       ])),
       Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         decoration: BoxDecoration(color: const Color(0xFFE65100).withOpacity(0.10),
             borderRadius: BorderRadius.circular(10)),
-        child: const Text('Buy', style: TextStyle(fontSize: 13,
+        child: const TX('Buy', style: TextStyle(fontSize: 13,
             fontWeight: FontWeight.w800, color: Color(0xFFE65100)))),
     ]),
   );
 
   Widget _info(String label, String value, String emoji) => Row(
     mainAxisSize: MainAxisSize.min, children: [
-      Text(emoji, style: const TextStyle(fontSize: 14)),
+      TX(emoji, style: const TextStyle(fontSize: 14)),
       const SizedBox(width: 3),
-      Text('$label: ', style: const TextStyle(fontSize: 13, color: Color(0xFF78909C))),
-      Text(value, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700,
+      TX('$label: ', style: const TextStyle(fontSize: 13, color: Color(0xFF78909C))),
+      TX(value, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700,
           color: Color(0xFF1A1A2E))),
     ]);
 
   Widget _empty(String title, String emoji, String sub) => Center(
     child: Padding(padding: const EdgeInsets.all(32), child: Column(
       mainAxisSize: MainAxisSize.min, children: [
-        Text(emoji, style: const TextStyle(fontSize: 48)),
+        TX(emoji, style: const TextStyle(fontSize: 48)),
         const SizedBox(height: 12),
-        Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800,
+        TX(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800,
             color: Color(0xFF1A1A2E))),
         const SizedBox(height: 6),
-        Text(sub, textAlign: TextAlign.center, style: const TextStyle(
+        TX(sub, textAlign: TextAlign.center, style: const TextStyle(
             fontSize: 14, color: Color(0xFF78909C), height: 1.5)),
       ])));
 }

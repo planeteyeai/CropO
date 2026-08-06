@@ -240,8 +240,8 @@ class AppStrings {
   String get aiActionPlanLabel  => _t('AI Action Plan',  'AI कार्य योजना',    'AI कृती योजना',     'AI ಕ್ರಿಯಾ ಯೋಜನೆ', 'AI செயல் திட்டம்');
   String get apiUnreachable     => _t('API Unreachable', 'API पहुंचयोग्य नहीं', 'API पोहोचण्यायोग्य नाही', 'API ತಲುಪಲು ಸಾಧ್ಯವಿಲ್ಲ', 'API ஐ அடைய முடியவில்லை');
   String get connectingGrapeApi => _t('Connecting to Grape API…', 'Grape API से कनेक्ट हो रहा है…', 'Grape API शी कनेक्ट होत आहे…', 'Grape API ಗೆ ಸಂಪರ್ಕಿಸಲಾಗುತ್ತಿದೆ…', 'Grape API உடன் இணைக்கப்படுகிறது…');
-  String get sendingToGrapeApi  => _t('Sending to Grape API…', 'Grape API को भेजा जा रहा है…', 'Grape API ला पाठवत आहे…', 'Grape API ಗೆ ಕಳುಹಿಸಲಾಗುತ್ತಿದೆ…', 'Grape API க்கு அனுப்பப்படுகிறது…');
-  String get yoloRunning        => _t('YOLOv8 detection running on server', 'YOLOv8 डिटेक्शन सर्वर पर चल रहा है', 'YOLOv8 डिटेक्शन सर्व्हरवर चालू आहे', 'YOLOv8 ಪತ್ತೆ ಸರ್ವರ್‌ನಲ್ಲಿ ಚಲಿಸುತ್ತಿದೆ', 'YOLOv8 கண்டறிதல் சர்வரில் இயங்குகிறது');
+  String get sendingToGrapeApi  => _t('Uploading and analyzing…', 'अपलोड और विश्लेषण हो रहा है…', 'अपलोड आणि विश्लेषण होत आहे…', 'ಅಪ್‌ಲೋಡ್ ಮಾಡಿ ವಿಶ್ಲೇಷಿಸಲಾಗುತ್ತಿದೆ…', 'பதிவேற்றி பகுப்பாய்வு செய்யப்படுகிறது…');
+  String get yoloRunning        => _t('Detection running on server', 'डिटेक्शन सर्वर पर चल रहा है', 'डिटेक्शन सर्व्हरवर चालू आहे', 'ಪತ್ತೆ ಸರ್ವರ್‌ನಲ್ಲಿ ಚಲಿಸುತ್ತಿದೆ', 'கண்டறிதல் சர்வரில் இயங்குகிறது');
   String get annotatedProcessed => _t('Annotated video processed on server', 'एनोटेटेड वीडियो सर्वर पर प्रोसेस किया गया', 'एनोटेटेड व्हिडिओ सर्व्हरवर प्रोसेस केला', 'ಎನೋಟೇಟೆಡ್ ವೀಡಿಯೊ ಸರ್ವರ್‌ನಲ್ಲಿ ಸಂಸ್ಕರಿಸಲಾಗಿದೆ', 'குறிப்புகள் இடப்பட்ட வீடியோ சர்வரில் செயலாக்கப்பட்டது');
   String get liveApi            => _t('LIVE · API',      'लाइव · API',        'थेट · API',         'ನೇರ · API', 'நேரடி · API');
 }

@@ -1,4 +1,3 @@
-import 'dart:developer' as dev;
 import 'dart:math' show Random, min, max;
 import 'dart:ui' as ui;
 
@@ -13,6 +12,7 @@ import '../services/plot_layer_api.dart';
 import '../services/weather_service.dart';
 import '../widgets/market_marquee_widget.dart' show AgmarknetService;
 
+import '../widgets/tx.dart';
 /// Ray-casting point-in-polygon test.
 /// [polygon] is [[lat,lng], ...].
 bool _latLngInPolygon(double lat, double lng, List<List<double>> polygon) {
@@ -156,9 +156,9 @@ class AlertFeedGenerator {
               fieldName:   field.name,
               type:        'harvest',
               title:       'Ready to Harvest',
-              message:     '${field.crop} in ${field.name} planted $daysGrown days ago '
+              message:     tr('${field.crop} in ${field.name} planted $daysGrown days ago '
                   '— approaching the $harvestDays-day harvest window. '
-                  'Check crop maturity and plan accordingly.',
+                  'Check crop maturity and plan accordingly.'),
               severity:    daysGrown >= harvestDays ? 'high' : 'medium',
               timeAgo:     'Today',
               // Centre of field — harvest is field-wide
@@ -180,9 +180,9 @@ class AlertFeedGenerator {
         fieldName:   field.name,
         type:        'pest',
         title:       'Pest Risk Detected',
-        message:     'AI pest detection active for ${field.name}. '
+        message:     tr('AI pest detection active for ${field.name}. '
             'High-risk zone detected near field boundary. '
-            'Scout boundary rows first — pests enter from edges.',
+            'Scout boundary rows first — pests enter from edges.'),
         severity:    'medium',
         timeAgo:     '${1 + rng.nextInt(3)}h ago',
         // Field boundary midpoint — pests enter from edges not centre
@@ -200,9 +200,9 @@ class AlertFeedGenerator {
         fieldName:   field.name,
         type:        'soil',
         title:       'Soil Moisture Check',
-        message:     'Soil moisture levels need monitoring in ${field.name}. '
+        message:     tr('Soil moisture levels need monitoring in ${field.name}. '
             'Dry patches detected in bottom-left section. '
-            'Check irrigation coverage in this zone.',
+            'Check irrigation coverage in this zone.'),
         severity:    'low',
         timeAgo:     'Today',
         // Bottom-left zone
@@ -221,9 +221,9 @@ class AlertFeedGenerator {
           fieldName:   field.name,
           type:        'water',
           title:       'Morning Irrigation Window',
-          message:     'Optimal irrigation time for ${field.name}. '
+          message:     tr('Optimal irrigation time for ${field.name}. '
               'Centre rows showing slight water stress. '
-              'Early morning watering reduces evaporation by up to 30%.',
+              'Early morning watering reduces evaporation by up to 30%.'),
           severity:    'low',
           timeAgo:     'Now',
           // Centre of field
@@ -374,8 +374,8 @@ class AlertFeedGenerator {
               fieldName:   field.name,
               type:        'water',
               title:       'Low Water Uptake',
-              message:     '${(low + def).toStringAsFixed(0)}% of ${field.name} '
-                  'shows low water levels — Irrigate within 48 hours',
+              message:     tr('${(low + def).toStringAsFixed(0)}% of ${field.name} '
+                  'shows low water levels — Irrigate within 48 hours'),
               severity:    def > 20 ? 'high' : 'medium',
               timeAgo:     '${_rnd(1, 3)}h ago',
               hotspotLat:  water.hotspotLat ?? _hotspot(poly, 0.50),
@@ -404,8 +404,8 @@ class AlertFeedGenerator {
             fieldName:   field.name,
             type:        'soil',
             title:       'Soil Moisture Low',
-            message:     'Average soil moisture at ${avg.toStringAsFixed(0)}% '
-                'in ${field.name} — Below optimal 60–80% range',
+            message:     tr('Average soil moisture at ${avg.toStringAsFixed(0)}% '
+                'in ${field.name} — Below optimal 60–80% range'),
             severity:    avg < 25 ? 'critical' : 'medium',
             timeAgo:     '${_rnd(1, 4)}h ago',
             hotspotLat:  mLat,
@@ -431,8 +431,8 @@ class AlertFeedGenerator {
               fieldName:   field.name,
               type:        'growth',
               title:       'Growth Stress Detected',
-              message:     '${poor.toStringAsFixed(0)}% of ${field.name} '
-                  'shows poor growth — Check nutrition and irrigation',
+              message:     tr('${poor.toStringAsFixed(0)}% of ${field.name} '
+                  'shows poor growth — Check nutrition and irrigation'),
               severity:    poor > 50 ? 'high' : 'medium',
               timeAgo:     '${_rnd(2, 6)}h ago',
               hotspotLat:  growth.hotspotLat ?? _hotspot(poly, 0.50),
@@ -466,8 +466,8 @@ class AlertFeedGenerator {
               fieldName:   field.name,
               type:        'harvest',
               title:       'Ready to Harvest',
-              message:     '${field.name} — ${field.crop} planted '
-                  '${daysGrown}d ago, approaching harvest window',
+              message:     tr('${field.name} — ${field.crop} planted '
+                  '${daysGrown}d ago, approaching harvest window'),
               severity:    'low',
               timeAgo:     'Today',
               hotspotLat:  lat,
@@ -543,10 +543,10 @@ class AlertFeedGenerator {
               title:       pct >= 0
                   ? '📈 ${field.crop} Price Rising'
                   : '📉 ${field.crop} Price Falling',
-              message:     '${top.crop} at ${top.market} APMC: '
+              message:     tr('${top.crop} at ${top.market} APMC: '
                   '₹${top.price.toStringAsFixed(0)}/q '
                   '(${pct >= 0 ? '+' : ''}${pct.toStringAsFixed(1)}%). '
-                  '${pct >= 2 ? 'Consider selling now.' : 'Hold if possible.'}',
+                  '${pct >= 2 ? 'Consider selling now.' : 'Hold if possible.'}'),
               severity:    pct.abs() >= 5 ? 'high' : 'medium',
               timeAgo:     'Live',
               hotspotLat:  lat,
@@ -804,13 +804,13 @@ class _AlertFeedScreenState extends State<AlertFeedScreen>
       child: Row(children: [
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-          Text('Farm Intelligence',
+          TX('Farm Intelligence',
               style: TextStyle(fontSize: 28, fontWeight: FontWeight.w700,
                   color: Colors.white, letterSpacing: -0.5,
                   shadows: [Shadow(color: Colors.black.withOpacity(0.35),
                       blurRadius: 8, offset: const Offset(0, 1))])),
           const SizedBox(height: 2),
-          Text('$count Active Alert${count == 1 ? "" : "s"}',
+          Text('$count${tr(' Active Alert')}${count == 1 ? "" : "s"}',
               style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500,
                   color: Colors.white.withOpacity(0.92),
                   shadows: [Shadow(color: Colors.black.withOpacity(0.35),
@@ -898,10 +898,10 @@ class _AlertFeedScreenState extends State<AlertFeedScreen>
                   ),
                   child: Row(mainAxisSize: MainAxisSize.min, children: [
                     if (cat != 'All') ...[
-                      Text(_categoryEmoji(cat), style: const TextStyle(fontSize: 14)),
+                      TX(_categoryEmoji(cat), style: const TextStyle(fontSize: 14)),
                       const SizedBox(width: 5),
                     ],
-                    Text(cat, style: TextStyle(fontSize: 14,
+                    TX(cat, style: TextStyle(fontSize: 14,
                         fontWeight: FontWeight.w600,
                         color: sel ? Colors.white : Colors.white.withOpacity(0.90))),
                     if (count > 0) ...[
@@ -913,7 +913,7 @@ class _AlertFeedScreenState extends State<AlertFeedScreen>
                               ? Colors.white.withOpacity(0.28)
                               : const Color(0xFF4CAF50).withOpacity(0.14),
                           borderRadius: BorderRadius.circular(10)),
-                        child: Text('$count', style: TextStyle(fontSize: 12,
+                        child: TX('$count', style: TextStyle(fontSize: 12,
                             fontWeight: FontWeight.w700,
                             color: sel ? Colors.white : const Color(0xFF43A047)))),
                     ],
@@ -929,17 +929,17 @@ class _AlertFeedScreenState extends State<AlertFeedScreen>
 
   Widget _buildEmpty() => Center(child: Column(mainAxisSize: MainAxisSize.min,
     children: [
-      Text(_activeCategory == 'All' ? '✅' : _categoryEmoji(_activeCategory),
+      TX(_activeCategory == 'All' ? '✅' : _categoryEmoji(_activeCategory),
           style: const TextStyle(fontSize: 52)),
       const SizedBox(height: 14),
-      Text(_activeCategory == 'All'
+      TX(_activeCategory == 'All'
           ? 'No active alerts' : 'No $_activeCategory alerts',
           style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600,
               color: Colors.white,
               shadows: [Shadow(color: Colors.black.withOpacity(0.35),
                   blurRadius: 6, offset: const Offset(0, 1))])),
       const SizedBox(height: 6),
-      Text('Your field is looking good!',
+      TX('Your field is looking good!',
           style: TextStyle(fontSize: 14, color: Colors.white.withOpacity(0.85),
               shadows: [Shadow(color: Colors.black.withOpacity(0.35),
                   blurRadius: 6, offset: const Offset(0, 1))])),
@@ -956,7 +956,7 @@ class _AlertFeedScreenState extends State<AlertFeedScreen>
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         Icon(icon, color: color, size: 22),
         const SizedBox(width: 6),
-        Text(label, style: TextStyle(color: color,
+        TX(label, style: TextStyle(color: color,
             fontWeight: FontWeight.w700, fontSize: 14)),
       ]),
     );
@@ -1083,9 +1083,14 @@ class _AlertCardState extends State<_AlertCard> {
             filter: ui.ImageFilter.blur(sigmaX: 14, sigmaY: 14),
             child: Container(
           decoration: BoxDecoration(
-            color: const Color(0xFFEDEFEC).withOpacity(0.22),
+            // Was 0.22 — too see-through, made every text/pill on the card
+            // hard to read depending on what part of the map showed
+            // through behind it. This keeps the frosted-glass look (still
+            // blurred, still tinted) while giving text a consistent,
+            // legible backdrop regardless of the map underneath.
+            color: const Color(0xFF1B2A20).withOpacity(0.62),
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: tint.withOpacity(0.25), width: 1.5),
+            border: Border.all(color: tint.withOpacity(0.35), width: 1.5),
             boxShadow: [
               BoxShadow(
                 color: Colors.black.withOpacity(0.07),
@@ -1111,13 +1116,13 @@ class _AlertCardState extends State<_AlertCard> {
                             decoration: BoxDecoration(
                                 color: sevColor, shape: BoxShape.circle)),
                           const SizedBox(width: 4),
-                          Text(sevLabel, style: TextStyle(fontSize: 12,
+                          TX(sevLabel, style: TextStyle(fontSize: 12,
                               fontWeight: FontWeight.w700,
                               color: sevColor, letterSpacing: 0.4)),
                         ]),
                       ),
                       const Spacer(),
-                      Text(widget.alert.timeAgo,
+                      TX(widget.alert.timeAgo,
                           style: TextStyle(fontSize: 13,
                               color: Colors.white.withOpacity(0.75),
                               fontWeight: FontWeight.w500,
@@ -1146,14 +1151,14 @@ class _AlertCardState extends State<_AlertCard> {
                       Expanded(child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(widget.alert.title,
+                          TX(widget.alert.title,
                               maxLines: 1, overflow: TextOverflow.ellipsis,
                               style: TextStyle(fontSize: 15,
                                   fontWeight: FontWeight.w800,
                                   color: Colors.white,
                                   height: 1.15,
                                   shadows: [Shadow(color: Colors.black.withOpacity(0.45), blurRadius: 5)])),
-                          Text(widget.alert.fieldName,
+                          TX(widget.alert.fieldName,
                               maxLines: 1, overflow: TextOverflow.ellipsis,
                               style: TextStyle(fontSize: 14,
                                   fontWeight: FontWeight.w500,
@@ -1165,7 +1170,7 @@ class _AlertCardState extends State<_AlertCard> {
                     const SizedBox(height: 7),
 
                     // ── Description (compact, max 2 lines) ──
-                    Text(widget.alert.message,
+                    TX(widget.alert.message,
                         maxLines: 2, overflow: TextOverflow.ellipsis,
                         style: TextStyle(fontSize: 14,
                             color: Colors.white.withOpacity(0.92), height: 1.35,
@@ -1173,44 +1178,35 @@ class _AlertCardState extends State<_AlertCard> {
                             shadows: [Shadow(color: Colors.black.withOpacity(0.45), blurRadius: 5)])),
                     const SizedBox(height: 9),
 
-                    // ── Bottom row: location (left) + map pill (right) ──
+                    // ── Bottom row: map pill (right-aligned) ──
                     Row(children: [
-                      if (widget.alert.hotspotLat != null) ...[
-                        Icon(Icons.location_on_outlined,
-                            size: 12, color: Colors.white.withOpacity(0.7)),
-                        const SizedBox(width: 2),
-                        Flexible(child: Text(
-                          '${widget.alert.hotspotLat!.toStringAsFixed(4)}, '
-                          '${widget.alert.hotspotLng!.toStringAsFixed(4)}',
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 13,
-                              color: Colors.white.withOpacity(0.7),
-                              fontWeight: FontWeight.w500))),
-                      ],
                       const Spacer(),
-                      // Floating translucent quick-action pill (smaller)
+                      // Solid, high-contrast pill — was 12% opacity before,
+                      // which made it hard to see regardless of what part
+                      // of the map was behind the card.
                       GestureDetector(
                         onTap: widget.onTap,
                         child: Container(
                           padding: const EdgeInsets.symmetric(
-                              horizontal: 10, vertical: 5),
+                              horizontal: 11, vertical: 6),
                           decoration: BoxDecoration(
-                            color: const Color(0xFF4CAF50).withOpacity(0.12),
+                            color: const Color(0xFF2E7D32),
                             borderRadius: BorderRadius.circular(16),
-                            border: Border.all(
-                                color: const Color(0xFF4CAF50).withOpacity(0.25)),
+                            boxShadow: [BoxShadow(
+                                color: const Color(0xFF2E7D32).withOpacity(0.35),
+                                blurRadius: 6, offset: const Offset(0, 2))],
                           ),
                           child: const Row(mainAxisSize: MainAxisSize.min, children: [
                             Icon(Icons.location_on_rounded,
-                                size: 12, color: Color(0xFF388E3C)),
-                            SizedBox(width: 3),
-                            Text('View on Map',
+                                size: 13, color: Colors.white),
+                            SizedBox(width: 4),
+                            TX('View on Map',
                                 style: TextStyle(fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                    color: Color(0xFF388E3C))),
+                                    fontWeight: FontWeight.w700,
+                                    color: Colors.white)),
                             SizedBox(width: 2),
                             Icon(Icons.arrow_forward_rounded,
-                                size: 11, color: Color(0xFF388E3C)),
+                                size: 12, color: Colors.white),
                           ]),
                         ),
                       ),

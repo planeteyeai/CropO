@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api_service.dart';
+import 'notification_api_service.dart';
 import 'weather_service.dart';
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -34,6 +35,8 @@ enum AppNotificationType {
   weatherAlert,
   subsidyNews,   // modeled, not yet generated — see note above
   youtubeVideo,  // modeled, not yet generated — see note above
+  dailyMorning,  // backend daily push — see notifications/API.txt
+  dailyNight,    // backend daily push — see notifications/API.txt
   other,
 }
 
@@ -46,6 +49,8 @@ extension AppNotificationTypeX on AppNotificationType {
       case AppNotificationType.weatherAlert:      return '🌧️';
       case AppNotificationType.subsidyNews:       return '📰';
       case AppNotificationType.youtubeVideo:      return '▶️';
+      case AppNotificationType.dailyMorning:      return '☀️';
+      case AppNotificationType.dailyNight:        return '🌙';
       case AppNotificationType.other:             return '🔔';
     }
   }
@@ -131,6 +136,28 @@ class AppNotification {
     );
   }
 
+  /// Builds a notification from the daily-push inbox — see
+  /// notifications/API.txt. 'daily_push' as the source tag distinguishes
+  /// these from the vehicle/rack backend feed above when routing
+  /// mark-as-read calls to the right endpoint.
+  factory AppNotification.fromDailyPush(BackendNotification b) {
+    final type = switch (b.type) {
+      'daily_morning' => AppNotificationType.dailyMorning,
+      'daily_night'   => AppNotificationType.dailyNight,
+      _               => AppNotificationType.other,
+    };
+    return AppNotification(
+      id: 'daily_push_${b.id}',
+      type: type,
+      title: b.title,
+      body: b.body,
+      timestamp: b.createdAt,
+      read: b.isRead,
+      backendId: b.id,
+      source: 'daily_push',
+    );
+  }
+
   String get timeAgo {
     final d = DateTime.now().difference(timestamp);
     if (d.inMinutes < 1) return 'Just now';
@@ -146,8 +173,8 @@ class NotificationCenterService {
   static const _kWeatherAlertDate = 'notif_weather_alert_date_v1';
   static const _maxStored = 100;
 
-  /// Full merged feed: real backend notifications + local weather alerts,
-  /// newest first.
+  /// Full merged feed: real backend notifications + daily-push inbox +
+  /// local weather alerts, newest first.
   static Future<List<AppNotification>> getAll() async {
     List<AppNotification> backend = [];
     try {
@@ -158,8 +185,16 @@ class NotificationCenterService {
       // rather than showing an error for the whole feed.
     }
 
+    List<AppNotification> dailyPush = [];
+    try {
+      final raw = await NotificationApiService.getInbox(pageSize: 20);
+      dailyPush = raw.map(AppNotification.fromDailyPush).toList();
+    } catch (_) {
+      // Same — a hiccup here shouldn't blank out everything else.
+    }
+
     final local = await _getLocalAlerts();
-    final all = [...backend, ...local]
+    final all = [...backend, ...dailyPush, ...local]
       ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
     return all;
   }
@@ -207,6 +242,8 @@ class NotificationCenterService {
       for (final n in all.where((n) => !n.read && n.backendId != null)) {
         if (n.source == 'rack') {
           ApiService.markRackNotificationRead(n.backendId!);
+        } else if (n.source == 'daily_push') {
+          NotificationApiService.markRead(n.backendId!);
         } else {
           ApiService.markNotificationRead(n.backendId!);
         }

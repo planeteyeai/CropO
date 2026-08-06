@@ -1,0 +1,234 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../main.dart' show appLocale;
+import 'translation_service.dart';
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  TRANSLATOR
+//
+//  Single global cache + traffic-controller for on-the-fly Gemini
+//  translation of every visible string in the app.
+//
+//  How it works:
+//   • Every call site uses TX('English text') or tr('English text').
+//   • tr() looks the string up in the in-memory cache for the current
+//     language. If found → returned instantly, no network call.
+//   • If not found → the English text is returned immediately (so the UI
+//     never blanks or shows a spinner), AND the string is queued for a
+//     debounced batch translation. Once a screen's worth of strings has
+//     been queued (or ~450ms pass with no new ones), one Gemini call
+//     translates the whole batch at once.
+//   • Results are written into the cache, persisted to SharedPreferences,
+//     and notifyListeners() fires — TX widgets rebuild themselves, and
+//     main.dart also rebuilds the whole tree (covers tr() calls used for
+//     raw String properties like hintText, which aren't individually
+//     listenable).
+//   • The language itself doesn't change until the user changes it from
+//     Settings (appLocale) — Translator only reacts to that, it never
+//     changes language on its own. Once a string is translated for a
+//     language, it stays cached across app restarts until you clear it
+//     or the string itself changes.
+//
+//  Cache growth (LRU eviction):
+//   Static UI text (button labels, headers) repeats every single day —
+//   once translated, it's cached forever and essentially never costs
+//   another API call. But content that's regenerated daily (Today's
+//   Plan, AI recommendations, alert messages with a live day-count baked
+//   in) is the opposite: each day's wording is new and, once that day
+//   passes, is never looked up again. Left unmanaged, the cache would
+//   grow by that amount forever. Rather than trying to tag content as
+//   "static" vs "dynamic" up front, each language's cache is a
+//   recency-ordered map: every lookup (hit) moves that entry to the
+//   "most recently used" end, and once a language's cache exceeds
+//   [_maxEntriesPerLanguage], the oldest (least-recently-touched)
+//   entries are evicted first. Frequently-used static strings get
+//   touched constantly and never age out; one-off daily content
+//   naturally falls off the back after it stops being viewed.
+// ═══════════════════════════════════════════════════════════════════════════
+class Translator extends ChangeNotifier {
+  Translator._();
+  static final Translator instance = Translator._();
+
+  static const _cacheKey = 'gemini_translation_cache_v1';
+  static const _flushDelay = Duration(milliseconds: 450);
+  static const _maxBatchSize = 60;
+  static const _maxEntriesPerLanguage = 800;
+
+  /// langCode -> { englishSource -> translated }, each inner map ordered
+  /// least-recently-used -> most-recently-used (see class doc above).
+  final Map<String, Map<String, String>> _cache = {};
+
+  final Set<String> _pending = {};
+  final Set<String> _inFlight = {};
+  Timer? _flushTimer;
+  bool _initialized = false;
+  bool _saveScheduled = false;
+
+  String get languageCode => appLocale.value.languageCode;
+
+  /// Call once at app startup, before runApp(), right after loadLocale().
+  Future<void> init() async {
+    if (_initialized) return;
+    _initialized = true;
+    appLocale.addListener(_onLocaleChanged);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_cacheKey);
+      if (raw != null && raw.isNotEmpty) {
+        final decoded = jsonDecode(raw) as Map<String, dynamic>;
+        decoded.forEach((lang, map) {
+          if (map is Map) {
+            _cache[lang] = map.map(
+              (k, v) => MapEntry(k.toString(), v.toString()),
+            );
+          }
+        });
+      }
+    } catch (_) {
+      // Corrupt/unreadable cache — start clean rather than crash startup.
+    }
+  }
+
+  void _onLocaleChanged() {
+    // New language: drop anything queued for the old one and let widgets
+    // re-request under the new language code on their next build.
+    _pending.clear();
+    _flushTimer?.cancel();
+    notifyListeners();
+  }
+
+  /// Synchronous lookup — safe to call from inside build().
+  /// Returns the cached translation if we have one; otherwise returns
+  /// [source] unchanged (English) and queues it for background
+  /// translation. When the translation arrives, listeners are notified
+  /// and the next build picks it up.
+  String tr(String source) {
+    final trimmed = source.trim();
+    if (trimmed.isEmpty) return source;
+
+    final lang = languageCode;
+    if (lang == 'en') return source;
+
+    // Nothing to translate if there's no letter in it at all (pure
+    // numbers, percentages, units, currency, counts like "9+"). Skips
+    // wasted Gemini calls on values with unbounded cardinality that
+    // carry no language content anyway.
+    if (!_hasLetter(trimmed)) return source;
+
+    final langCache = _cache[lang];
+    final cached = langCache?[source];
+    if (cached != null) {
+      _touch(langCache!, source, cached);
+      return cached;
+    }
+
+    if (!_pending.contains(source) && !_inFlight.contains(source)) {
+      _pending.add(source);
+      _scheduleFlush();
+    }
+    return source;
+  }
+
+  /// Moves [key] to the most-recently-used end of [map] (Dart's default
+  /// Map is insertion-ordered, so remove+reinsert is enough — no extra
+  /// bookkeeping needed per entry).
+  void _touch(Map<String, String> map, String key, String value) {
+    map.remove(key);
+    map[key] = value;
+  }
+
+  static final RegExp _letterPattern = RegExp(r'[A-Za-z]');
+  bool _hasLetter(String s) => _letterPattern.hasMatch(s);
+
+  void _scheduleFlush() {
+    _flushTimer?.cancel();
+    _flushTimer = Timer(_flushDelay, _flush);
+  }
+
+  Future<void> _flush() async {
+    if (_pending.isEmpty) return;
+    final lang = languageCode;
+    if (lang == 'en') {
+      _pending.clear();
+      return;
+    }
+
+    final batch = _pending.take(_maxBatchSize).toList();
+    for (final s in batch) {
+      _pending.remove(s);
+      _inFlight.add(s);
+    }
+
+    try {
+      final translated = await GeminiTranslationService.translateBatch(
+        texts: batch,
+        targetLangCode: lang,
+      );
+      if (translated.isNotEmpty) {
+        final langCache = _cache.putIfAbsent(lang, () => {});
+        // Insert as most-recently-used (removing any stale copy first so
+        // re-insertion actually moves it to the end, not just overwrites
+        // it in place).
+        translated.forEach((k, v) => _touch(langCache, k, v));
+        _evictIfNeeded(langCache);
+        _persist();
+        notifyListeners();
+      }
+    } catch (_) {
+      // Leave untranslated for now — tr() will simply re-queue these the
+      // next time that widget builds.
+    } finally {
+      for (final s in batch) {
+        _inFlight.remove(s);
+      }
+      if (_pending.isNotEmpty) _scheduleFlush();
+    }
+  }
+
+  /// Evicts least-recently-used entries once a language's cache passes
+  /// [_maxEntriesPerLanguage]. Map iteration order is insertion order in
+  /// Dart, and _touch() re-inserts on every hit, so the FRONT of the map
+  /// is always whatever has gone longest without being looked up —
+  /// exactly what a fresh day's one-off content becomes once that day
+  /// is over, while frequently-used static UI strings keep getting
+  /// pushed back to the end and are never the ones removed.
+  void _evictIfNeeded(Map<String, String> langCache) {
+    final excess = langCache.length - _maxEntriesPerLanguage;
+    if (excess <= 0) return;
+    final staleKeys = langCache.keys.take(excess).toList();
+    for (final k in staleKeys) {
+      langCache.remove(k);
+    }
+  }
+
+  void _persist() {
+    if (_saveScheduled) return;
+    _saveScheduled = true;
+    Future.microtask(() async {
+      _saveScheduled = false;
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(_cacheKey, jsonEncode(_cache));
+      } catch (_) {
+        // Non-fatal — cache just won't survive a restart this time.
+      }
+    });
+  }
+
+  /// Wipe cached translations — e.g. a "Refresh translations" debug
+  /// action, or after you've edited English source copy and want fresh
+  /// translations instead of stale cached ones.
+  Future<void> clearCache({String? langCode}) async {
+    if (langCode == null) {
+      _cache.clear();
+    } else {
+      _cache.remove(langCode);
+    }
+    _persist();
+    notifyListeners();
+  }
+}

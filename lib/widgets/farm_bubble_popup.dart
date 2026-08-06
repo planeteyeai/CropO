@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
+import 'tx.dart';
 // ═══════════════════════════════════════════════════════════════════════════
 //  FARM BUBBLE POPUP — Comic-style speech bubble notification widget
 //
@@ -328,11 +329,11 @@ class _BubbleCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(cfg.typeLabel.toUpperCase(),
+                  TX(cfg.typeLabel.toUpperCase(),
                       style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800,
                           letterSpacing: 0.8, color: color, height: 1)),
                   const SizedBox(height: 1),
-                  Text(cfg.message,
+                  TX(cfg.message,
                       style: const TextStyle(fontSize: 13, height: 1.3,
                           color: textMid, fontWeight: FontWeight.w500),
                       maxLines: 2, overflow: TextOverflow.ellipsis),
@@ -350,7 +351,7 @@ class _BubbleCard extends StatelessWidget {
                       borderRadius: BorderRadius.circular(8),
                       border: Border.all(color: color.withOpacity(0.35), width: 1),
                     ),
-                    child: Text(cfg.ctaLabel!,
+                    child: TX(cfg.ctaLabel!,
                         style: TextStyle(fontSize: 12,
                             fontWeight: FontWeight.w800, color: color)),
                   ),
@@ -393,8 +394,7 @@ class _BubbleTail extends StatelessWidget {
   final double   offset;
 
   const _BubbleTail({
-    required this.color, required this.side,
-    this.offset = 0.5,  // default: center of edge
+    required this.color, required this.side,  // default: center of edge
   });
 
   @override
@@ -530,7 +530,7 @@ class _BubbleLayout {
   final double   tailOffset; // 0..1 along the edge
 
   const _BubbleLayout({
-    this.top, this.bottom, this.left, this.right, this.width,
+    this.bottom, this.left, this.right,
     required this.tailSide,
     this.tailOffset = 0.25,
   });

@@ -2,6 +2,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import '../services/weather_service.dart';
 
+import 'tx.dart';
 // ═══════════════════════════════════════════════════════════════════
 // WEATHER ANIMATION OVERLAY
 // Drop this as a child of a Stack over the map.
@@ -754,15 +755,15 @@ class WeatherBadge extends StatelessWidget {
         border: Border.all(color: Colors.white.withOpacity(0.1)),
       ),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
-        Text(icon, style: const TextStyle(fontSize: 20)),
+        TX(icon, style: const TextStyle(fontSize: 20)),
         const SizedBox(width: 8),
         Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(w.tempLabel,
+          TX(w.tempLabel,
               style: const TextStyle(
                   color: Colors.white,
                   fontSize: 15,
                   fontWeight: FontWeight.w900)),
-          Text(w.description,
+          TX(w.description,
               style: TextStyle(
                   color: Colors.white.withOpacity(0.7),
                   fontSize: 12,
@@ -773,7 +774,7 @@ class WeatherBadge extends StatelessWidget {
         Row(children: [
           Icon(Icons.water_drop, color: Colors.lightBlue.shade200, size: 10),
           const SizedBox(width: 2),
-          Text(w.humidityLabel,
+          TX(w.humidityLabel,
               style: TextStyle(
                   color: Colors.white.withOpacity(0.75),
                   fontSize: 12,

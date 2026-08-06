@@ -1,10 +1,8 @@
-import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
-import '../config/app_env.dart';
 import '../services/api_service.dart';
 import '../utils/vehicle_helpers.dart';
 
+import '../widgets/tx.dart';
 // ═══════════════════════════════════════════════════════════════════════════
 //  FarmerRackBookingScreen
 //  ─ Browse available racks (GET /warehouse/available-racks/)
@@ -68,7 +66,7 @@ class _FarmerRackBookingScreenState extends State<FarmerRackBookingScreen>
                 onTap: () => Navigator.of(context).pop(),
                 child: const Icon(Icons.arrow_back_rounded, color: Colors.white)),
               const SizedBox(width: 12),
-              const Expanded(child: Text('Vehicle Booking',
+              const Expanded(child: TX('Vehicle Booking',
                   style: TextStyle(color: Colors.white,
                       fontSize: 18, fontWeight: FontWeight.w900))),
               // Bell icon — shows alert count, opens notifications sheet
@@ -83,7 +81,7 @@ class _FarmerRackBookingScreenState extends State<FarmerRackBookingScreen>
                       width: 16, height: 16,
                       decoration: const BoxDecoration(
                           color: Colors.red, shape: BoxShape.circle),
-                      child: Center(child: Text('$_notifCount',
+                      child: Center(child: TX('$_notifCount',
                           style: const TextStyle(
                               color: Colors.white, fontSize: 12,
                               fontWeight: FontWeight.w900))))),
@@ -98,9 +96,9 @@ class _FarmerRackBookingScreenState extends State<FarmerRackBookingScreen>
               labelColor: Colors.white,
               unselectedLabelColor: Colors.white54,
               labelStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
-              tabs: const [
-                Tab(text: 'VEHICLES'),
-                Tab(text: 'MY BOOKINGS'),
+              tabs: [
+                Tab(text: tr('VEHICLES')),
+                Tab(text: tr('MY BOOKINGS')),
               ],
             ),
           ]),
@@ -146,16 +144,16 @@ class _AvailableRacksTabState extends State<_AvailableRacksTab> {
     if (_error != null) return _errWidget(_error!, _load);
     if (_racks.isEmpty) {
       return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-      const Text('🏭', style: TextStyle(fontSize: 48)),
+      const TX('🏭', style: TextStyle(fontSize: 48)),
       const SizedBox(height: 12),
-      const Text('No racks available right now',
+      const TX('No racks available right now',
           style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: Colors.black54)),
       const SizedBox(height: 6),
-      const Text('Check back later', style: TextStyle(color: Colors.black38)),
+      const TX('Check back later', style: TextStyle(color: Colors.black38)),
       const SizedBox(height: 16),
       ElevatedButton.icon(onPressed: _load,
           icon: const Icon(Icons.refresh_rounded, size: 16),
-          label: const Text('Refresh'),
+          label: const TX('Refresh'),
           style: ElevatedButton.styleFrom(
               backgroundColor: const Color(0xFF2E7D32), foregroundColor: Colors.white)),
     ]));
@@ -199,24 +197,24 @@ class _AvailableRacksTabState extends State<_AvailableRacksTab> {
                 child: const Icon(Icons.warehouse_rounded, color: Color(0xFF2E7D32), size: 24)),
               const SizedBox(width: 12),
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(rack['rack_code']?.toString() ?? '',
+                TX(rack['rack_code']?.toString() ?? '',
                     style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
-                Text('${rack["warehouse_name"] ?? ""} · ${rack["warehouse_location"] ?? ""}',
+                TX('${rack["warehouse_name"] ?? ""} · ${rack["warehouse_location"] ?? ""}',
                     style: const TextStyle(fontSize: 14, color: Colors.black54)),
-                Text('Capacity: ${rack["capacity_tons"] ?? "--"} tons',
+                Text('${tr('Capacity: ')}${rack["capacity_tons"] ?? "--"}${tr(' tons')}',
                     style: const TextStyle(fontSize: 13, color: Color(0xFF2E7D32),
                         fontWeight: FontWeight.w700)),
               ])),
             ]),
             const SizedBox(height: 20),
-            const Text('Your Note (optional)',
+            const TX('Your Note (optional)',
                 style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
             const SizedBox(height: 8),
             TextField(
               controller: noteCtrl,
               maxLines: 3,
               decoration: InputDecoration(
-                hintText: 'e.g. Need storage for 5 tons of onions',
+                hintText: tr('e.g. Need storage for 5 tons of onions'),
                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                 filled: true, fillColor: const Color(0xFFF5F5F5),
               ),
@@ -234,7 +232,7 @@ class _AvailableRacksTabState extends State<_AvailableRacksTab> {
                   Navigator.pop(context);
                   await _submitBooking(rack, noteCtrl.text.trim());
                 },
-                child: const Text('Submit Booking Request',
+                child: const TX('Submit Booking Request',
                     style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900)),
               ),
             ),
@@ -254,7 +252,7 @@ class _AvailableRacksTabState extends State<_AvailableRacksTab> {
       if (!mounted) return;
       final success = res['success'] == true;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(success
+        content: TX(success
             ? '✅ Booking request sent for ${rack["rack_code"]}'
             : res['message']?.toString() ?? 'Failed to book'),
         backgroundColor: success ? const Color(0xFF2E7D32) : Colors.red,
@@ -266,7 +264,7 @@ class _AvailableRacksTabState extends State<_AvailableRacksTab> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red));
+        SnackBar(content: Text('${tr('Error: ')}$e'), backgroundColor: Colors.red));
       }
     }
   }
@@ -297,9 +295,9 @@ class _RackCard extends StatelessWidget {
                   color: Color(0xFF2E7D32), size: 22)),
             const SizedBox(width: 12),
             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(rack['rack_code']?.toString() ?? '',
+              TX(rack['rack_code']?.toString() ?? '',
                   style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900)),
-              Text(rack['warehouse_name']?.toString() ?? '',
+              TX(rack['warehouse_name']?.toString() ?? '',
                   style: const TextStyle(fontSize: 14, color: Colors.black54)),
             ])),
             Container(
@@ -307,7 +305,7 @@ class _RackCard extends StatelessWidget {
               decoration: BoxDecoration(
                   color: const Color(0xFF2E7D32).withOpacity(0.10),
                   borderRadius: BorderRadius.circular(8)),
-              child: const Text('AVAILABLE',
+              child: const TX('AVAILABLE',
                   style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900,
                       color: Color(0xFF2E7D32)))),
           ]),
@@ -329,7 +327,7 @@ class _RackCard extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(vertical: 12),
                   shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12))),
-              child: const Text('Request Booking',
+              child: const TX('Request Booking',
                   style: TextStyle(fontWeight: FontWeight.w800)),
             )),
         ]),
@@ -340,7 +338,7 @@ class _RackCard extends StatelessWidget {
   Widget _chip(IconData icon, String label) => Row(mainAxisSize: MainAxisSize.min, children: [
     Icon(icon, size: 13, color: Colors.black45),
     const SizedBox(width: 3),
-    Text(label, style: const TextStyle(fontSize: 13, color: Colors.black54)),
+    TX(label, style: const TextStyle(fontSize: 13, color: Colors.black54)),
   ]);
 }
 
@@ -413,7 +411,7 @@ class _AvailableVehiclesTabState extends State<_AvailableVehiclesTab> {
 
   void _toast(String msg, {bool isError = false}) =>
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(msg),
+        content: TX(msg),
         backgroundColor: isError ? Colors.red : _green));
 
   @override
@@ -426,9 +424,9 @@ class _AvailableVehiclesTabState extends State<_AvailableVehiclesTab> {
     if (_vehicles.isEmpty) {
       return const Center(child: Column(
       mainAxisSize: MainAxisSize.min, children: [
-      Text('🚚', style: TextStyle(fontSize: 48)),
+      TX('🚚', style: TextStyle(fontSize: 48)),
       SizedBox(height: 12),
-      Text('No vehicles available right now',
+      TX('No vehicles available right now',
           style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700,
               color: Colors.black54)),
     ]));
@@ -470,9 +468,9 @@ class _AvailableVehiclesTabState extends State<_AvailableVehiclesTab> {
             const SizedBox(width: 12),
             Expanded(child: Column(
               crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(number, style: const TextStyle(fontSize: 16,
+              TX(number, style: const TextStyle(fontSize: 16,
                   fontWeight: FontWeight.w900, letterSpacing: 0.5)),
-              Text(vehicleCategoryLabel(cat),
+              TX(vehicleCategoryLabel(cat),
                   style: const TextStyle(fontSize: 14, color: Colors.black54)),
             ])),
           ]),
@@ -494,7 +492,7 @@ class _AvailableVehiclesTabState extends State<_AvailableVehiclesTab> {
                 ? const SizedBox(width: 16, height: 16,
                     child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
                 : const Icon(Icons.local_shipping_rounded, size: 18),
-            label: Text(busy ? 'Booking…' : 'Book this vehicle',
+            label: TX(busy ? 'Booking…' : 'Book this vehicle',
                 style: const TextStyle(fontWeight: FontWeight.w800)),
           )),
         ]),
@@ -507,7 +505,7 @@ class _AvailableVehiclesTabState extends State<_AvailableVehiclesTab> {
     child: Row(children: [
       Icon(icon, size: 14, color: Colors.black38),
       const SizedBox(width: 8),
-      Expanded(child: Text(text, style: const TextStyle(
+      Expanded(child: TX(text, style: const TextStyle(
           fontSize: 14, color: Colors.black54))),
     ]));
 }
@@ -560,7 +558,7 @@ class _VehicleBookingFormSheetState extends State<_VehicleBookingFormSheet> {
         Row(children: [
           const Icon(Icons.local_shipping_rounded, color: _green),
           const SizedBox(width: 8),
-          Expanded(child: Text('Book $number',
+          Expanded(child: Text('${tr('Book ')}$number',
               style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900,
                   color: Color(0xFF1B5E20)))),
           IconButton(icon: const Icon(Icons.close_rounded),
@@ -584,7 +582,7 @@ class _VehicleBookingFormSheetState extends State<_VehicleBookingFormSheet> {
         const SizedBox(height: 4),
         TextField(controller: _noteCtrl, maxLines: 2,
           decoration: InputDecoration(
-            labelText: 'Note (optional)',
+            labelText: tr('Note (optional)'),
             filled: true, fillColor: Colors.white,
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)))),
         const SizedBox(height: 16),
@@ -598,7 +596,7 @@ class _VehicleBookingFormSheetState extends State<_VehicleBookingFormSheet> {
             padding: const EdgeInsets.symmetric(vertical: 16),
             shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(14))),
-          child: const Text('Send booking request',
+          child: const TX('Send booking request',
               style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800)))),
       ])),
     );
@@ -615,10 +613,10 @@ class _VehicleBookingFormSheetState extends State<_VehicleBookingFormSheet> {
           child: Row(children: [
             Icon(icon, size: 18, color: _green),
             const SizedBox(width: 12),
-            Text(label, style: const TextStyle(fontWeight: FontWeight.w600,
+            TX(label, style: const TextStyle(fontWeight: FontWeight.w600,
                 color: Color(0xFF1B5E20))),
             const Spacer(),
-            Text(value, style: const TextStyle(fontWeight: FontWeight.w800)),
+            TX(value, style: const TextStyle(fontWeight: FontWeight.w800)),
             const Icon(Icons.chevron_right_rounded, color: Colors.grey),
           ]))));
 }
@@ -664,12 +662,12 @@ class _MyBookingsTabState extends State<_MyBookingsTab> {
     if (_error != null) return _errWidget(_error!, _load);
     if (_bookings.isEmpty) {
       return const Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-      Text('🚛', style: TextStyle(fontSize: 48)),
+      TX('🚛', style: TextStyle(fontSize: 48)),
       SizedBox(height: 12),
-      Text('No vehicle bookings yet',
+      TX('No vehicle bookings yet',
           style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: Colors.black54)),
       SizedBox(height: 6),
-      Text('Go to Vehicles tab to book a vehicle',
+      TX('Go to Vehicles tab to book a vehicle',
           style: TextStyle(color: Colors.black38)),
     ]));
     }
@@ -718,12 +716,12 @@ class _MyBookingsTabState extends State<_MyBookingsTab> {
                           decoration: BoxDecoration(
                             color: const Color(0xFF2E7D32).withOpacity(0.12),
                             borderRadius: BorderRadius.circular(6)),
-                          child: const Text('VEHICLE', style: TextStyle(fontSize: 11,
+                          child: const TX('VEHICLE', style: TextStyle(fontSize: 11,
                               fontWeight: FontWeight.w900, color: Color(0xFF2E7D32)))),
-                      Flexible(child: Text(title,
+                      Flexible(child: TX(title,
                           style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w900))),
                     ]),
-                    Text(subtitle,
+                    TX(subtitle,
                         style: const TextStyle(fontSize: 14, color: Colors.black54)),
                   ])),
                   Container(
@@ -732,13 +730,13 @@ class _MyBookingsTabState extends State<_MyBookingsTab> {
                         color: color.withOpacity(0.12),
                         borderRadius: BorderRadius.circular(8),
                         border: Border.all(color: color.withOpacity(0.3))),
-                    child: Text(status.toUpperCase(),
+                    child: TX(status.toUpperCase(),
                         style: TextStyle(fontSize: 12,
                             fontWeight: FontWeight.w900, color: color))),
                 ]),
                 if ((b['farmer_note'] ?? '').toString().isNotEmpty) ...[
                   const SizedBox(height: 8),
-                  Text('Your note: ${b["farmer_note"]}',
+                  Text('${tr('Your note: ')}${b["farmer_note"]}',
                       style: const TextStyle(fontSize: 14, color: Colors.black45)),
                 ],
                 if (providerNote.isNotEmpty) ...[
@@ -752,7 +750,7 @@ class _MyBookingsTabState extends State<_MyBookingsTab> {
                       Icon(isVehicle ? Icons.local_shipping_rounded
                           : Icons.warehouse_rounded, size: 13, color: color),
                       const SizedBox(width: 6),
-                      Expanded(child: Text('Provider: $providerNote',
+                      Expanded(child: Text('${tr('Provider: ')}$providerNote',
                           style: TextStyle(fontSize: 13, color: color,
                               fontWeight: FontWeight.w700))),
                     ]),
@@ -773,11 +771,11 @@ class _MyBookingsTabState extends State<_MyBookingsTab> {
                             ? const Color(0xFF2E7D32) : const Color(0xFFD32F2F),
                         width: 1.2)),
                     child: Row(children: [
-                      Text(status == 'accepted' ? '🎉' : '❌',
+                      TX(status == 'accepted' ? '🎉' : '❌',
                           style: const TextStyle(fontSize: 20)),
                       const SizedBox(width: 8),
                       Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        Text(
+                        TX(
                           status == 'accepted'
                               ? 'Booking Accepted!'
                               : 'Booking Rejected',
@@ -787,7 +785,7 @@ class _MyBookingsTabState extends State<_MyBookingsTab> {
                                 ? const Color(0xFF1B5E20)
                                 : const Color(0xFFB71C1C))),
                         const SizedBox(height: 2),
-                        Text(
+                        TX(
                           status == 'accepted'
                               ? (providerNote.isNotEmpty
                                   ? providerNote
@@ -805,7 +803,7 @@ class _MyBookingsTabState extends State<_MyBookingsTab> {
                   ),
                 ],
                 const SizedBox(height: 8),
-                Text(whenLine,
+                TX(whenLine,
                     style: const TextStyle(fontSize: 12, color: Colors.black38)),
               ]),
             ),
@@ -861,9 +859,9 @@ class _NotificationsTabState extends State<_NotificationsTab> {
     if (_error != null) return _errWidget(_error!, _load);
     if (_notifs.isEmpty) {
       return const Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-      Text('🔔', style: TextStyle(fontSize: 48)),
+      TX('🔔', style: TextStyle(fontSize: 48)),
       SizedBox(height: 12),
-      Text('No notifications yet',
+      TX('No notifications yet',
           style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: Colors.black54)),
     ]));
     }
@@ -899,12 +897,12 @@ class _NotificationsTabState extends State<_NotificationsTab> {
                 child: Icon(_notifIcon(type), color: color, size: 20)),
               const SizedBox(width: 12),
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(n['message']?.toString() ?? '',
+                TX(n['message']?.toString() ?? '',
                     style: TextStyle(fontSize: 14,
                         fontWeight: read ? FontWeight.w500 : FontWeight.w800,
                         color: Colors.black87)),
                 const SizedBox(height: 3),
-                Text(_formatDate(n['created_at']?.toString()),
+                TX(_formatDate(n['created_at']?.toString()),
                     style: const TextStyle(fontSize: 12, color: Colors.black38)),
               ])),
               if (!read)
@@ -976,7 +974,7 @@ class _VehicleNotificationsSheetState extends State<_VehicleNotificationsSheet> 
           child: Row(children: [
             Icon(Icons.notifications_rounded, color: _blue, size: 24),
             SizedBox(width: 10),
-            Expanded(child: Text('Vehicle Booking Alerts',
+            Expanded(child: TX('Vehicle Booking Alerts',
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900,
                     color: Color(0xFF1A1A2E)))),
           ])),
@@ -985,12 +983,12 @@ class _VehicleNotificationsSheetState extends State<_VehicleNotificationsSheet> 
         Expanded(child: _loading
             ? const Center(child: CircularProgressIndicator(color: _blue))
             : _error != null
-              ? Center(child: Text(_error!, style: const TextStyle(color: Colors.red)))
+              ? Center(child: TX(_error!, style: const TextStyle(color: Colors.red)))
               : _notifs.isEmpty
                 ? const Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-                    Text('🔔', style: TextStyle(fontSize: 40)),
+                    TX('🔔', style: TextStyle(fontSize: 40)),
                     SizedBox(height: 8),
-                    Text('No notifications yet',
+                    TX('No notifications yet',
                         style: TextStyle(fontSize: 15, color: Colors.black45,
                             fontWeight: FontWeight.w700)),
                   ]))
@@ -1027,12 +1025,12 @@ class _VehicleNotificationsSheetState extends State<_VehicleNotificationsSheet> 
                             const SizedBox(width: 12),
                             Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                              Text(n['message']?.toString() ?? '',
+                              TX(n['message']?.toString() ?? '',
                                   style: TextStyle(fontSize: 14,
                                       fontWeight: read ? FontWeight.w500 : FontWeight.w800,
                                       color: Colors.black87)),
                               const SizedBox(height: 3),
-                              Text(_formatDate(n['created_at']?.toString()),
+                              TX(_formatDate(n['created_at']?.toString()),
                                   style: const TextStyle(fontSize: 12, color: Colors.black38)),
                             ])),
                             if (!read)
@@ -1059,14 +1057,14 @@ class _VehicleNotificationsSheetState extends State<_VehicleNotificationsSheet> 
 Widget _errWidget(String err, VoidCallback onRetry) => Center(child: Padding(
   padding: const EdgeInsets.all(32),
   child: Column(mainAxisSize: MainAxisSize.min, children: [
-    const Text('⚠️', style: TextStyle(fontSize: 48)),
+    const TX('⚠️', style: TextStyle(fontSize: 48)),
     const SizedBox(height: 12),
-    Text(err, textAlign: TextAlign.center,
+    TX(err, textAlign: TextAlign.center,
         style: const TextStyle(fontSize: 14, color: Colors.black45)),
     const SizedBox(height: 16),
     ElevatedButton.icon(onPressed: onRetry,
         icon: const Icon(Icons.refresh_rounded, size: 16),
-        label: const Text('Retry'),
+        label: const TX('Retry'),
         style: ElevatedButton.styleFrom(
             backgroundColor: const Color(0xFF2E7D32),
             foregroundColor: Colors.white)),

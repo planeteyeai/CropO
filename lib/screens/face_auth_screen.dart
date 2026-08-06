@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
-import 'dart:typed_data';
 
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
@@ -13,6 +12,7 @@ import '../config/app_env.dart';
 import '../constants/app_constants.dart';
 import '../services/api_service.dart';
 
+import '../widgets/tx.dart';
 enum FaceAuthMode { verify, enroll }
 
 class FaceAuthScreen extends StatefulWidget {
@@ -513,7 +513,7 @@ class _FaceAuthScreenState extends State<FaceAuthScreen>
                   ),
                 ),
                 const Spacer(),
-                Text(isEnroll ? 'Register Face' : 'Face Login',
+                TX(isEnroll ? 'Register Face' : 'Face Login',
                     style: const TextStyle(color: Colors.white,
                         fontSize: 18, fontWeight: FontWeight.w800)),
                 const Spacer(),
@@ -521,7 +521,7 @@ class _FaceAuthScreenState extends State<FaceAuthScreen>
               ]),
             ),
             const SizedBox(height: 6),
-            Text(
+            TX(
               isEnroll
                   ? 'Capture $_enrollTarget photos from different angles'
                   : 'Look at the camera and tap Scan Face',
@@ -640,7 +640,7 @@ class _FaceAuthScreenState extends State<FaceAuthScreen>
                 Icon(Icons.face_retouching_natural,
                     color: AppColors.primary, size: 13),
                 SizedBox(width: 5),
-                Text('ML Kit Face Detection',
+                TX('ML Kit Face Detection',
                     style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700,
                         color: AppColors.primary, letterSpacing: 0.4)),
               ]),
@@ -681,7 +681,7 @@ class _FaceAuthScreenState extends State<FaceAuthScreen>
                       size: 18,
                     ),
                     const SizedBox(width: 10),
-                    Expanded(child: Text(_message!,
+                    Expanded(child: TX(_message!,
                         style: TextStyle(
                           color: _succeeded
                               ? Colors.greenAccent
@@ -717,7 +717,7 @@ class _FaceAuthScreenState extends State<FaceAuthScreen>
                       ? const SizedBox(width: 22, height: 22,
                           child: CircularProgressIndicator(
                               color: Colors.white, strokeWidth: 2.5))
-                      : Text(
+                      : TX(
                           isEnroll
                               ? (_capturedEmbeddings.isEmpty
                                   ? 'Capture Photo 1'
@@ -740,7 +740,7 @@ class _FaceAuthScreenState extends State<FaceAuthScreen>
                     onPressed: _switchToEnroll,
                     icon: const Icon(Icons.face_retouching_natural,
                         color: AppColors.primary, size: 20),
-                    label: const Text('Register Face Instead',
+                    label: const TX('Register Face Instead',
                         style: TextStyle(color: AppColors.primary,
                             fontWeight: FontWeight.w700)),
                     style: OutlinedButton.styleFrom(
@@ -763,7 +763,7 @@ class _FaceAuthScreenState extends State<FaceAuthScreen>
                     shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(14)),
                   ),
-                  child: Text(
+                  child: TX(
                     isEnroll ? '← Back to Login' : 'Skip  →  Use Password',
                     style: const TextStyle(
                         color: Colors.white60,

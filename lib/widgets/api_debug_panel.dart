@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import '../services/api_service.dart';
 
+import 'tx.dart';
 /// Long-press the FP avatar on dashboard to open this panel.
 /// It lets you see exactly what the server returns for every API call.
 class ApiDebugPanel extends StatefulWidget {
@@ -147,8 +148,8 @@ class _ApiDebugPanelState extends State<ApiDebugPanel> {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'API Debug  •  farmer=${ApiService.farmerId ?? "null"}  '
-                  '${ApiService.accessToken != null ? "🔑" : "🔒"}',
+                  tr('API Debug  •  farmer=${ApiService.farmerId ?? "null"}  '
+                  '${ApiService.accessToken != null ? "🔑" : "🔒"}'),
                   style: const TextStyle(color: Colors.greenAccent,
                       fontWeight: FontWeight.w800, fontSize: 13,
                       fontFamily: 'monospace'),
@@ -174,7 +175,7 @@ class _ApiDebugPanelState extends State<ApiDebugPanel> {
                 final all = _entries.map((e) => '=== ${e.title} ===\n${e.body}').join('\n\n');
                 Clipboard.setData(ClipboardData(text: all));
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Copied to clipboard')));
+                  const SnackBar(content: TX('Copied to clipboard')));
               }, Colors.grey.shade600),
               _btn('Clear',   () => setState(() => _entries.clear()), Colors.red.shade800),
             ]),
@@ -187,7 +188,7 @@ class _ApiDebugPanelState extends State<ApiDebugPanel> {
                     color: Colors.greenAccent, strokeWidth: 2))
                 : _entries.isEmpty
                     ? const Center(
-                        child: Text('Tap a button to probe the server',
+                        child: TX('Tap a button to probe the server',
                             style: TextStyle(color: Colors.white38,
                                 fontSize: 13, fontFamily: 'monospace')))
                     : ListView.builder(
@@ -212,7 +213,7 @@ class _ApiDebugPanelState extends State<ApiDebugPanel> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(e.title,
+                                TX(e.title,
                                     style: TextStyle(
                                         color: e.ok ? Colors.greenAccent : Colors.redAccent,
                                         fontWeight: FontWeight.w800,
@@ -246,7 +247,7 @@ class _ApiDebugPanelState extends State<ApiDebugPanel> {
             borderRadius: BorderRadius.circular(8),
             border: Border.all(color: color.withOpacity(0.45), width: 1),
           ),
-          child: Text(label,
+          child: TX(label,
               style: TextStyle(color: color,
                   fontWeight: FontWeight.w800, fontSize: 12,
                   fontFamily: 'monospace')),
