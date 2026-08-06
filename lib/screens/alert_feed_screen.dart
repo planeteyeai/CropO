@@ -622,7 +622,7 @@ class _AlertFeedScreenState extends State<AlertFeedScreen>
   void initState() {
     super.initState();
     AnalyticsService.instance.logScreen('alert_feed');
-    if (widget.alerts.any((a) => a['type'] == 'weather')) {
+    if (widget.alerts.any((a) => a.type == 'weather')) {
       AnalyticsService.instance.logWeatherAlertViewed();
     }
     _liveAlerts = List.from(widget.alerts);
