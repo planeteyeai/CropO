@@ -11,6 +11,7 @@ import 'package:http/http.dart' as http;
 
 import '../config/app_env.dart';
 import '../constants/app_constants.dart';
+import '../services/analytics_service.dart';
 import '../services/api_service.dart';
 
 enum FaceAuthMode { verify, enroll }
@@ -63,6 +64,7 @@ class _FaceAuthScreenState extends State<FaceAuthScreen>
   @override
   void initState() {
     super.initState();
+    AnalyticsService.instance.logScreen('face_auth');
     _mode = widget.mode;
     _pulseCtrl = AnimationController(
         vsync: this, duration: const Duration(seconds: 2))

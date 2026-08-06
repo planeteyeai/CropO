@@ -5,6 +5,7 @@ import 'package:latlong2/latlong.dart';
 import '../constants/app_constants.dart';
 import '../constants/crop_data.dart';
 import '../services/api_service.dart';
+import '../services/analytics_service.dart';
 import '../widgets/common_widgets.dart';
 import '../widgets/photo_picker_field.dart';
 import 'map_plot_screen.dart';
@@ -53,6 +54,12 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   // Face enroll state — shown after registration succeeds
   final bool _showFaceEnroll  = false;
   Map<String, dynamic>? _pendingCompleteData; // held until face step done/skipped
+
+  @override
+  void initState() {
+    super.initState();
+    AnalyticsService.instance.logScreen('registration');
+  }
 
   @override
   void dispose() {

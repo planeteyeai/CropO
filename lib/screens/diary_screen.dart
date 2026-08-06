@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../services/diary_service.dart';
+import '../services/analytics_service.dart';
 
 // ═══════════════════════════════════════════════════════════════════════════
 //  PERSONAL DIARY — full-screen, chronological log of everything the app
@@ -26,6 +27,7 @@ class _DiaryScreenState extends State<DiaryScreen> {
   @override
   void initState() {
     super.initState();
+    AnalyticsService.instance.logScreen('diary');
     _load();
   }
 

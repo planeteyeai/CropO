@@ -13,6 +13,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../config/app_env.dart';
 import '../constants/app_constants.dart';
+import '../services/analytics_service.dart';
 import '../services/api_service.dart';
 import '../services/diary_service.dart';
 import '../utils/vehicle_helpers.dart';
@@ -289,6 +290,8 @@ class _MarketStorageScreenState extends State<MarketStorageScreen>
   @override
   void initState() {
     super.initState();
+    AnalyticsService.instance.logScreen('market_storage');
+    AnalyticsService.instance.logMarketViewed();
     _entryCtrl = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 700))..forward();
     _fetchPlaces();

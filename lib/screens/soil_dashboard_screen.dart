@@ -4,6 +4,7 @@ import '../constants/app_constants.dart' show SoilData;
 import '../models/soil_models.dart';
 import '../services/soil_param_api.dart';
 import '../services/weather_service.dart';
+import '../services/analytics_service.dart';
 
 // ═══════════════════════════════════════════════════════════════════════════
 //  SOIL DASHBOARD SCREEN
@@ -81,6 +82,7 @@ class _SoilDashboardScreenState extends State<SoilDashboardScreen> {
   @override
   void initState() {
     super.initState();
+    AnalyticsService.instance.logScreen('soil_dashboard');
     _fetchAll();
   }
 

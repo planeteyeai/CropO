@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import '../config/app_env.dart';
+import '../services/analytics_service.dart';
 import '../services/api_service.dart';
 import '../utils/vehicle_helpers.dart';
 
@@ -262,7 +263,12 @@ class _AvailableRacksTabState extends State<_AvailableRacksTab> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         margin: const EdgeInsets.all(16),
       ));
-      if (success) widget.onBookingMade();
+      if (success) {
+        AnalyticsService.instance.logWarehouseBooked(
+          warehouseId: rack['id']?.toString() ?? 'unknown',
+        );
+        widget.onBookingMade();
+      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

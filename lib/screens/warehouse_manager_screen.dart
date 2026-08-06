@@ -13,6 +13,7 @@ import '../services/api_service.dart';
 import '../services/diary_service.dart';
 import '../utils/vehicle_helpers.dart';
 import '../widgets/photo_picker_field.dart';
+import '../services/analytics_service.dart';
 import 'chat_thread_screen.dart';
 import '../services/chat_service.dart';
 
@@ -35,6 +36,7 @@ class _WarehouseManagerScreenState extends State<WarehouseManagerScreen> {
   @override
   void initState() {
     super.initState();
+    AnalyticsService.instance.logScreen('warehouse_manager');
     _view    = widget.startView;
     _profile = widget.profile; // pre-set profile from bottom-sheet login
   }
