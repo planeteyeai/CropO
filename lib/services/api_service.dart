@@ -1451,10 +1451,8 @@ class ApiService {
       if (j is List) return j.map((e) => Map<String,dynamic>.from(e as Map)).toList();
       if (j is Map) {
         for (final k in ['data', 'results', 'bookings']) {
-          if (j[k] is List) {
-            return (j[k] as List)
+          if (j[k] is List) return (j[k] as List)
               .map((e) => Map<String,dynamic>.from(e as Map)).toList();
-          }
         }
       }
     } catch (_) {}

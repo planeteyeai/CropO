@@ -105,5 +105,3 @@ assets/.env
 
 # Env overrides (if you use a second file for secrets)
 assets/.env.override
-
-ios/Flutter/flutter_export_environment.sh

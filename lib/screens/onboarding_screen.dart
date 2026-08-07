@@ -2,7 +2,6 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import '../constants/app_constants.dart';
-import '../services/analytics_service.dart';
 import '../services/api_service.dart';
 import 'face_auth_screen.dart';
 import 'warehouse_manager_screen.dart';
@@ -49,7 +48,6 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   @override
   void initState() {
     super.initState();
-    AnalyticsService.instance.logScreen('onboarding');
     _panelCtrl = AnimationController(vsync: this,
         duration: const Duration(milliseconds: 420));
     _panelSlide = Tween<Offset>(begin: const Offset(0, 1), end: Offset.zero)
@@ -638,10 +636,8 @@ class _RoleBottomSheetState extends State<_RoleBottomSheet> {
     try {
       await widget.onLogin(phone, pass);
     } catch (e) {
-      if (mounted) {
-        setState(() { _loading = false;
+      if (mounted) setState(() { _loading = false;
         _error = ApiService.friendlyError(e); });
-      }
     }
   }
 

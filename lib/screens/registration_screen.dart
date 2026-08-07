@@ -5,7 +5,6 @@ import 'package:latlong2/latlong.dart';
 import '../constants/app_constants.dart';
 import '../constants/crop_data.dart';
 import '../services/api_service.dart';
-import '../services/analytics_service.dart';
 import '../widgets/common_widgets.dart';
 import '../widgets/photo_picker_field.dart';
 import 'map_plot_screen.dart';
@@ -55,12 +54,6 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   // Face enroll state — shown after registration succeeds
   final bool _showFaceEnroll  = false;
   Map<String, dynamic>? _pendingCompleteData; // held until face step done/skipped
-
-  @override
-  void initState() {
-    super.initState();
-    AnalyticsService.instance.logScreen('registration');
-  }
 
   @override
   void dispose() {
@@ -277,7 +270,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
             ],
 
             // ─── Photo (optional) ────────────────────────────────────────
-            const TX('PROFILE PHOTO', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900,
+            TX('PROFILE PHOTO', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w900,
                 color: AppColors.textLight, letterSpacing: 1.5)),
             const SizedBox(height: 8),
             Row(children: [

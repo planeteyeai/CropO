@@ -2243,8 +2243,8 @@ class _FieldPainter extends CustomPainter {
       while (colX < b.right + plantGap * 0.5) {
         final ci = (colX / plantGap).floor();
         // Deterministic jitter — same value every frame regardless of zoom
-        const jx = 0.0; // jitter removed — plants sit on the exact grid
-        const jy = 0.0; // jitter removed — plants sit on the exact grid
+        final jx = 0.0; // jitter removed — plants sit on the exact grid
+        final jy = 0.0; // jitter removed — plants sit on the exact grid
         final pos = Offset(colX + jx, rowY + jy);
 
         if (pos.dx > b.left - headR * 2 && pos.dx < b.right  + headR * 2 &&
@@ -2485,8 +2485,8 @@ class _FieldPainter extends CustomPainter {
 
       while (colX < b.right + plantGap * 0.5) {
         final ci = (colX / plantGap).floor();
-        const jx = 0.0; // jitter removed — plants sit on the exact grid
-        const jy = 0.0; // jitter removed — plants sit on the exact grid
+        final jx = 0.0; // jitter removed — plants sit on the exact grid
+        final jy = 0.0; // jitter removed — plants sit on the exact grid
         final px = colX + jx;
         final py = rowY + jy;
 
@@ -2847,8 +2847,8 @@ class _FieldPainter extends CustomPainter {
         final thisH = stalkH * heightScale * hVar;
 
         // Very subtle jitter (≤6% of stalkGap) — keeps the grass-dense look
-        const jx = 0.0; // jitter removed — plants sit on the exact grid
-        const jy = 0.0; // jitter removed — plants sit on the exact grid
+        final jx = 0.0; // jitter removed — plants sit on the exact grid
+        final jy = 0.0; // jitter removed — plants sit on the exact grid
 
         _drawSesameStem(
           canvas,
@@ -3430,8 +3430,8 @@ class _FieldPainter extends CustomPainter {
       var col  = 0;
       while (colX <= b.right + plantGap) {
         // Deterministic jitter per plant
-        const jx = 0.0; // jitter removed — plants sit on the exact grid
-        const jy = 0.0; // jitter removed — plants sit on the exact grid
+        final jx = 0.0; // jitter removed — plants sit on the exact grid
+        final jy = 0.0; // jitter removed — plants sit on the exact grid
         final px = colX + jx;
         final py = rowY + jy;
 
@@ -3675,8 +3675,8 @@ class _FieldPainter extends CustomPainter {
         final swayAngle = sin(wind * pi * 2 + phase) * maxSway * _leanSign *
                           (0.5 + _speedN * 0.5);
         final opacity  = (0.82 + rowFrac * 0.18).clamp(0.0, 1.0);
-        const jx = 0.0; // jitter removed — plants sit on the exact grid
-        const jy = 0.0; // jitter removed — plants sit on the exact grid
+        final jx = 0.0; // jitter removed — plants sit on the exact grid
+        final jy = 0.0; // jitter removed — plants sit on the exact grid
 
         paint.color = Color.fromRGBO(255, 255, 255, opacity);
         canvas.save();
@@ -3735,8 +3735,8 @@ class _FieldPainter extends CustomPainter {
 
       canvas.save();
       // Small random position jitter (±3 px) removes grid regularity
-      const jx = 0.0; // jitter removed — plants sit on the exact grid
-      const jy = 0.0; // jitter removed — plants sit on the exact grid
+      final jx = 0.0; // jitter removed — plants sit on the exact grid
+      final jy = 0.0; // jitter removed — plants sit on the exact grid
       canvas.translate(pp.px.dx + jx, pp.px.dy + jy);
       canvas.rotate(pp.p.rot + swayAngle);   // gentle tilt + wind
       canvas.translate(-fw / 2, -fh);        // anchor at base-centre

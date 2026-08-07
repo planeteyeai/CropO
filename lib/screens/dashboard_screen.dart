@@ -52,7 +52,6 @@ import '../services/path_log_service.dart';
 import '../services/diary_service.dart';
 import '../services/todays_plan_service.dart';
 import '../services/notification_center_service.dart';
-import '../services/analytics_service.dart';
 import 'notification_center_screen.dart';
 import 'diary_calendar_screen.dart';
 import '../services/api_service.dart';
@@ -154,7 +153,7 @@ class _DashboardScreenState extends State<DashboardScreen>
   DateTime? _lastMovementTime;
   static const int _pathIdleSeconds = 60;  // save after 60s of stillness
   static const double _pathMinDistM  = 50; // only save if path > 50m
-  final int _autoPathCounter = 0;
+  int _autoPathCounter = 0;
 
   // ── Manual "Start Path / End Path" recording (from Profile panel) ────
   // While active, GPS fixes accumulate here instead of the auto-idle
@@ -332,9 +331,6 @@ class _DashboardScreenState extends State<DashboardScreen>
   @override
   void initState() {
     super.initState();
-    // Analytics: screen view + plot view
-    AnalyticsService.instance.logScreen('dashboard');
-    AnalyticsService.instance.logPlotViewed(cropType: widget.field.crop);
     _cinemaCtrl = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 320));
     _slideLeft  = Tween<Offset>(begin: Offset.zero, end: const Offset(-1.5, 0))
@@ -1600,7 +1596,7 @@ class _DashboardScreenState extends State<DashboardScreen>
         Container(width: 5, height: 11,
           decoration: BoxDecoration(
             gradient: LinearGradient(
-              colors: [const Color(0xFFFFC107).withOpacity(breathe), const Color(0xFFFFF8E1).withOpacity(breathe), const Color(0xFFFFC107).withOpacity(breathe)],
+              colors: [Color(0xFFFFC107).withOpacity(breathe), Color(0xFFFFF8E1).withOpacity(breathe), Color(0xFFFFC107).withOpacity(breathe)],
               begin: Alignment.centerLeft, end: Alignment.centerRight),
             borderRadius: BorderRadius.circular(1),
             boxShadow: [
@@ -1906,7 +1902,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                 maxLines: 3,
                 decoration: InputDecoration(
                   hintText: tr('e.g. Checked north irrigation line'),
-                  border: const OutlineInputBorder(),
+                  border: OutlineInputBorder(),
                 ),
               ),
               actions: [
@@ -3742,6 +3738,8 @@ class _FloatingChatbot extends StatefulWidget {
   final List<ActionableAlert> alerts;
   const _FloatingChatbot({
     required this.field,
+    this.weather,
+    this.alerts = const [],
   });
   @override State<_FloatingChatbot> createState() => _FloatingChatbotState();
 }
@@ -4404,7 +4402,7 @@ class _ProfilePanelState extends State<_ProfilePanel>
     widget.onProfilePhotoChanged?.call(_profilePhotoUrl);
     if (updated == null) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: const TX('Photo uploaded, but saving it to your profile failed — '
+          content: TX('Photo uploaded, but saving it to your profile failed — '
               'it may not stick around after you close this screen.'),
           backgroundColor: Colors.orange.shade800));
     }
@@ -4533,10 +4531,10 @@ class _ProfilePanelState extends State<_ProfilePanel>
                     ),
 
                     // ── Streaks section header ──────────────────
-                    const Padding(
-                      padding: EdgeInsets.fromLTRB(20, 12, 20, 8),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
                       child: TX('STREAKS',
-                          style: TextStyle(
+                          style: const TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w900,
                               color: AppColors.textLight,
@@ -4669,10 +4667,10 @@ class _ProfilePanelState extends State<_ProfilePanel>
                     _TodaysPlanSection(field: widget.currentField),
 
                     // ── PERSONAL DIARY section ───────────────────
-                    const Padding(
-                      padding: EdgeInsets.fromLTRB(20, 8, 20, 8),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
                       child: TX('PERSONAL DIARY',
-                          style: TextStyle(
+                          style: const TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w900,
                               color: AppColors.textLight,
@@ -4764,8 +4762,6 @@ class _ProfilePanelState extends State<_ProfilePanel>
                                       title: 'App language changed',
                                       detail: 'Switched to $lang',
                                     );
-                                    AnalyticsService.instance.logLanguageChanged(
-                                        languageCode: _localeCodes[idx]);
                                   }
                                   setState(() {
                                     _language = lang;
@@ -6482,7 +6478,7 @@ class _EtGraphCard extends StatelessWidget {
                   final hh = v.toInt();
                   if (hh % 4 != 0) return const SizedBox.shrink();
                   return Padding(padding: const EdgeInsets.only(top: 4),
-                    child: Text('$hh${tr('h')}', style: const TextStyle(fontSize: 12,
+                    child: Text('${hh}${tr('h')}', style: const TextStyle(fontSize: 12,
                         color: Color(0xFF9CA3AF), fontWeight: FontWeight.w600)));
                 },
               )),
@@ -8263,7 +8259,7 @@ class _MapLayersButtonState extends State<_MapLayersButton>
 class _DismissableBubble extends StatefulWidget {
   final FarmBubbleConfig config;
   final VoidCallback onDismissed;
-  const _DismissableBubble({required this.config, required this.onDismissed});
+  const _DismissableBubble({super.key, required this.config, required this.onDismissed});
   @override
   State<_DismissableBubble> createState() => _DismissableBubbleState();
 }

@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import '../constants/app_constants.dart';
 import '../config/app_env.dart';
-import '../services/analytics_service.dart';
 
 import '../widgets/tx.dart';
 // ═══════════════════════════════════════════════════════════════════════════
@@ -40,9 +39,6 @@ class _ChatbotScreenState extends State<ChatbotScreen>
   @override
   void initState() {
     super.initState();
-    // Analytics
-    AnalyticsService.instance.logScreen('chatbot');
-    AnalyticsService.instance.logChatbotOpened();
     _typingCtrl = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 600))
       ..repeat(reverse: true);
@@ -323,7 +319,7 @@ class _ChatbotScreenState extends State<ChatbotScreen>
                       color: AppColors.textDark),
                   decoration: InputDecoration(
                     hintText: tr('Ask in English, हिंदी, मराठी or ಕನ್ನಡ...'),
-                    hintStyle: const TextStyle(
+                    hintStyle: TextStyle(
                         color: AppColors.textLight, fontSize: 14),
                     border: InputBorder.none,
                     isDense: true,

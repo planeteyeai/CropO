@@ -2,6 +2,7 @@ import 'dart:math';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import '../services/plot_layer_api.dart';
+import '../services/plot_api_prefetch.dart';
 
 import 'tx.dart';
 // ═══════════════════════════════════════════════════════════════════════════

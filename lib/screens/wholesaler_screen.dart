@@ -485,8 +485,8 @@ class _WSDashboardState extends State<_WSDashboard>
             bottom: TabBar(controller: _tabs,
               indicatorColor: Colors.white, indicatorWeight: 3,
               tabs: [
-                Tab(icon: const Icon(Icons.agriculture_rounded, size: 18), text: tr('Farmers')),
-                Tab(icon: const Icon(Icons.inventory_2_rounded, size: 18), text: tr('Available Crops')),
+                Tab(icon: Icon(Icons.agriculture_rounded, size: 18), text: tr('Farmers')),
+                Tab(icon: Icon(Icons.inventory_2_rounded, size: 18), text: tr('Available Crops')),
               ]),
           ),
         ],

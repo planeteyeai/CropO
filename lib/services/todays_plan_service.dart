@@ -437,7 +437,7 @@ INSTRUCTIONS:
       ));
     }
 
-    tasks.add(const PlanTask(
+    tasks.add(PlanTask(
       time: '6:00 PM', emoji: '📝', category: 'Record',
       task: "Evening — log today's field observations in your diary.",
     ));

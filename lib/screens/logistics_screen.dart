@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import '../services/api_service.dart';
-import '../services/analytics_service.dart';
 
 import '../widgets/tx.dart';
 // ═══════════════════════════════════════════════════════════════════════════
@@ -24,11 +23,7 @@ class _LogisticsScreenState extends State<LogisticsScreen> {
   Map<String,dynamic> _profile = {};
 
   @override
-  void initState() { 
-    super.initState(); 
-    AnalyticsService.instance.logScreen('logistics');
-    _view = widget.startView; 
-  }
+  void initState() { super.initState(); _view = widget.startView; }
 
   @override
   Widget build(BuildContext context) => switch (_view) {
@@ -123,7 +118,6 @@ class _RegisterViewState extends State<_RegisterView> {
           _error = msg is Map ? msg.values.join(', ') : msg?.toString() ?? 'Registration failed'; });
       } else {
         setState(() => _loading = false);
-        AnalyticsService.instance.logLogisticsRequested();
         widget.onSuccess(res['data'] as Map<String,dynamic>? ?? res);
       }
     } catch (e) {
@@ -225,8 +219,8 @@ class _RegisterViewState extends State<_RegisterView> {
         Center(child: GestureDetector(
           onTap: widget.onGoLogin,
           child: Text.rich(TextSpan(children: [
-            TextSpan(text: tr('Already registered? '), style: const TextStyle(color: Colors.black45)),
-            TextSpan(text: tr('Login'), style: const TextStyle(color: _kBlue, fontWeight: FontWeight.w800)),
+            TextSpan(text: tr('Already registered? '), style: TextStyle(color: Colors.black45)),
+            TextSpan(text: tr('Login'), style: TextStyle(color: _kBlue, fontWeight: FontWeight.w800)),
           ])))),
         const SizedBox(height: 40),
       ])),
@@ -350,8 +344,8 @@ class _LoginViewState extends State<_LoginView> {
         Center(child: GestureDetector(
           onTap: widget.onGoRegister,
           child: Text.rich(TextSpan(children: [
-            TextSpan(text: tr("Don't have an account? "), style: const TextStyle(color: Colors.black45)),
-            TextSpan(text: tr('Register'), style: const TextStyle(color: _kBlue, fontWeight: FontWeight.w800)),
+            TextSpan(text: tr("Don't have an account? "), style: TextStyle(color: Colors.black45)),
+            TextSpan(text: tr('Register'), style: TextStyle(color: _kBlue, fontWeight: FontWeight.w800)),
           ])))),
       ])),
   );

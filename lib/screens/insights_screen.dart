@@ -17,7 +17,6 @@ import '../services/water_remain_api.dart';
 import '../services/fertilizer_schedule_service.dart';
 import '../services/diary_service.dart';
 import '../services/api_service.dart' show ApiService;
-import '../services/analytics_service.dart';
 import 'ai_recommendation_centre.dart';
 import 'alert_feed_screen.dart' show ActionableAlert;
 import 'market_storage_screen.dart';
@@ -189,9 +188,6 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
   void initState() {
     super.initState();
     _loadAll();
-    // Analytics
-    AnalyticsService.instance.logScreen('insights');
-    AnalyticsService.instance.logInsightsOpened(cropType: widget.field?.crop ?? '');
     _entryCtrl = AnimationController(vsync: this,
         duration: const Duration(milliseconds: 1000))..forward();
     _fadeAnims = List.generate(9, (i) {
@@ -1256,7 +1252,7 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
             child: Stack(alignment: Alignment.bottomCenter, children: [
               SizedBox(width: 118, height: 68,
                   child: CustomPaint(painter: _NpkSpeedometerPainter(
-                      value: value, maxScale: max, optLow: optLow, optHigh: optHigh))),
+                      value: value!, maxScale: max, optLow: optLow, optHigh: optHigh))),
               Positioned(
                 top: 4, right: 4,
                 child: Icon(inRange ? Icons.check_circle_rounded : Icons.error_outline_rounded,
@@ -1265,7 +1261,7 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
             ]),
           ),
           const SizedBox(height: 4),
-          TX('${value.toStringAsFixed(1)}$unit', textAlign: TextAlign.center,
+          TX('${value!.toStringAsFixed(1)}$unit', textAlign: TextAlign.center,
               style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: Color(0xFF1B1B1B))),
         ],
       ]),
@@ -2701,7 +2697,7 @@ class _WeatherPainter extends CustomPainter {
       final rayPaint = Paint()..color = const Color(0xFFFFF176).withOpacity(sunOpacity * 0.6)..strokeWidth = 2..strokeCap = StrokeCap.round..style = PaintingStyle.stroke;
       for (var i = 0; i < 8; i++) {
         final angle = i * pi / 4 + wave * pi * 0.5;
-        const inner = sunR + 4;
+        final inner = sunR + 4;
         final outer = sunR + 12 + sin(wave * pi * 2 + i) * 3;
         canvas.drawLine(
           Offset(sunX + cos(angle) * inner, sunY + sin(angle) * inner),
@@ -3582,13 +3578,13 @@ class _WaterBalanceDetailWidgetState extends State<_WaterBalanceDetailWidget> {
         padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18),
           boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.06), blurRadius: 10)]),
-        child: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Icon(Icons.warning_amber_rounded, color: Color(0xFFF57C00), size: 24),
-          SizedBox(height: 8),
-          TX('Water balance unavailable', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.textDark)),
-          SizedBox(height: 4),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const Icon(Icons.warning_amber_rounded, color: Color(0xFFF57C00), size: 24),
+          const SizedBox(height: 8),
+          const TX('Water balance unavailable', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.textDark)),
+          const SizedBox(height: 4),
           TX('Unable to load water balance data. Please try again.',
-              style: TextStyle(fontSize: 13, color: AppColors.textLight)),
+              style: const TextStyle(fontSize: 13, color: AppColors.textLight)),
         ]),
       );
     }
@@ -4846,10 +4842,8 @@ class FieldDetailScreenState extends State<FieldDetailScreen>
     if (_aiFertAttempted) return;
     _aiFertAttempted = true;
     if (!AppEnv.geminiConfigured) {
-      if (mounted) {
-        setState(() => _aiFertError =
+      if (mounted) setState(() => _aiFertError =
           'AI write-up needs a Gemini API key — add GEMINI_API_KEY to your .env file.');
-      }
       return;
     }
     setState(() { _aiFertLoading = true; _aiFertError = null; });
@@ -4965,30 +4959,24 @@ instead of giving an actual recommendation — you have the data, use it.
           dev.log('⚠️ Gemini fertilizer schedule: 200 OK but no usable text. '
               'Full response: ${res.body}');
         }
-        if (mounted) {
-          setState(() {
+        if (mounted) setState(() {
           _aiFertText = (text != null && text.isNotEmpty) ? text : null;
           _aiFertError = (text == null || text.isEmpty) ? 'The AI didn\'t return a usable answer — tap to retry.' : null;
           _aiFertLoading = false;
         });
-        }
       } else {
         dev.log('⚠️ Gemini fertilizer schedule failed — HTTP ${res.statusCode}: ${res.body}');
-        if (mounted) {
-          setState(() {
+        if (mounted) setState(() {
           _aiFertError = 'Couldn\'t reach the AI right now (${res.statusCode}).';
           _aiFertLoading = false;
         });
-        }
       }
     } catch (e) {
       dev.log('⚠️ Gemini fertilizer schedule threw: $e');
-      if (mounted) {
-        setState(() {
+      if (mounted) setState(() {
         _aiFertError = 'Couldn\'t reach the AI right now.';
         _aiFertLoading = false;
       });
-      }
     }
   }
 
@@ -5004,10 +4992,8 @@ instead of giving an actual recommendation — you have the data, use it.
     if (_aiWaterAttempted) return;
     _aiWaterAttempted = true;
     if (!AppEnv.geminiConfigured) {
-      if (mounted) {
-        setState(() => _aiWaterError =
+      if (mounted) setState(() => _aiWaterError =
           'AI recommendation needs a Gemini API key — add GEMINI_API_KEY to your .env file.');
-      }
       return;
     }
     setState(() { _aiWaterLoading = true; _aiWaterError = null; });
@@ -5043,10 +5029,8 @@ Keep the whole answer under 110 words. Never say "consult an expert" instead of 
     if (_aiPestAttempted) return;
     _aiPestAttempted = true;
     if (!AppEnv.geminiConfigured) {
-      if (mounted) {
-        setState(() => _aiPestError =
+      if (mounted) setState(() => _aiPestError =
           'AI recommendation needs a Gemini API key — add GEMINI_API_KEY to your .env file.');
-      }
       return;
     }
     setState(() { _aiPestLoading = true; _aiPestError = null; });
@@ -5083,10 +5067,8 @@ Keep the whole answer under 110 words. Never say "consult an expert" instead of 
     if (_aiWeatherAttempted) return;
     _aiWeatherAttempted = true;
     if (!AppEnv.geminiConfigured) {
-      if (mounted) {
-        setState(() => _aiWeatherError =
+      if (mounted) setState(() => _aiWeatherError =
           'AI recommendation needs a Gemini API key — add GEMINI_API_KEY to your .env file.');
-      }
       return;
     }
     setState(() { _aiWeatherLoading = true; _aiWeatherError = null; });
@@ -5508,7 +5490,7 @@ Keep the whole answer under 110 words. Never say "consult an expert" instead of 
 
     TextSpan takeUntil(String needle, TextStyle styleForNeedle) {
       final idx = remaining.indexOf(needle);
-      if (idx < 0) return const TextSpan(text: '', style: base);
+      if (idx < 0) return TextSpan(text: '', style: base);
       final before = remaining.substring(0, idx);
       remaining = remaining.substring(idx + needle.length);
       return TextSpan(children: [
@@ -6345,7 +6327,7 @@ class _HourlyChart extends StatelessWidget {
           topTitles:    const AxisTitles(sideTitles: SideTitles(showTitles: false)),
           bottomTitles: AxisTitles(sideTitles: SideTitles(showTitles: true, interval: 6,
             getTitlesWidget: (v, _) { final h = v.toInt(); if (h % 6 != 0 || h >= 24) return const SizedBox.shrink();
-              return Text('$h${tr('h')}', style: const TextStyle(fontSize: 12, color: Color(0xFF90A4AE))); })),
+              return Text('${h}${tr('h')}', style: const TextStyle(fontSize: 12, color: Color(0xFF90A4AE))); })),
         ),
         lineBarsData: [LineChartBarData(
           spots: spots, isCurved: true, color: lineColor, barWidth: 2,

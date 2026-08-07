@@ -13,7 +13,6 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../config/app_env.dart';
 import '../constants/app_constants.dart';
-import '../services/analytics_service.dart';
 import '../services/api_service.dart';
 import '../services/diary_service.dart';
 import '../utils/vehicle_helpers.dart';
@@ -291,8 +290,6 @@ class _MarketStorageScreenState extends State<MarketStorageScreen>
   @override
   void initState() {
     super.initState();
-    AnalyticsService.instance.logScreen('market_storage');
-    AnalyticsService.instance.logMarketViewed();
     _entryCtrl = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 700))..forward();
     _fetchPlaces();
@@ -627,7 +624,7 @@ class _MarketStorageScreenState extends State<MarketStorageScreen>
             style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
             decoration: InputDecoration(
               hintText: tr('Search warehouses, cold storage...'),
-              hintStyle: const TextStyle(color: Color(0xFF9CA3AF), fontSize: 14),
+              hintStyle: TextStyle(color: Color(0xFF9CA3AF), fontSize: 14),
               border: InputBorder.none, isDense: true,
               contentPadding: EdgeInsets.zero),
             onSubmitted: (_) { _fetchPlaces(); _fetchRegisteredWarehouses(search: _searchCtrl.text); },
@@ -729,10 +726,8 @@ class _WarehouseListPage extends StatelessWidget {
       itemBuilder: (_, i) {
         if (i == 0) return _WarehouseOwnersList(warehouses: warehouses, loading: loading);
         if (i == 1) {
-          if (mapLoading) {
-            return const Padding(padding: EdgeInsets.symmetric(vertical: 16),
+          if (mapLoading) return const Padding(padding: EdgeInsets.symmetric(vertical: 16),
             child: Center(child: CircularProgressIndicator(color: AppColors.primary)));
-          }
           if (mapError != null) return const SizedBox.shrink();
           if (mapResults.isEmpty) return const SizedBox.shrink();
           return const SizedBox.shrink();
@@ -925,10 +920,8 @@ class _WarehouseOwnersListState extends State<_WarehouseOwnersList> {
 
   @override
   Widget build(BuildContext context) {
-    if (widget.loading) {
-      return const Padding(padding: EdgeInsets.all(24),
+    if (widget.loading) return const Padding(padding: EdgeInsets.all(24),
       child: Center(child: CircularProgressIndicator(color: AppColors.primary)));
-    }
     if (widget.warehouses.isEmpty) return const SizedBox.shrink();
 
     final filtered = _filter == 'All' ? widget.warehouses : widget.warehouses.where((w) {
@@ -1068,7 +1061,7 @@ class _WarehouseOwnersListState extends State<_WarehouseOwnersList> {
                         RichText(text: TextSpan(children: [
                           TextSpan(text: '₹$rate', style: const TextStyle(fontSize: 15,
                               fontWeight: FontWeight.w900, color: Color(0xFF1A1A2E))),
-                          TextSpan(text: tr(' /ton/mo'), style: const TextStyle(fontSize: 11, color: Colors.black45)),
+                          TextSpan(text: tr(' /ton/mo'), style: TextStyle(fontSize: 11, color: Colors.black45)),
                         ]))
                       else if (capacity.isNotEmpty)
                         Text('$capacity${tr(' tons capacity')}', style: const TextStyle(
@@ -1257,29 +1250,23 @@ class _VehicleListPageState extends State<_VehicleListPage> {
           content: TX('Booking request sent! Check My Bookings tab.'),
           backgroundColor: Color(0xFF2E7D32)));
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: TX(ApiService.friendlyError(e)), backgroundColor: Colors.red));
-      }
     } finally { if (mounted) setState(() => _bookingAssetId = null); }
   }
   @override
   Widget build(BuildContext context) {
     if (_loadingV) return const Center(child: CircularProgressIndicator(color: _blue));
-    if (_errorV != null) {
-      return Center(child: Padding(padding: const EdgeInsets.all(24),
+    if (_errorV != null) return Center(child: Padding(padding: const EdgeInsets.all(24),
         child: TX(_errorV!, textAlign: TextAlign.center,
             style: const TextStyle(color: Colors.red))));
-    }
-    if (_vehicles.isEmpty) {
-      return const Center(child: Column(mainAxisSize: MainAxisSize.min,
+    if (_vehicles.isEmpty) return const Center(child: Column(mainAxisSize: MainAxisSize.min,
         children: [
           TX('🚛', style: TextStyle(fontSize: 48)),
           SizedBox(height: 12),
           TX('No vehicles available', style: TextStyle(fontSize: 15,
               fontWeight: FontWeight.w700, color: Colors.black54)),
         ]));
-    }
     return RefreshIndicator(onRefresh: _loadVehicles, color: _blue,
       child: ListView.builder(
         padding: const EdgeInsets.all(14),
@@ -1502,10 +1489,8 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
       }
       if (mounted) setState(() { _all = list; _loading = false; });
     } catch (e) {
-      if (mounted) {
-        setState(() {
+      if (mounted) setState(() {
         _error = ApiService.friendlyError(e); _loading = false; });
-      }
     }
   }
 
@@ -1535,10 +1520,8 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
           backgroundColor: _green, behavior: SnackBarBehavior.floating));
       _load();
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: TX(ApiService.friendlyError(e)), backgroundColor: Colors.red));
-      }
     } finally {
       if (mounted) setState(() => _cancellingIds.remove(id));
     }
@@ -1586,10 +1569,8 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
       );
       _load();
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: TX(ApiService.friendlyError(e)), backgroundColor: Colors.red));
-      }
     } finally {
       if (mounted) setState(() => _respondingIds.remove(id));
     }
@@ -1614,8 +1595,7 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
   @override
   Widget build(BuildContext context) {
     if (_loading) return const Center(child: CircularProgressIndicator(color: _purple));
-    if (_error != null) {
-      return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+    if (_error != null) return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
       const TX('⚠️', style: TextStyle(fontSize: 36)),
       const SizedBox(height: 8),
       TX(_error!, textAlign: TextAlign.center,
@@ -1626,7 +1606,6 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
               foregroundColor: Colors.white),
           child: const TX('Retry')),
     ]));
-    }
 
     return Column(children: [
       Container(
@@ -1712,7 +1691,7 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
               ),
               child: Row(children: [
                 CircleAvatar(radius: 22, backgroundColor: _purple.withOpacity(0.12),
-                    child: const Icon(Icons.warehouse_rounded, color: _purple, size: 22)),
+                    child: Icon(Icons.warehouse_rounded, color: _purple, size: 22)),
                 const SizedBox(width: 12),
                 Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   TX(whName, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
@@ -1731,8 +1710,7 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
   }
 
   Widget _bookingList(List<Map<String,dynamic>> items, {required bool isPending}) {
-    if (items.isEmpty) {
-      return RefreshIndicator(onRefresh: _load,
+    if (items.isEmpty) return RefreshIndicator(onRefresh: _load,
       child: ListView(padding: const EdgeInsets.all(24), children: [
         Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
           const TX('📋', style: TextStyle(fontSize: 40)),
@@ -1742,7 +1720,6 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
                   fontWeight: FontWeight.w700)),
         ])),
       ]));
-    }
     return RefreshIndicator(onRefresh: _load, color: _purple,
       child: ListView.builder(
         padding: const EdgeInsets.all(14),
@@ -1925,10 +1902,10 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
               decoration: BoxDecoration(color: _blue.withOpacity(0.08),
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(color: _blue.withOpacity(0.3))),
-              child: const Row(children: [
-                Icon(Icons.hourglass_top_rounded, size: 16, color: _blue),
-                SizedBox(width: 8),
-                Expanded(child: TX(
+              child: Row(children: [
+                const Icon(Icons.hourglass_top_rounded, size: 16, color: _blue),
+                const SizedBox(width: 8),
+                const Expanded(child: TX(
                     'Waiting for the warehouse to confirm your booking.',
                     style: TextStyle(fontSize: 13, height: 1.4,
                         fontWeight: FontWeight.w700, color: _blue))),
@@ -2451,7 +2428,7 @@ class _PriceHistoryChart extends StatelessWidget {
                   decoration: BoxDecoration(
                     color: days==d ? AppColors.primary : Colors.grey.shade100,
                     borderRadius: BorderRadius.circular(8)),
-                  child: Text('$d${tr('d')}', style: TextStyle(fontSize: 12,
+                  child: Text('${d}${tr('d')}', style: TextStyle(fontSize: 12,
                       fontWeight: FontWeight.w800,
                       color: days==d ? Colors.white : Colors.grey.shade600)))
               )).toList()),
@@ -2926,7 +2903,7 @@ class _AvailableRacksSheetState extends State<_AvailableRacksSheet> {
               decoration: InputDecoration(
                 labelText: tr('Note for warehouse (optional)'),
                 hintText: tr('e.g. Need storage for 5 tons'),
-                border: const OutlineInputBorder(),
+                border: OutlineInputBorder(),
               ),
             ),
           ],
@@ -3680,8 +3657,8 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
   late TabController _tabs;
 
   // Price calculator (INFO tab)
-  final double _calcTons = 1.0;
-  final int    _calcDays = 7;
+  double _calcTons = 1.0;
+  int    _calcDays = 7;
 
   // Racks
   List<Map<String,dynamic>> _racks          = [];
@@ -3880,11 +3857,9 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
         );
       }
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: TX(ApiService.friendlyError(e)),
           backgroundColor: Colors.red.shade700));
-      }
     } finally {
       if (mounted) setState(() => _pendingBookings.remove(id));
     }
@@ -3907,10 +3882,8 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
           backgroundColor: _green, behavior: SnackBarBehavior.floating));
       _loadBookings();
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: TX(ApiService.friendlyError(e)), backgroundColor: Colors.red));
-      }
     } finally {
       if (mounted) setState(() => _cancellingIds.remove(id));
     }
@@ -3935,8 +3908,8 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
 
   @override
   Widget build(BuildContext context) {
-    const headerColor = Color(0xFFB0003A);
-    const headerColor2 = Color(0xFFFF385C);
+    final headerColor = const Color(0xFFB0003A);
+    final headerColor2 = const Color(0xFFFF385C);
     return Container(
       height: MediaQuery.of(context).size.height * 0.88,
       decoration: const BoxDecoration(
@@ -4107,7 +4080,7 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
                         ? RichText(text: TextSpan(children: [
                             TextSpan(text: '₹${_baseRate.toStringAsFixed(0)}', style: const TextStyle(
                                 fontSize: 18, fontWeight: FontWeight.w900, color: Color(0xFFFF385C))),
-                            TextSpan(text: tr('/day'), style: const TextStyle(fontSize: 12, color: Color(0xFF6B7280))),
+                            TextSpan(text: tr('/day'), style: TextStyle(fontSize: 12, color: Color(0xFF6B7280))),
                           ]))
                         : const TX('--', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: Colors.black)),
                   ]),

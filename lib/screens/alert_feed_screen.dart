@@ -1,3 +1,4 @@
+import 'dart:developer' as dev;
 import 'dart:math' show Random, min, max;
 import 'dart:ui' as ui;
 
@@ -10,7 +11,6 @@ import '../constants/app_constants.dart';
 import '../services/api_service.dart';
 import '../services/plot_layer_api.dart';
 import '../services/weather_service.dart';
-import '../services/analytics_service.dart';
 import '../widgets/market_marquee_widget.dart' show AgmarknetService;
 
 import '../widgets/tx.dart';
@@ -621,10 +621,6 @@ class _AlertFeedScreenState extends State<AlertFeedScreen>
   @override
   void initState() {
     super.initState();
-    AnalyticsService.instance.logScreen('alert_feed');
-    if (widget.alerts.any((a) => a.type == 'weather')) {
-      AnalyticsService.instance.logWeatherAlertViewed();
-    }
     _liveAlerts = List.from(widget.alerts);
     _entryCtrl = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 400))..forward();

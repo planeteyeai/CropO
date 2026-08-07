@@ -13,7 +13,6 @@ import '../services/api_service.dart';
 import '../services/diary_service.dart';
 import '../utils/vehicle_helpers.dart';
 import '../widgets/photo_picker_field.dart';
-import '../services/analytics_service.dart';
 import 'chat_thread_screen.dart';
 import '../services/chat_service.dart';
 
@@ -37,7 +36,6 @@ class _WarehouseManagerScreenState extends State<WarehouseManagerScreen> {
   @override
   void initState() {
     super.initState();
-    AnalyticsService.instance.logScreen('warehouse_manager');
     _view    = widget.startView;
     _profile = widget.profile; // pre-set profile from bottom-sheet login
   }
@@ -688,7 +686,7 @@ class _VehicleEntrySheetState extends State<_VehicleEntrySheet> {
         ),
         const SizedBox(height: 10),
         DropdownButtonFormField<String>(
-          initialValue: row.category,
+          value: row.category,
           isExpanded: true,
           decoration: InputDecoration(
             labelText: tr('Vehicle Category'),
@@ -1088,10 +1086,8 @@ class _WMDashboardState extends State<_WMDashboard> {
             'profile_picture = ${f['profile_picture']}');
       }
     } catch (e) {
-      if (mounted) {
-        setState(() {
+      if (mounted) setState(() {
         _error = ApiService.friendlyError(e); _loading = false; });
-      }
     }
   }
 
@@ -1294,7 +1290,7 @@ class _WMDashboardState extends State<_WMDashboard> {
                   _farmerFilterChip('all', 'All Farmers (${_farmers.length})'),
                   const SizedBox(width: 8),
                   if (_pendingFarmerCount > 0)
-                    _farmerFilterChip('pending', 'Pending ($_pendingFarmerCount)'),
+                    _farmerFilterChip('pending', 'Pending (${_pendingFarmerCount})'),
                 ]),
               ),
               Container(color: Colors.white,
@@ -1466,7 +1462,7 @@ class _WMDashboardState extends State<_WMDashboard> {
                       size: 14, color: lastStatus == 'accepted' ? Colors.green :
                           lastStatus == 'pending' ? Colors.orange : Colors.grey),
                   const SizedBox(width: 6),
-                  Text('${tr('LATEST BOOKING: ')}${lastStatus.toUpperCase()}',
+                  Text('${tr('LATEST BOOKING: ')}${lastStatus!.toUpperCase()}',
                       style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800,
                           color: lastStatus == 'accepted' ? Colors.green :
                               lastStatus == 'pending' ? Colors.orange : Colors.grey)),
@@ -2092,10 +2088,8 @@ class _WMRacksPanelState extends State<_WMRacksPanel> {
   Future<void> _loadAcceptedBookings() async {
     try {
       final all = await WarehouseManagerService.getAllBookings();
-      if (mounted) {
-        setState(() => _acceptedBookings =
+      if (mounted) setState(() => _acceptedBookings =
           all.where((b) => b[')status'] == 'accepted' && b['type'] != 'vehicle').toList());
-      }
     } catch (_) {}
   }
 
@@ -2139,10 +2133,8 @@ class _WMRacksPanelState extends State<_WMRacksPanel> {
       _loadRacks();
       _loadAcceptedBookings();
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: TX(ApiService.friendlyError(e)), backgroundColor: Colors.red));
-      }
     } finally {
       if (mounted) setState(() => _updatingAvailability.remove(id));
     }
@@ -2154,10 +2146,8 @@ class _WMRacksPanelState extends State<_WMRacksPanel> {
       final list = await WarehouseManagerService.getRacks();
       if (mounted) setState(() { _racks = list; _racksLoading = false; });
     } catch (e) {
-      if (mounted) {
-        setState(() {
+      if (mounted) setState(() {
         _racksError = ApiService.friendlyError(e); _racksLoading = false; });
-      }
     }
   }
 
@@ -2906,7 +2896,7 @@ class _TransportEditSheetState extends State<_TransportEditSheet> {
             textCapitalization: TextCapitalization.characters,
             decoration: InputDecoration(
               isDense: true, labelText: tr('Vehicle Number'),
-              border: const OutlineInputBorder()),
+              border: OutlineInputBorder()),
           )),
           if (_rows.length > 1)
             IconButton(
@@ -2916,9 +2906,9 @@ class _TransportEditSheetState extends State<_TransportEditSheet> {
         ]),
         const SizedBox(height: 8),
         DropdownButtonFormField<String>(
-          initialValue: row.category, isExpanded: true,
+          value: row.category, isExpanded: true,
           decoration: InputDecoration(isDense: true,
-              labelText: tr('Category'), border: const OutlineInputBorder()),
+              labelText: tr('Category'), border: OutlineInputBorder()),
           items: _categories.map((c) =>
               DropdownMenuItem(value: c.$1, child: TX(c.$2))).toList(),
           onChanged: (v) => setState(() => row.category = v ?? 'truck'),
@@ -3379,7 +3369,7 @@ class _VehicleBookingsSheetState extends State<_VehicleBookingsSheet> {
 
 // ── Rack status list (GET /api/farmers/warehouse/racks/) ─────────────────
 class _WMRackStatusPanel extends StatefulWidget {
-  const _WMRackStatusPanel();
+  const _WMRackStatusPanel({super.key});
 
   @override
   State<_WMRackStatusPanel> createState() => _WMRackStatusPanelState();
@@ -3637,7 +3627,7 @@ class _WMRackStatusPanelState extends State<_WMRackStatusPanel> {
                 decoration: InputDecoration(
                   labelText: tr('Notes'),
                   hintText: tr('e.g. Stored wheat'),
-                  border: const OutlineInputBorder(),
+                  border: OutlineInputBorder(),
                 ),
               ),
             ],
@@ -4287,10 +4277,8 @@ class _WMAllBookingsPanelState extends State<_WMAllBookingsPanel>
       final list = await WarehouseManagerService.getAllBookings();
       if (mounted) setState(() { _all = list; _loading = false; });
     } catch (e) {
-      if (mounted) {
-        setState(() {
+      if (mounted) setState(() {
         _error = ApiService.friendlyError(e); _loading = false; });
-      }
     }
   }
 
@@ -4330,11 +4318,9 @@ class _WMAllBookingsPanelState extends State<_WMAllBookingsPanel>
         load();
       }
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: TX(ApiService.friendlyError(e)),
           backgroundColor: Colors.red));
-      }
     } finally {
       if (mounted) setState(() => _deciding.remove(id));
     }
@@ -4476,11 +4462,9 @@ class _WMAllBookingsPanelState extends State<_WMAllBookingsPanel>
         load();
       }
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: TX(ApiService.friendlyError(e)),
           backgroundColor: Colors.red));
-      }
     } finally {
       if (mounted) setState(() => _deciding.remove(id));
     }
@@ -4489,8 +4473,7 @@ class _WMAllBookingsPanelState extends State<_WMAllBookingsPanel>
   @override
   Widget build(BuildContext context) {
     if (_loading) return const Center(child: CircularProgressIndicator(color: _purple));
-    if (_error != null) {
-      return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+    if (_error != null) return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
       const TX('⚠️', style: TextStyle(fontSize: 36)),
       const SizedBox(height: 8),
       TX(_error!, textAlign: TextAlign.center,
@@ -4501,7 +4484,6 @@ class _WMAllBookingsPanelState extends State<_WMAllBookingsPanel>
               backgroundColor: _purple, foregroundColor: Colors.white),
           child: const TX('Retry')),
     ]));
-    }
 
     return Column(children: [
       Container(
@@ -4591,14 +4573,12 @@ class _WMAllBookingsPanelState extends State<_WMAllBookingsPanel>
   }
 
   Widget _list(List<Map<String,dynamic>> items, {bool showActions = false}) {
-    if (items.isEmpty) {
-      return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+    if (items.isEmpty) return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
       const TX('📋', style: TextStyle(fontSize: 36)),
       const SizedBox(height: 8),
       TX(showActions ? 'No pending requests' : 'Nothing here',
           style: const TextStyle(fontSize: 14, color: Colors.black45)),
     ]));
-    }
     return RefreshIndicator(onRefresh: load, color: _purple,
       child: ListView.builder(padding: const EdgeInsets.all(14),
         itemCount: items.length,
@@ -4746,10 +4726,10 @@ class _WMAllBookingsPanelState extends State<_WMAllBookingsPanel>
             Container(width: double.infinity, padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(color: _purple.withOpacity(0.06),
                   borderRadius: BorderRadius.circular(10)),
-              child: const Row(children: [
-                Icon(Icons.hourglass_top_rounded, size: 15, color: _purple),
-                SizedBox(width: 8),
-                Expanded(child: TX('Waiting for the farmer to respond to your quote.',
+              child: Row(children: [
+                const Icon(Icons.hourglass_top_rounded, size: 15, color: _purple),
+                const SizedBox(width: 8),
+                const Expanded(child: TX('Waiting for the farmer to respond to your quote.',
                     style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: _purple))),
               ])),
           ],
@@ -4871,9 +4851,7 @@ class _WMPricingPanelState extends State<_WMPricingPanel> {
   void dispose() {
     _baseCtrl.dispose(); _coldCtrl.dispose();
     _minCtrl.dispose();  _maxCtrl.dispose();
-    for (final row in _slabs) { for (final c in row) {
-      c.dispose();
-    } }
+    for (final row in _slabs) { for (final c in row) c.dispose(); }
     super.dispose();
   }
 
@@ -4917,10 +4895,8 @@ class _WMPricingPanelState extends State<_WMPricingPanel> {
       await WarehouseManagerService.savePricing(payload);
       if (mounted) setState(() { _saving = false; _success = 'Pricing saved!'; });
     } catch (e) {
-      if (mounted) {
-        setState(() {
+      if (mounted) setState(() {
         _saving = false; _error = ApiService.friendlyError(e); });
-      }
     }
   }
 
@@ -4968,8 +4944,8 @@ class _WMPricingPanelState extends State<_WMPricingPanel> {
               borderRadius: BorderRadius.circular(12),
               boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 6)]),
           child: Column(children: [
-            const Padding(padding: EdgeInsets.fromLTRB(14, 10, 14, 6),
-              child: Row(children: [
+            Padding(padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
+              child: Row(children: const [
                 Expanded(flex: 2, child: TX('From km',
                     style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800,
                         color: Colors.black45))),

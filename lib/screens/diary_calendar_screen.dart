@@ -137,7 +137,7 @@ class _DiaryCalendarScreenState extends State<DiaryCalendarScreen> {
       _navArrow(Icons.chevron_left_rounded, () => _changeMonth(-1)),
       Expanded(
         child: Column(children: [
-          TX(_months[_visibleMonth.month - 1],
+          TX('${_months[_visibleMonth.month - 1]}',
               style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: Color(0xFF1B1B1B))),
           TX('${_visibleMonth.year}',
               style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Colors.grey.shade500)),

@@ -106,7 +106,7 @@ class _WeatherAlertBannerState extends State<WeatherAlertBanner>
         title: 'Thunderstorm Warning',
         message: tr('Severe thunderstorm. Stay indoors, secure farm equipment '
             'and livestock. Do not work in open fields.'),
-        bg: const Color(0xFF311B92), accent: const Color(0xFFCE93D8), priority: 0,
+        bg: Color(0xFF311B92), accent: Color(0xFFCE93D8), priority: 0,
       ));
     }
 
@@ -187,7 +187,7 @@ class _WeatherAlertBannerState extends State<WeatherAlertBanner>
         title: 'Rain in Your Area',
         message: tr('Rainfall detected. Consider delaying irrigation, '
             'spraying, and harvesting operations.'),
-        bg: const Color(0xFF1565C0), accent: const Color(0xFF90CAF9),
+        bg: Color(0xFF1565C0), accent: Color(0xFF90CAF9),
         priority: 6,
       ));
     }
@@ -225,7 +225,7 @@ class _WeatherAlertBannerState extends State<WeatherAlertBanner>
         title: 'Heavy Overcast',
         message: tr('Very low light — photosynthesis reduced. '
             'Avoid fungicide spraying. Monitor for fungal disease pressure.'),
-        bg: const Color(0xFF546E7A), accent: const Color(0xFFECEFF1),
+        bg: Color(0xFF546E7A), accent: Color(0xFFECEFF1),
         priority: 9,
       ));
     }

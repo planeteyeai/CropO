@@ -5,7 +5,6 @@ import 'package:latlong2/latlong.dart';
 import '../constants/app_constants.dart';
 import '../constants/crop_data.dart';
 import '../services/api_service.dart';
-import '../services/analytics_service.dart';
 import '../widgets/common_widgets.dart';
 import 'map_plot_screen.dart';
 
@@ -46,12 +45,6 @@ class _AddPlotScreenState extends State<AddPlotScreen> {
   // Crop spacing — farmer-entered, used for accurate animation
   double _rowSpacingM  = 0.0;  // metres between rows  (0 = use default)
   double _plantSpacingM = 0.0; // metres between plants (0 = use default)
-
-  @override
-  void initState() {
-    super.initState();
-    AnalyticsService.instance.logScreen('add_plot');
-  }
 
   @override
   void dispose() {
@@ -133,14 +126,6 @@ class _AddPlotScreenState extends State<AddPlotScreen> {
           );
         }
       }
-
-      // Log analytics event
-      AnalyticsService.instance.logPlotAdded(
-        cropType: _cropType,
-        irrigationType: _irrigation,
-        state: locationLabel?.split(',').last.trim() ?? 'Unknown',
-        district: locationLabel?.split(',').first.trim() ?? 'Unknown',
-      );
 
       // Pass everything back — main.dart will re-fetch the full list
       widget.onComplete({
@@ -844,7 +829,7 @@ class _SpacingPreviewBar extends StatelessWidget {
           borderRadius: BorderRadius.circular(10),
           border: Border.all(color: Colors.grey.shade200),
         ),
-        child: const CustomPaint(
+        child: CustomPaint(
           painter: _DotGridPainter(
               cols: cols, rows: rows,
               colStep: colStep, rowStep: rowStep, dotR: dotR),
