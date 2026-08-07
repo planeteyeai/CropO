@@ -3,7 +3,7 @@ import 'dart:developer' as dev;
 import 'dart:math' show Random, pi, sin, cos, min, max;
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
-import 'package:latlong2/latlong.dart' hide Path;
+import 'package:latlong2/latlong.dart' show LatLng;
 import 'package:http/http.dart' as http;
 import '../constants/app_strings.dart';
 import 'package:fl_chart/fl_chart.dart';
