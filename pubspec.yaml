@@ -1,0 +1,124 @@
+name: cropo
+description: cropO - AI-Driven Farm Management App
+publish_to: 'none'
+version: 1.0.1+3
+
+environment:
+  sdk: '>=3.0.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  flutter_map: ^6.1.0
+  latlong2: ^0.9.0
+  geolocator: ^12.0.0
+  http: ^1.2.0
+  intl: ^0.20.2
+  fl_chart: ^0.68.0
+  speech_to_text: ^7.0.0
+  flutter_tts: ^4.0.2
+  audioplayers: ^6.0.0
+  image_picker: ^1.1.2
+  file_picker: ^8.0.0
+  http_parser: ^4.0.2
+  google_mlkit_face_detection: ^0.11.0
+  camera: ^0.11.0
+  video_player: ^2.8.0
+  video_thumbnail: ^0.5.3
+  shared_preferences: ^2.2.3
+  flutter_dotenv: ^6.0.0
+  flutter_local_notifications: ^17.2.4
+  timezone: ^0.9.4
+  firebase_core: ^3.6.0
+  firebase_analytics: ^11.3.3
+  firebase_database: ^11.1.4
+  firebase_messaging: ^15.1.3
+  url_launcher: ^6.3.0
+  flutter_map_cancellable_tile_provider: ^2.0.0
+  connectivity_plus: ^6.0.3
+  path_provider: ^2.1.4
+  pdf: ^3.10.8
+  printing: ^5.12.0
+  web_socket_channel: ^2.4.0
+  webview_flutter: ^4.10.0
+  razorpay_flutter: ^1.3.7
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^3.0.0
+  flutter_launcher_icons: ^0.13.1
+
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: "assets/cropo_icon_main.png"
+  adaptive_icon_background: "#ffffff"
+  adaptive_icon_foreground: "assets/cropo_icon_adaptive_fg.png"
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/app.env
+    - assets/app.env.example
+    - assets/data/micronutrient_schedule.json
+    - assets/animations/farmer.gif
+    - assets/animations/warehouse.gif
+    - assets/animations/wholesaler.gif
+    - assets/animations/logistics.gif
+    - assets/CropO l.jpg
+    - assets/images/CropO GIF.gif
+    - assets/images/animals/male_chicken.gif
+    - assets/images/animals/female_chicken.gif
+    - assets/images/animals/duck.gif
+    - assets/images/animals/lamb.gif
+    - assets/images/animals/rabbit.gif
+    - assets/images/animals/sheep.gif
+    - assets/images/homapges ai .png
+    - assets/images/maize_field.png
+    - assets/images/plant_root.png
+    - assets/images/plant_root_new.png
+    - assets/images/farmstatus.png
+    - assets/images/farmboard.png
+    - assets/images/fab_icon.png
+    - assets/images/ai_help.png
+    - assets/images/assist_icon.png
+    - assets/images/cropo_assist_icon.png
+    - assets/images/cropo_logo.png
+    - assets/images/ai_scan.png
+    - assets/images/ai_cam.png
+    - assets/images/asko_chatbot.gif
+    - assets/images/asko_bot.gif
+    - assets/three/farm_3d.html
+    - assets/three/three.min.js
+    - assets/images/farmer_walk.gif
+    - assets/images/farmer_hi.gif
+    - assets/images/dummy_warehouse/
+    - assets/crops/wheat.png
+    - assets/crops/corn.png
+    - assets/crops/mango_tree.png
+    - assets/crops/kiwi_tree.png
+    - assets/crops/okra_plant.png
+    - assets/crops/sweetlime_tree.png
+    - assets/crops/cotton_plant.png
+    - assets/crops/bamboo_grove.png
+    - assets/crops/tea_plant.png
+    - assets/crops/cabbage_plant.png
+    - assets/crops/cauliflower_plant.png
+    - assets/crops/wheat_stalk.png
+    - assets/crops/sugarcane_plant.png
+    - assets/crops/lychee_tree.png
+    - assets/crops/watermelon_vine.png
+    - assets/crops/strawberry_tree.png
+    - assets/crops/pomegranate_tree.png
+    - assets/crops/seedling.png
+    - assets/crops/apple_tree.png
+    - assets/crops/banana_tree.png
+    - assets/crops/coconut_tree.png
+    - assets/crops/grape_row.png
+    - assets/crops/grape_tree.png
+    - assets/crops/brinjal_plant.png
+    - assets/crops/tomato_plant.png
+    - assets/crops/pepper_plant.png

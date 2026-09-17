@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "512306166368",
+    "project_id": "cropo-61a0c",
+    "storage_bucket": "cropo-61a0c.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:512306166368:android:249abfaa3909b9a68ca105",
+        "android_client_info": {
+          "package_name": "com.cropeye.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyD80gAF0P_HmqZINyIVx12qKi-VN-w9eW0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

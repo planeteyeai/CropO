@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<style>
+  html, body { margin:0; padding:0; overflow:hidden; background:#7fae6b; touch-action:none; }
+  #c { width:100%; height:100%; display:block; }
+  #hint {
+    position:fixed; top:10px; left:50%; transform:translateX(-50%);
+    color:#fff; font:600 12px system-ui, sans-serif; background:rgba(0,0,0,0.35);
+    padding:6px 12px; border-radius:12px; pointer-events:none; transition:opacity 0.6s;
+  }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hint">Left joystick to walk · drag with your right hand to look around</div>
+<script src="three.min.js"></script>
+<script>
+(function () {
+  const canvas = document.getElementById('c');
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x9fc9e8);
+  scene.fog = new THREE.Fog(0x9fc9e8, 25, 160);
+
+  const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.1, 500);
+  camera.position.set(0, 1.7, 0);
+
+  // ── Lighting ────────────────────────────────────────────────────────
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x3a5a2a, 0.9));
+  const sun = new THREE.DirectionalLight(0xffffff, 1.0);
+  sun.position.set(40, 70, 20);
+  scene.add(sun);
+
+  // ── Yaw/pitch state — driven by look deltas forwarded from Flutter's
+  // own right-hand drag zone (window.applyLookDelta), not from touch
+  // events on this canvas directly. Handling both the movement joystick
+  // and the look-drag natively in Flutter avoids the two touches fighting
+  // over the same WebView touch stream, so both hands work smoothly at
+  // the same time.
+  let yaw = 0, pitch = 0;
+
+  // Look sensitivity — adjustable at runtime from Flutter via
+  // window.setLookSensitivity(v). 1.0 = default feel.
+  let lookSensitivity = 1.0;
+  const LOOK_BASE = 0.0045;
+  window.setLookSensitivity = function (v) {
+    lookSensitivity = Math.max(0.2, Math.min(3.0, v));
+  };
+
+  function applyLook() {
+    camera.rotation.set(0, 0, 0);
+    camera.rotateY(yaw);
+    camera.rotateX(pitch);
+  }
+  applyLook();
+
+  // Called continuously from Flutter (once per drag update) with the
+  // raw screen-pixel delta of the right-hand drag since the last call.
+  window.applyLookDelta = function (dx, dy) {
+    const rate = LOOK_BASE * lookSensitivity;
+    yaw -= dx * rate;
+    pitch -= dy * rate;
+    pitch = Math.max(-1.2, Math.min(1.2, pitch));
+    applyLook();
+  };
+
+  // ── Joystick-driven movement, set from Flutter via window.setMove ───
+  let moveX = 0, moveZ = 0; // moveX = strafe, moveZ = forward(-1)/back(+1)
+  window.setMove = function (x, z) { moveX = x; moveZ = z; };
+
+  // Walk speed — adjustable at runtime from Flutter via
+  // window.setWalkSpeed(v), in metres/second.
+  let walkSpeed = 3.2;
+  window.setWalkSpeed = function (v) {
+    walkSpeed = Math.max(0.5, Math.min(9.0, v));
+  };
+
+  let groundHalfW = 200, groundHalfD = 200; // clamp bounds, set on init
+
+  // ── Ground plane (satellite texture) ─────────────────────────────────
+  let groundMesh = null;
+
+  // ── Boundary outline ─────────────────────────────────────────────────
+  let boundaryLine = null;
+
+  // ── Instanced crop meshes, one InstancedMesh per archetype ──────────
+  const cropGroup = new THREE.Group();
+  scene.add(cropGroup);
+
+  const treeGroup = new THREE.Group();
+  scene.add(treeGroup);
+
+  const wellGroup = new THREE.Group();
+  scene.add(wellGroup);
+
+  // ── Crop archetypes — each is a small multi-part plant (stem + foliage/
+  // head/leaves), not a single bare cylinder, so fields read as actual
+  // little crop plants rather than rows of sticks. Built once per
+  // archetype (not per instance) with the part's local shape/position/
+  // tilt baked into the geometry itself via translate()/rotateX/rotateZ,
+  // so at render time each InstancedMesh only needs the per-plant
+  // translate + yaw + scale.
+  function mkLeafPair(attachY, length = 0.5, tilt = 0.55, thickness = 0.03) {
+    const geoA = new THREE.BoxGeometry(length, thickness, length * 0.24);
+    geoA.translate(length * 0.44, 0, 0);
+    geoA.rotateZ(tilt);
+    geoA.translate(0, attachY, 0);
+    const geoB = geoA.clone();
+    geoB.rotateY(Math.PI); // mirror to the opposite side of the stem
+    return [geoA, geoB];
+  }
+
+  function archetypeParts(archetype) {
+    const green      = () => new THREE.MeshLambertMaterial({ color: 0x3f7d2c });
+    const greenLight = () => new THREE.MeshLambertMaterial({ color: 0x4c8a3a });
+    const greenDark  = () => new THREE.MeshLambertMaterial({ color: 0x2f6b1f });
+    const stemMat    = () => new THREE.MeshLambertMaterial({ color: 0x5a6b3a });
+    const woodMat    = () => new THREE.MeshLambertMaterial({ color: 0x6b4a2c });
+    const goldMat    = () => new THREE.MeshLambertMaterial({ color: 0xd8b23a });
+    const paleMat    = () => new THREE.MeshLambertMaterial({ color: 0xdccb6a });
+    const whiteMat   = () => new THREE.MeshLambertMaterial({ color: 0xf2f0e6 });
+    const yellowMat  = () => new THREE.MeshLambertMaterial({ color: 0xe8b923 });
+    const brownMat   = () => new THREE.MeshLambertMaterial({ color: 0x5a3c1f });
+
+    switch (archetype) {
+      case 'corn': {
+        const stalk = new THREE.CylinderGeometry(0.03, 0.045, 1.5, 6);
+        stalk.translate(0, 0.75, 0);
+        const [l1, l2] = mkLeafPair(0.95, 0.55, 0.55, 0.035);
+        const ear = new THREE.CylinderGeometry(0.045, 0.055, 0.22, 6);
+        ear.translate(0.07, 1.05, 0.03);
+        return [
+          { geo: stalk, mat: greenLight() },
+          { geo: l1, mat: green() },
+          { geo: l2, mat: green() },
+          { geo: ear, mat: paleMat() },
+        ];
+      }
+      case 'cane': {
+        const stalk = new THREE.CylinderGeometry(0.028, 0.042, 2.0, 6);
+        stalk.translate(0, 1.0, 0);
+        const parts = [{ geo: stalk, mat: new THREE.MeshLambertMaterial({ color: 0x8bb43a }) }];
+        for (let i = 0; i < 3; i++) {
+          const leaf = new THREE.BoxGeometry(0.45, 0.02, 0.09);
+          leaf.translate(0.20, 0, 0);
+          leaf.rotateZ(0.55);
+          leaf.translate(0, 1.9, 0);
+          leaf.rotateY((i * 2 * Math.PI) / 3);
+          parts.push({ geo: leaf, mat: greenLight() });
+        }
+        return parts;
+      }
+      case 'cottonBush': {
+        const stem = new THREE.CylinderGeometry(0.02, 0.03, 0.3, 5);
+        stem.translate(0, 0.15, 0);
+        const foliage = new THREE.SphereGeometry(0.26, 7, 6);
+        foliage.translate(0, 0.42, 0);
+        const boll1 = new THREE.SphereGeometry(0.07, 6, 5);
+        boll1.translate(0.16, 0.50, 0.05);
+        const boll2 = new THREE.SphereGeometry(0.06, 6, 5);
+        boll2.translate(-0.13, 0.46, -0.09);
+        return [
+          { geo: stem, mat: stemMat() },
+          { geo: foliage, mat: green() },
+          { geo: boll1, mat: whiteMat() },
+          { geo: boll2, mat: whiteMat() },
+        ];
+      }
+      case 'flowerHead': {
+        const stem = new THREE.CylinderGeometry(0.025, 0.035, 0.85, 6);
+        stem.translate(0, 0.425, 0);
+        const [l1, l2] = mkLeafPair(0.42, 0.32, 0.5, 0.03);
+        const petals = new THREE.CylinderGeometry(0.22, 0.22, 0.05, 10);
+        petals.translate(0, 0.9, 0);
+        const center = new THREE.SphereGeometry(0.09, 8, 7);
+        center.translate(0, 0.93, 0);
+        return [
+          { geo: stem, mat: greenLight() },
+          { geo: l1, mat: green() },
+          { geo: l2, mat: green() },
+          { geo: petals, mat: yellowMat() },
+          { geo: center, mat: brownMat() },
+        ];
+      }
+      case 'bush': {
+        const stem = new THREE.CylinderGeometry(0.018, 0.025, 0.22, 5);
+        stem.translate(0, 0.11, 0);
+        const f1 = new THREE.SphereGeometry(0.22, 7, 6);
+        f1.translate(0, 0.30, 0);
+        const f2 = new THREE.SphereGeometry(0.15, 6, 5);
+        f2.translate(0.12, 0.34, 0.08);
+        return [
+          { geo: stem, mat: stemMat() },
+          { geo: f1, mat: green() },
+          { geo: f2, mat: greenLight() },
+        ];
+      }
+      case 'lowFoliage': {
+        const f1 = new THREE.SphereGeometry(0.17, 6, 5);
+        f1.translate(0, 0.12, 0);
+        const f2 = new THREE.SphereGeometry(0.12, 6, 5);
+        f2.translate(0.10, 0.10, 0.06);
+        return [
+          { geo: f1, mat: greenLight() },
+          { geo: f2, mat: green() },
+        ];
+      }
+      case 'vine': {
+        const post = new THREE.CylinderGeometry(0.02, 0.02, 0.9, 5);
+        post.translate(0, 0.45, 0);
+        const foliage = new THREE.SphereGeometry(0.28, 7, 6);
+        foliage.scale(1, 0.55, 1);
+        foliage.translate(0, 0.78, 0);
+        return [
+          { geo: post, mat: woodMat() },
+          { geo: foliage, mat: greenLight() },
+        ];
+      }
+      case 'groundVine': {
+        const vine = new THREE.SphereGeometry(0.22, 6, 5);
+        vine.scale(1, 0.4, 1);
+        vine.translate(0, 0.10, 0);
+        const melon = new THREE.SphereGeometry(0.16, 7, 6);
+        melon.translate(0.18, 0.14, 0.10);
+        return [
+          { geo: vine, mat: greenDark() },
+          { geo: melon, mat: new THREE.MeshLambertMaterial({ color: 0x1f6b2f }) },
+        ];
+      }
+      case 'head': {
+        const head = new THREE.SphereGeometry(0.26, 8, 7);
+        head.translate(0, 0.24, 0);
+        const [l1, l2] = mkLeafPair(0.14, 0.30, 0.7, 0.02);
+        return [
+          { geo: head, mat: new THREE.MeshLambertMaterial({ color: 0x9fcf80 }) },
+          { geo: l1, mat: green() },
+          { geo: l2, mat: green() },
+        ];
+      }
+      case 'orchardTree': {
+        const trunk = new THREE.CylinderGeometry(0.09, 0.13, 1.4, 7);
+        trunk.translate(0, 0.7, 0);
+        const canopy = new THREE.SphereGeometry(0.85, 9, 8);
+        canopy.translate(0, 1.65, 0);
+        return [
+          { geo: trunk, mat: woodMat() },
+          { geo: canopy, mat: greenDark() },
+        ];
+      }
+      case 'stalk':
+      default: {
+        const stem = new THREE.CylinderGeometry(0.018, 0.028, 0.5, 5);
+        stem.translate(0, 0.25, 0);
+        const head = new THREE.ConeGeometry(0.055, 0.28, 6);
+        head.translate(0, 0.64, 0);
+        return [
+          { geo: stem, mat: greenLight() },
+          { geo: head, mat: goldMat() },
+        ];
+      }
+    }
+  }
+
+  function clearGroup(g) { while (g.children.length) g.remove(g.children[0]); }
+
+  // ── Wind sway — a small, cheap "living field" animation. Each crop
+  // InstancedMesh keeps its per-instance base transform cached, and the
+  // animate loop nudges every instance's tilt with a sine wave (phase
+  // spread via the golden angle so plants don't all sway in lockstep),
+  // recomputed at a throttled ~20fps rather than every rendered frame —
+  // a gentle sway doesn't need 60fps precision, and this keeps CPU cost
+  // reasonable even for a few thousand plants.
+  let swayMeshes = [];
+  const SWAY_AMPLITUDE = 0.07;   // radians, ~4 degrees of lean
+  const SWAY_SPEED = 1.6;        // radians/second of the sine cycle
+  const GOLDEN_ANGLE = 2.399963; // radians — deterministic pseudo-random phase spread
+
+  function registerSwayMesh(mesh, list) {
+    mesh.userData.swayInstances = list.map((c, i) => ({
+      x: c.x, z: c.z,
+      rot: c.rot || 0,
+      scale: c.scale || 1,
+      phase: (i * GOLDEN_ANGLE) % (Math.PI * 2),
+    }));
+    swayMeshes.push(mesh);
+  }
+
+  function updateSway(t) {
+    const dummy = new THREE.Object3D();
+    swayMeshes.forEach(mesh => {
+      const instances = mesh.userData.swayInstances;
+      for (let i = 0; i < instances.length; i++) {
+        const c = instances[i];
+        const sway = SWAY_AMPLITUDE * Math.sin(t * SWAY_SPEED + c.phase);
+        dummy.position.set(c.x, 0, c.z);
+        dummy.rotation.set(sway, c.rot, sway * 0.6);
+        dummy.scale.setScalar(c.scale);
+        dummy.updateMatrix();
+        mesh.setMatrixAt(i, dummy.matrix);
+      }
+      mesh.instanceMatrix.needsUpdate = true;
+    });
+  }
+
+  function buildCrops(crops) {
+    clearGroup(cropGroup);
+    swayMeshes = [];
+    if (!crops || !crops.length) return;
+    // Group by archetype so each part gets its own InstancedMesh (perf) —
+    // draw calls stay at (number of archetypes x parts per archetype)
+    // regardless of how many thousand plants are in the field.
+    const byArchetype = {};
+    crops.forEach(c => {
+      (byArchetype[c.archetype] = byArchetype[c.archetype] || []).push(c);
+    });
+    Object.keys(byArchetype).forEach(archetype => {
+      const list = byArchetype[archetype];
+      const parts = archetypeParts(archetype);
+      const dummy = new THREE.Object3D();
+      parts.forEach(({ geo, mat }) => {
+        const mesh = new THREE.InstancedMesh(geo, mat, list.length);
+        list.forEach((c, i) => {
+          dummy.position.set(c.x, 0, c.z);
+          dummy.rotation.y = c.rot || 0;
+          dummy.scale.setScalar(c.scale || 1);
+          dummy.updateMatrix();
+          mesh.setMatrixAt(i, dummy.matrix);
+        });
+        mesh.instanceMatrix.needsUpdate = true;
+        cropGroup.add(mesh);
+        registerSwayMesh(mesh, list);
+      });
+    });
+  }
+
+  function buildTrees(trees) {
+    clearGroup(treeGroup);
+    if (!trees) return;
+    trees.forEach(t => {
+      const r = Math.max(1.0, t.radius || 2.5);
+      const trunk = new THREE.Mesh(
+        new THREE.CylinderGeometry(r * 0.10, r * 0.14, r * 1.6, 7),
+        new THREE.MeshLambertMaterial({ color: 0x6b4a2c })
+      );
+      trunk.position.set(t.x, r * 0.8, t.z);
+      const canopy = new THREE.Mesh(
+        new THREE.SphereGeometry(r, 9, 8),
+        new THREE.MeshLambertMaterial({ color: t.detected ? 0x2f7d3a : 0x2f7d3a })
+      );
+      canopy.position.set(t.x, r * 1.6 + r * 0.6, t.z);
+      const g = new THREE.Group();
+      g.add(trunk); g.add(canopy);
+      treeGroup.add(g);
+    });
+  }
+
+  function buildWells(wells) {
+    clearGroup(wellGroup);
+    if (!wells) return;
+    wells.forEach(w => {
+      const ring = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.1, 1.2, 0.6, 16),
+        new THREE.MeshLambertMaterial({ color: 0x8a8a86 })
+      );
+      ring.position.set(w.x, 0.3, w.z);
+      const water = new THREE.Mesh(
+        new THREE.CircleGeometry(0.85, 16),
+        new THREE.MeshLambertMaterial({ color: 0x2f6fae })
+      );
+      water.rotation.x = -Math.PI / 2;
+      water.position.set(w.x, 0.62, w.z);
+      const g = new THREE.Group();
+      g.add(ring); g.add(water);
+      wellGroup.add(g);
+    });
+  }
+
+  function buildBoundary(polygon) {
+    if (boundaryLine) { scene.remove(boundaryLine); boundaryLine = null; }
+    if (!polygon || polygon.length < 2) return;
+    const pts = polygon.map(p => new THREE.Vector3(p.x, 0.05, p.z));
+    pts.push(pts[0].clone());
+    const geo = new THREE.BufferGeometry().setFromPoints(pts);
+    boundaryLine = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0xffe066, linewidth: 2 }));
+    scene.add(boundaryLine);
+  }
+
+  // ── Called once from Flutter after page load, with all scene data ───
+  window.initScene = function (payloadJson) {
+    const p = JSON.parse(payloadJson);
+
+    groundHalfW = (p.groundWidthM || 200) / 2 + 40;
+    groundHalfD = (p.groundHeightM || 200) / 2 + 40;
+
+    if (groundMesh) { scene.remove(groundMesh); groundMesh = null; }
+    const groundGeo = new THREE.PlaneGeometry(p.groundWidthM || 200, p.groundHeightM || 200);
+    let groundMat;
+    if (p.groundTextureDataUrl) {
+      const tex = new THREE.TextureLoader().load(p.groundTextureDataUrl);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      groundMat = new THREE.MeshLambertMaterial({ map: tex });
+    } else {
+      groundMat = new THREE.MeshLambertMaterial({ color: 0x6f9a4a });
+    }
+    groundMesh = new THREE.Mesh(groundGeo, groundMat);
+    groundMesh.rotation.x = -Math.PI / 2;
+    groundMesh.position.set(p.groundOffsetX || 0, 0, p.groundOffsetZ || 0);
+    scene.add(groundMesh);
+
+    buildBoundary(p.polygon);
+    buildCrops(p.crops);
+    buildTrees(p.trees);
+    buildWells(p.wells);
+
+    // Start the camera at the field center, just above ground.
+    camera.position.set(0, 1.7, Math.max(-groundHalfD + 5, -20));
+    yaw = 0; pitch = 0; applyLook();
+
+    const hint = document.getElementById('hint');
+    setTimeout(() => { hint.style.opacity = '0'; }, 3500);
+  };
+
+  // ── Render loop ───────────────────────────────────────────────────
+  let lastT = performance.now();
+  let lastSwayT = 0;
+  const SWAY_INTERVAL = 1 / 20; // recompute crop sway at ~20fps, not every frame
+  function tick(t) {
+    const dt = Math.min(0.05, (t - lastT) / 1000);
+    lastT = t;
+
+    const tSec = t / 1000;
+    if (tSec - lastSwayT >= SWAY_INTERVAL) {
+      lastSwayT = tSec;
+      updateSway(tSec);
+    }
+
+    if (moveX !== 0 || moveZ !== 0) {
+      const forward = new THREE.Vector3();
+      camera.getWorldDirection(forward);
+      forward.y = 0; forward.normalize();
+      const right = new THREE.Vector3().crossVectors(forward, camera.up).normalize();
+
+      const step = walkSpeed * dt;
+      camera.position.addScaledVector(forward, -moveZ * step);
+      camera.position.addScaledVector(right, moveX * step);
+
+      camera.position.x = Math.max(-groundHalfW, Math.min(groundHalfW, camera.position.x));
+      camera.position.z = Math.max(-groundHalfD, Math.min(groundHalfD, camera.position.z));
+    }
+
+    renderer.render(scene, camera);
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+
+  window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  // Let Flutter know the page (and three.js) is ready to receive initScene.
+  window.addEventListener('load', () => {
+    if (window.FlutterReady) window.FlutterReady.postMessage('ready');
+  });
+})();
+</script>
+</body>
+</html>

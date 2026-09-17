@@ -1,0 +1,84 @@
+name: Build & Deploy to Google Play
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+jobs:
+  build_and_deploy:
+    name: Build AAB & Deploy
+    runs-on: ubuntu-latest
+
+    steps:
+      # ── 1. Checkout ──────────────────────────────────────────────────────────
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # ── 2. Java ──────────────────────────────────────────────────────────────
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      # ── 3. Flutter ───────────────────────────────────────────────────────────
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.32.0'
+          channel: stable
+          cache: true
+
+      # ── 4. Restore keystore from secret ──────────────────────────────────────
+      - name: Decode & write keystore
+        run: |
+          mkdir -p $GITHUB_WORKSPACE/android
+          echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 --decode > $GITHUB_WORKSPACE/android/keystore.jks
+
+      # ── 5. Inject ALL secrets into assets/.env ───────────────────────────────
+      #    Uses printf instead of sed — safe for keys containing special chars
+      - name: Inject API keys into assets/.env
+        env:
+          GEMINI_KEY:    ${{ secrets.GEMINI_API_KEY }}
+          WEATHER_KEY:   ${{ secrets.OPENWEATHER_API_KEY }}
+        run: |
+          printf "GEMINI_API_KEY=%s\n"         "$GEMINI_KEY"    >  $GITHUB_WORKSPACE/assets/.env
+          printf "OPENWEATHER_API_KEY=%s\n"    "$WEATHER_KEY"   >> $GITHUB_WORKSPACE/assets/.env
+          printf "API_BASE_URL=%s\n"           "https://cropeye-mobilebackend-production.up.railway.app" >> $GITHUB_WORKSPACE/assets/.env
+          printf "PLOT_LAYER_BASE_URL=%s\n"    "https://cropoappapis.up.railway.app"  >> $GITHUB_WORKSPACE/assets/.env
+          printf "AGMARKNET_API_KEY=%s\n"      "579b464db66ec23bdd000001cdd3946e44ce4aad7209ff7b23ac571b" >> $GITHUB_WORKSPACE/assets/.env
+          printf "GOOGLE_PLACES_API_KEY=%s\n"  "AIzaSyB2PQz5VYlloUGJEQBAw0hXhBLxO51EIrE" >> $GITHUB_WORKSPACE/assets/.env
+          printf "HF_SCANNER_BASE_URL=%s\n"    "https://sarveshaiml-fruit-grape-counter.hf.space" >> $GITHUB_WORKSPACE/assets/.env
+          printf "CHATBOT_URL=%s\n"            "https://planetdevm-mobile-chatbot.hf.space" >> $GITHUB_WORKSPACE/assets/.env
+          printf "SOIL_PARAM_API_URL=%s\n"     "https://cropoappapis.up.railway.app"  >> $GITHUB_WORKSPACE/assets/.env
+          printf "FACE_AUTH_URL=%s\n"          "http://192.168.42.58:5000"            >> $GITHUB_WORKSPACE/assets/.env
+          echo "✅ .env written:"
+          cat $GITHUB_WORKSPACE/assets/.env | sed 's/=.*/=***/' # print keys only, hide values
+
+      # ── 6. Install dependencies ───────────────────────────────────────────────
+      - name: Flutter pub get
+        run: flutter pub get
+
+      # ── 7. Build release AAB ─────────────────────────────────────────────────
+      - name: Build App Bundle (AAB)
+        env:
+          KEY_ALIAS:      ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD:   ${{ secrets.KEY_PASSWORD }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEYSTORE_PATH:  ${{ github.workspace }}/android/keystore.jks
+        run: flutter build appbundle --release --build-number=${{ github.run_number }}
+
+      # ── 8. Deploy to Google Play (alpha track) ────────────────────────────────
+      - name: Deploy to Google Play
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.cropeye.app
+          releaseFiles: build/app/outputs/bundle/release/app-release.aab
+          track: production
+          status: completed
+          inAppUpdatePriority: 2

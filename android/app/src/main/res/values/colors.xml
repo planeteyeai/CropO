@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ic_launcher_background">#ffffff</color>
+    <!-- Matches the app's established primary green (0xFF2E7D32), used
+         consistently elsewhere for branded accents. -->
+    <color name="notification_accent">#2E7D32</color>
+</resources>
