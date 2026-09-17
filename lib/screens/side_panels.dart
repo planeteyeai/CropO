@@ -1304,6 +1304,9 @@ class _NutrientCard extends StatefulWidget {
     required this.value,
     required this.max,
     required this.icon,
+    this.isLive = false,
+    this.trend,
+    this.trendDates,
   });
   @override
   State<_NutrientCard> createState() => _NutrientCardState();

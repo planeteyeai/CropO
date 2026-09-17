@@ -7379,6 +7379,7 @@ class _RipplePainter extends CustomPainter {
     required this.minY, required this.maxY,
     required this.chartW, required this.chartH,
     required this.statusColor,
+    this.fillFull = false,
   });
 
   @override
