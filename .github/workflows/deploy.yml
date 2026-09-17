@@ -17,6 +17,8 @@ jobs:
       # ── 1. Checkout ──────────────────────────────────────────────────────────
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          lfs: true
 
       # ── 2. Java ──────────────────────────────────────────────────────────────
       - name: Set up Java 17
