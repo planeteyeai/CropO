@@ -2,6 +2,7 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import '../constants/app_constants.dart';
 import '../services/api_service.dart';
+import '../services/analytics_service.dart';
 import 'face_auth_screen.dart';
 import 'warehouse_manager_screen.dart';
 import 'wholesaler_screen.dart';
@@ -47,6 +48,9 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   @override
   void initState() {
     super.initState();
+    // Track screen view
+    AnalyticsService.logScreenView(screenName: 'onboarding');
+    
     _panelCtrl = AnimationController(vsync: this,
         duration: const Duration(milliseconds: 420));
     _panelSlide = Tween<Offset>(begin: const Offset(0, 1), end: Offset.zero)

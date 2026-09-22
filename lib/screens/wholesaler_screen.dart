@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../constants/app_constants.dart';
 import '../services/api_service.dart';
+import '../services/analytics_service.dart';
 
 import '../widgets/tx.dart';
 // ═══════════════════════════════════════════════════════════════════════════
@@ -25,6 +26,7 @@ class _WholesalerScreenState extends State<WholesalerScreen> {
   @override
   void initState() {
     super.initState();
+    AnalyticsService.logScreenView(screenName: 'wholesaler');
     _view = widget.startView;
   }
 

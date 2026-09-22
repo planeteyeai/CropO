@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../constants/app_constants.dart' show AppColors;
 import '../services/blockchain_service.dart';
+import '../services/analytics_service.dart';
 import '../widgets/tx.dart';
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -40,6 +41,9 @@ class _BatchTrackingScreenState extends State<BatchTrackingScreen> {
   @override
   void initState() {
     super.initState();
+    AnalyticsService.logScreenView(screenName: 'batch_tracking');
+    AnalyticsService.logFeatureOpen(featureName: 'blockchain_tracking');
+    
     if (widget.initialBatchId != null && widget.initialBatchId!.isNotEmpty) {
       _controller.text = widget.initialBatchId!;
       _search();

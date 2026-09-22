@@ -96,8 +96,10 @@ app.*.map.json
 # Web
 **/web/flutter_service_worker.js
 
+# Environment files — never commit real secrets
 assets/.env
-# Root .env (optional duplicate for editors); Flutter loads assets/.env — do not commit real keys to public repos.
+assets/app.env
+# Root .env (optional duplicate for editors)
 /.env
 .env.local
 **/secrets/

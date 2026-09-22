@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../firebase_options.dart';
 import 'notification_api_service.dart';
 import 'streak_service.dart';
+import 'analytics_service.dart';
 
 // ═══════════════════════════════════════════════════════════════════════════
 //  Background FCM handler — MUST be a top-level (or static) function per
@@ -160,6 +161,11 @@ class NotificationService {
       FirebaseMessaging.onMessage.listen((message) {
         final n = message.notification;
         if (n == null) return;
+        // Track notification received
+        AnalyticsService.logNotificationReceive(
+          notificationType: message.data['type']?.toString() ?? 'push',
+          campaignId: message.data['campaign_id']?.toString() ?? '',
+        );
         _show(5001, _chRemote, 'Farm Updates',
             n.title ?? 'CropO', n.body ?? '');
       });

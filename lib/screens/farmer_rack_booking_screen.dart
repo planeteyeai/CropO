@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import '../config/app_env.dart';
 import '../services/api_service.dart';
+import '../services/analytics_service.dart';
+import '../services/analytics_business_events.dart';
 import '../utils/vehicle_helpers.dart';
 
 import '../widgets/tx.dart';
@@ -28,6 +30,8 @@ class _FarmerRackBookingScreenState extends State<FarmerRackBookingScreen>
   @override
   void initState() {
     super.initState();
+    AnalyticsService.logScreenView(screenName: 'farmer_rack_booking');
+    AnalyticsService.logFeatureOpen(featureName: 'warehouse_booking');
     _tabCtrl = TabController(length: 2, vsync: this);
     _loadNotifCount();
   }

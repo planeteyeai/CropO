@@ -8,6 +8,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:fl_chart/fl_chart.dart';
+import '../services/analytics_service.dart';
+import '../services/analytics_business_events.dart';
 import 'package:intl/intl.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
@@ -345,6 +347,11 @@ class _DashboardScreenState extends State<DashboardScreen>
   @override
   void initState() {
     super.initState();
+    
+    // Track dashboard screen view
+    AnalyticsService.logScreenView(screenName: 'dashboard');
+    AnalyticsService.logSessionStart();
+    
     _cinemaCtrl = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 320));
     _slideLeft  = Tween<Offset>(begin: Offset.zero, end: const Offset(-1.5, 0))
@@ -2994,6 +3001,75 @@ class _DashboardScreenState extends State<DashboardScreen>
             ), // end GestureDetector active field tap
         ),
 
+        // ─── USER LOCATION + ACTIVITY STATUS PILL ─────────────────────
+        // Shown below the active-field badge once we have a GPS fix.
+        // Displays distance to field center + walking/still status.
+        if (_userPos != null && _plotAnalysisTileUrls.isEmpty)
+          Positioned(
+            top: 170, left: 12,
+            child: IgnorePointer(
+              child: AnimatedOpacity(
+                duration: const Duration(milliseconds: 400),
+                opacity: _userPos != null ? 1.0 : 0.0,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withOpacity(0.55),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                      color: _isMoving
+                          ? const Color(0xFF69F0AE).withOpacity(0.7)
+                          : Colors.white.withOpacity(0.2),
+                      width: 1,
+                    ),
+                  ),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    // Pulsing dot — green when moving, blue when still
+                    Container(
+                      width: 7, height: 7,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: _isMoving
+                            ? const Color(0xFF69F0AE)
+                            : const Color(0xFF42A5F5),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    // Activity label
+                    TX(
+                      _isMoving ? 'Moving' : 'On Site',
+                      style: TextStyle(
+                        color: _isMoving
+                            ? const Color(0xFF69F0AE)
+                            : Colors.white,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    // Distance to field
+                    if (_distance != null) ...[
+                      Container(
+                        width: 1, height: 12,
+                        margin: const EdgeInsets.symmetric(horizontal: 6),
+                        color: Colors.white24,
+                      ),
+                      const Icon(Icons.location_on_rounded,
+                          size: 11, color: Colors.white54),
+                      const SizedBox(width: 2),
+                      TX(
+                        _distance!,
+                        style: const TextStyle(
+                            color: Colors.white70,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600),
+                      ),
+                    ],
+                  ]),
+                ),
+              ),
+            ),
+          ),
+
         // ─── Crop suggestion banner — shown only when this plot has no
         // crop registered yet. Uses real soil data + current season;
         // see crop_suggestion_service.dart for exactly what it does and
@@ -5236,6 +5312,9 @@ class _ProfilePanelState extends State<_ProfilePanel>
                 }
                 setDlg(() => deleting = true);
                 try {
+                  // Track account deletion analytics
+                  await AnalyticsService.logAccountDelete(reason: 'user_initiated');
+                  
                   await ApiService.deleteAccount(password: pwCtrl.text.trim());
                   DiaryService.log(category: DiaryCategory.account, title: 'Account deleted');
                   if (ctx.mounted) Navigator.pop(ctx, true);

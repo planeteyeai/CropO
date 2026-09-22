@@ -8,6 +8,8 @@ import '../constants/app_strings.dart';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 import '../config/app_env.dart';
+import '../services/analytics_service.dart';
+import '../services/analytics_business_events.dart';
 import '../constants/app_constants.dart';
 import '../services/api_service.dart';
 import '../services/diary_service.dart';
@@ -36,6 +38,7 @@ class _WarehouseManagerScreenState extends State<WarehouseManagerScreen> {
   @override
   void initState() {
     super.initState();
+    AnalyticsService.logScreenView(screenName: 'warehouse_manager');
     _view    = widget.startView;
     _profile = widget.profile; // pre-set profile from bottom-sheet login
   }

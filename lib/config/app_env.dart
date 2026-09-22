@@ -9,17 +9,16 @@ class AppEnv {
     final v = dotenv.env[key];
     if (v == null) return null;
     final t = v.trim();
-    return t.isEmpty ? null : t;
+    // Treat placeholder values as unset — injected by CI with real secrets
+    if (t.isEmpty || t == 'PLACEHOLDER' || t == 'YOUR_KEY_HERE') return null;
+    return t;
   }
 
   static String get openWeatherApiKey => _trimmed('OPENWEATHER_API_KEY') ?? '';
 
   static String get agmarknetApiKey => _trimmed('AGMARKNET_API_KEY') ?? '';
 
-  static String get geminiApiKey {
-    final k = _trimmed('GEMINI_API_KEY') ?? '';
-    return (k == 'PLACEHOLDER' || k == 'YOUR_KEY_HERE') ? '' : k;
-  }
+  static String get geminiApiKey => _trimmed('GEMINI_API_KEY') ?? '';
   static bool get geminiConfigured => geminiApiKey.isNotEmpty;
 
   /// CropO Chatbot Backend — FastAPI service with Redis-cached context and

@@ -29,6 +29,8 @@ import 'services/translator.dart';
 import 'services/diary_service.dart';
 import 'widgets/asko_chatbot.dart';
 import 'widgets/crop_field_overlay.dart' show classifyCropFamily, CropFamily;
+import 'services/analytics_service.dart';
+import 'services/analytics_business_events.dart';
 
 import 'widgets/tx.dart';
 // Global locale notifier — persisted in SharedPreferences
@@ -79,6 +81,11 @@ Future<void> main() async {
     await Firebase.initializeApp(
       options: DefaultFirebaseOptions.currentPlatform,
     );
+    
+    // Initialize Analytics after Firebase is ready
+    await AnalyticsService.initialize();
+    await AnalyticsService.logAppFirstOpen();
+    
   } catch (e) {
     dev.log('Firebase.initializeApp failed (platform not configured?): $e');
   }
@@ -126,6 +133,7 @@ class CropEyeApp extends StatelessWidget {
       builder: (_, __) => MaterialApp(
       title: 'cropO',
       navigatorKey: _rootNavKey,
+      navigatorObservers: [AnalyticsService.observer],
       debugShowCheckedModeBanner: false,
       theme: AppTheme.theme,
       locale: locale,
@@ -172,10 +180,102 @@ class AppNavigator extends StatefulWidget {
   State<AppNavigator> createState() => _AppNavigatorState();
 }
 
-class _AppNavigatorState extends State<AppNavigator> {
-  AppView _view    = AppView.onboarding;
+class _AppNavigatorState extends State<AppNavigator> with WidgetsBindingObserver {
+  // Session tracking for engagement time
+  DateTime? _sessionStartTime;
+  
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _sessionStartTime = DateTime.now();
+    _tryRestoreSession();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _trackEngagementTime();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    super.didChangeAppLifecycleState(state);
+    
+    switch (state) {
+      case AppLifecycleState.resumed:
+        _sessionStartTime = DateTime.now();
+        break;
+      case AppLifecycleState.paused:
+      case AppLifecycleState.inactive:
+      case AppLifecycleState.detached:
+      case AppLifecycleState.hidden:
+        _trackEngagementTime();
+        break;
+    }
+  }
+
+  Future<void> _trackEngagementTime() async {
+    if (_sessionStartTime != null) {
+      final engagementTime = DateTime.now().difference(_sessionStartTime!);
+      if (engagementTime.inSeconds > 5) { // Only track sessions longer than 5 seconds
+        await AnalyticsService.logEngagementTime(timeSpentMs: engagementTime.inMilliseconds);
+      }
+    }
+  }
+
+  /// Fetches farmer profile and sets state/district/village as Firebase
+  /// User Properties — called on every session restore so the Firebase
+  /// dashboard always shows accurate location segmentation.
+  Future<void> _restoreAnalyticsUserContext() async {
+    try {
+      await ApiService.restoreFarmerId();
+
+      String? state    = ApiService.farmState;
+      String? district = ApiService.farmDistrict;
+      String? village;
+      String? userId   = ApiService.farmerId?.toString();
+
+      // If missing, fetch fresh from profile API
+      if (state == null || state.isEmpty || district == null || district.isEmpty) {
+        final profile = await ApiService.getFarmerProfile();
+        if (profile != null) {
+          state    = profile['state']?.toString()
+                  ?? profile['location_info']?['state']?.toString();
+          district = profile['district']?.toString()
+                  ?? profile['location_info']?['district']?.toString();
+          village  = profile['village']?.toString()
+                  ?? profile['location_info']?['village']?.toString();
+          userId   = profile['id']?.toString()
+                  ?? profile['farmer_id']?.toString()
+                  ?? userId;
+
+          if (state != null && district != null) {
+            await ApiService.saveFarmLocation(district: district, state: state);
+          }
+        }
+      }
+
+      // Push to Firebase — sets user_state, user_district, user_village
+      // as User Properties visible in Firebase Analytics dashboard
+      await AnalyticsService.initialize(
+        userId: userId,
+        state: state,
+        district: district,
+        village: village,
+      );
+
+      dev.log('Analytics ✓ state=$state district=$district village=$village uid=$userId');
+    } catch (e) {
+      dev.log('_restoreAnalyticsUserContext error: $e');
+    }
+  }
+
+
   bool _loading    = false;
   bool _isFirstTime = false;   // true only after fresh registration
+  AppView _view    = AppView.onboarding;
 
   List<FieldModel> _fields = [];
   String? _selectedFieldId;
@@ -187,12 +287,6 @@ class _AppNavigatorState extends State<AppNavigator> {
   int _streak  = 0;
   int _longest = 0;
   bool _newDayOpen = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _tryRestoreSession();
-  }
 
   // On cold start: restore session from SharedPreferences.
   // RULES:
@@ -214,6 +308,16 @@ class _AppNavigatorState extends State<AppNavigator> {
       if (mounted) setState(() { _loading = false; _view = AppView.onboarding; });
       return;
     }
+
+    // Token exists — restore analytics context (state/district/village) from prefs
+    // so every event from this point is properly location-enriched
+    await AnalyticsService.initialize();
+    await AnalyticsService.logSessionStart();
+    await AnalyticsService.logActiveUser();
+
+    // If state/district not yet in analytics prefs, fetch from profile API
+    // This ensures user properties are always set even after app reinstall
+    unawaited(_restoreAnalyticsUserContext());
 
     // Token exists — farmer is logged in. Load plots (network or cache).
     try {
@@ -680,6 +784,26 @@ class _AppNavigatorState extends State<AppNavigator> {
   }
 
   Future<void> _handleLoginSuccess(Map<String, dynamic> data) async {
+    // Track login analytics
+    // ── Extract user data from login response ─────────────────────────────
+    final rawUserId   = data['farmer_id']?.toString() ?? data['id']?.toString() ?? '';
+    final rawState    = data['state']?.toString()    ?? data['farmer']?['state']?.toString()    ?? '';
+    final rawDistrict = data['district']?.toString() ?? data['farmer']?['district']?.toString() ?? '';
+    final rawVillage  = data['village']?.toString()  ?? data['farmer']?['village']?.toString()  ?? '';
+
+    // ── Track login with full location context ────────────────────────────
+    await AnalyticsService.logLogin(
+      method: 'phone',
+      userId: rawUserId,
+      state: rawState,
+      district: rawDistrict,
+      village: rawVillage,
+      userType: 'farmer',
+    );
+    await AnalyticsService.logSessionStart();
+    await AnalyticsService.logActiveUser();
+    await AnalyticsService.logReturningUser();
+
     ApiService.diagnoseLoginResponse();
 
     // Best-effort — register this device for backend-driven daily push.
@@ -1139,6 +1263,9 @@ class _AppNavigatorState extends State<AppNavigator> {
   }
 
   Future<void> _handleLogout() async {
+    // Track logout analytics
+    await AnalyticsService.logLogout();
+    
     PlotApiPrefetch.invalidate();
     // Must happen BEFORE ApiService.logout() clears the access token —
     // this call needs it for its own Authorization header.

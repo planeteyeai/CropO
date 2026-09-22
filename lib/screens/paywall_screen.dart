@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:razorpay_flutter/razorpay_flutter.dart';
 import '../constants/app_constants.dart' show AppColors;
 import '../services/subscription_service.dart';
+import '../services/analytics_service.dart';
 import '../widgets/subscription/current_plan_card.dart';
 import '../widgets/subscription/plan_celebration_overlay.dart';
 import 'my_features_screen.dart';
@@ -78,6 +79,10 @@ class _PaywallScreenState extends State<PaywallScreen> {
   @override
   void initState() {
     super.initState();
+    // Track paywall screen view
+    AnalyticsService.logScreenView(screenName: 'paywall');
+    AnalyticsService.logFeatureOpen(featureName: 'subscription');
+    
     _razorpay = Razorpay();
     _razorpay.on(Razorpay.EVENT_PAYMENT_SUCCESS, _onPaymentSuccess);
     _razorpay.on(Razorpay.EVENT_PAYMENT_ERROR, _onPaymentError);
@@ -232,6 +237,31 @@ class _PaywallScreenState extends State<PaywallScreen> {
         billing: _lastBilling!,
       );
       debugPrint('[Paywall] Step 3/4 OK — /verify/ succeeded, unlocked_features=$unlocked');
+      
+      // Track successful subscription start
+      final plan = _plans.firstWhere(
+        (p) => p.code == _lastPlanCode,
+        orElse: () => SubscriptionPlan(code: _lastPlanCode!, name: _lastPlanCode!,
+            priceMonthly: 0, priceAnnual: 0, currency: 'INR', features: const []),
+      );
+      
+      await AnalyticsService.logSubscriptionStart(
+        planName: plan.name,
+        value: (_lastBilling == 'monthly' ? plan.priceMonthly : plan.priceAnnual).toDouble(),
+        duration: _lastBilling ?? 'monthly',
+      );
+      
+      await AnalyticsService.logPurchase(
+        transactionId: response.paymentId ?? 'unknown',
+        value: (_lastBilling == 'monthly' ? plan.priceMonthly : plan.priceAnnual).toDouble(),
+        items: [{
+          'item_id': plan.code,
+          'item_name': plan.name,
+          'quantity': 1,
+          'price': (_lastBilling == 'monthly' ? plan.priceMonthly : plan.priceAnnual).toDouble(),
+        }],
+      );
+      
       // Per the guide: re-fetch /me/ after verify rather than trusting
       // unlocked_features alone as the final word.
       debugPrint('[Paywall] Step 4/4 — calling GET /me/');
@@ -263,6 +293,14 @@ class _PaywallScreenState extends State<PaywallScreen> {
 
   void _onPaymentError(PaymentFailureResponse response) {
     debugPrint('[Paywall] onPaymentError FIRED — code=${response.code} message=${response.message}');
+    
+    // Track payment failure
+    AnalyticsService.logFeatureError(
+      featureName: 'subscription_payment',
+      errorType: 'payment_failed',
+      errorMessage: 'Razorpay error: ${response.code} - ${response.message}',
+    );
+    
     setState(() { _paying = false; _payingPlanCode = null; _paymentStep = 0; });
     // Razorpay's own SDK error code 2 is a user-initiated cancel. The
     // backend guide says a cancel should leave the feature locked with

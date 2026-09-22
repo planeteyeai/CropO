@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../config/app_env.dart';
 import 'api_response_cache.dart';
+import 'analytics_service.dart';
 
 class ApiService {
   static String get baseUrl => AppEnv.apiBaseUrl;
@@ -300,9 +301,20 @@ class ApiService {
       {bool auth = false}) async {
     final hdrs = auth ? _authHeaders : _headers;
     dev.log('► POST $url');
+
     var r = await http.post(Uri.parse(url),
         headers: hdrs, body: jsonEncode(body));
     dev.log('◄ ${r.statusCode} $url');
+
+    // Track API errors
+    if (r.statusCode >= 400) {
+      AnalyticsService.logApiError(
+        endpoint: url,
+        statusCode: r.statusCode,
+        errorMessage: r.body,
+      );
+    }
+
     if (r.statusCode == 401 && auth &&
         !url.contains('token/refresh') && !url.contains('login')) {
       try {

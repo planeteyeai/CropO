@@ -5,6 +5,7 @@ import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:speech_to_text/speech_to_text.dart' as stt;
+import '../services/analytics_service.dart';
 
 import '../config/app_env.dart';
 import '../constants/app_constants.dart';
@@ -47,6 +48,10 @@ class _AiRecommendationCentreState extends State<AiRecommendationCentre>
   @override
   void initState() {
     super.initState();
+    // Track AI recommendation center screen
+    AnalyticsService.logScreenView(screenName: 'ai_recommendation_center');
+    AnalyticsService.logFeatureOpen(featureName: 'ai_recommendations');
+    
     _tabs = TabController(length: 3, vsync: this);
   }
 

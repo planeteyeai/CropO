@@ -3,6 +3,8 @@ import '../constants/app_constants.dart' show AppColors, FieldModel;
 import '../services/carbon_credit_service.dart';
 import '../services/diary_service.dart';
 import '../services/fertilizer_advisor.dart';
+import '../services/analytics_service.dart';
+import '../services/analytics_business_events.dart';
 import '../widgets/crop_field_overlay.dart' show classifyCropFamily, CropFamily;
 import '../widgets/tx.dart';
 
@@ -37,6 +39,8 @@ class _CarbonCreditScreenState extends State<CarbonCreditScreen> {
   @override
   void initState() {
     super.initState();
+    AnalyticsService.logScreenView(screenName: 'carbon_credit');
+    AnalyticsService.logFeatureOpen(featureName: 'carbon_credits');
     _isRice = classifyCropFamily(widget.field.crop, widget.field.name) == CropFamily.rice;
     _areaHectares = FertilizerAdvisor.parseAreaHectares(
         widget.field.area.isNotEmpty ? widget.field.area : '1 Ac');

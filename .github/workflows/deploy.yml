@@ -41,25 +41,28 @@ jobs:
           mkdir -p $GITHUB_WORKSPACE/android
           echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 --decode > $GITHUB_WORKSPACE/android/keystore.jks
 
-      # ── 5. Inject ALL secrets into assets/.env ───────────────────────────────
-      #    Uses printf instead of sed — safe for keys containing special chars
-      - name: Inject API keys into assets/.env
-        env:
-          GEMINI_KEY:    ${{ secrets.GEMINI_API_KEY }}
-          WEATHER_KEY:   ${{ secrets.OPENWEATHER_API_KEY }}
+      # ── 5. Create environment file from secrets ─────────────────────────────
+      - name: Create app.env from GitHub secrets
         run: |
-          printf "GEMINI_API_KEY=%s\n"         "$GEMINI_KEY"    >  $GITHUB_WORKSPACE/assets/.env
-          printf "OPENWEATHER_API_KEY=%s\n"    "$WEATHER_KEY"   >> $GITHUB_WORKSPACE/assets/.env
-          printf "API_BASE_URL=%s\n"           "https://cropeye-mobilebackend-production.up.railway.app" >> $GITHUB_WORKSPACE/assets/.env
-          printf "PLOT_LAYER_BASE_URL=%s\n"    "https://cropoappapis.up.railway.app"  >> $GITHUB_WORKSPACE/assets/.env
-          printf "AGMARKNET_API_KEY=%s\n"      "579b464db66ec23bdd000001cdd3946e44ce4aad7209ff7b23ac571b" >> $GITHUB_WORKSPACE/assets/.env
-          printf "GOOGLE_PLACES_API_KEY=%s\n"  "AIzaSyB2PQz5VYlloUGJEQBAw0hXhBLxO51EIrE" >> $GITHUB_WORKSPACE/assets/.env
-          printf "HF_SCANNER_BASE_URL=%s\n"    "https://sarveshaiml-fruit-grape-counter.hf.space" >> $GITHUB_WORKSPACE/assets/.env
-          printf "CHATBOT_URL=%s\n"            "https://planetdevm-mobile-chatbot.hf.space" >> $GITHUB_WORKSPACE/assets/.env
-          printf "SOIL_PARAM_API_URL=%s\n"     "https://cropoappapis.up.railway.app"  >> $GITHUB_WORKSPACE/assets/.env
-          printf "FACE_AUTH_URL=%s\n"          "http://192.168.42.58:5000"            >> $GITHUB_WORKSPACE/assets/.env
-          echo "✅ .env written:"
-          cat $GITHUB_WORKSPACE/assets/.env | sed 's/=.*/=***/' # print keys only, hide values
+          cat > $GITHUB_WORKSPACE/assets/app.env <<'EOF'
+          AGMARKNET_API_KEY=${{ secrets.AGMARKNET_API_KEY }}
+          GEMINI_API_KEY=${{ secrets.GEMINI_API_KEY }}
+          GOOGLE_PLACES_API_KEY=${{ secrets.GOOGLE_PLACES_API_KEY }}
+          CHATBOT_BACKEND_URL=${{ secrets.CHATBOT_BACKEND_URL }}
+          API_BASE_URL=${{ secrets.API_BASE_URL }}
+          PLOT_LAYER_BASE_URL=${{ secrets.PLOT_LAYER_BASE_URL }}
+          PLANT_HEALTH_API_URL=${{ secrets.PLANT_HEALTH_API_URL }}
+          HF_SCANNER_BASE_URL=${{ secrets.HF_SCANNER_BASE_URL }}
+          NOTIFICATIONS_API_BASE_URL=${{ secrets.NOTIFICATIONS_API_BASE_URL }}
+          SOIL_PARAM_API_URL=${{ secrets.SOIL_PARAM_API_URL }}
+          CHATBOT_URL=${{ secrets.CHATBOT_URL }}
+          FIELD_BOUNDARY_BASE_URL=${{ secrets.FIELD_BOUNDARY_BASE_URL }}
+          OPENWEATHER_API_KEY=${{ secrets.OPENWEATHER_API_KEY }}
+          FACE_AUTH_URL=${{ secrets.FACE_AUTH_URL }}
+          SARVAM_API_KEY=${{ secrets.SARVAM_API_KEY }}
+          GOOGLE_TTS_API_KEY=${{ secrets.GOOGLE_TTS_API_KEY }}
+          EOF
+          echo "✅ app.env created with secrets from GitHub Actions"
 
       # ── 6. Install dependencies ───────────────────────────────────────────────
       - name: Flutter pub get

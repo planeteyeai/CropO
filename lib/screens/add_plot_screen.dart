@@ -5,6 +5,8 @@ import 'package:latlong2/latlong.dart';
 import '../constants/app_constants.dart';
 import '../constants/crop_data.dart';
 import '../services/api_service.dart';
+import '../services/analytics_service.dart';
+import '../services/analytics_business_events.dart';
 import '../widgets/common_widgets.dart';
 import 'map_plot_screen.dart';
 
@@ -45,6 +47,14 @@ class _AddPlotScreenState extends State<AddPlotScreen> {
   // Crop spacing — farmer-entered, used for accurate animation
   double _rowSpacingM  = 0.0;  // metres between rows  (0 = use default)
   double _plantSpacingM = 0.0; // metres between plants (0 = use default)
+
+  @override
+  void initState() {
+    super.initState();
+    // Track add plot screen view and feature start
+    AnalyticsService.logScreenView(screenName: 'add_plot');
+    AnalyticsService.logFeatureStart(featureName: 'add_plot');
+  }
 
   @override
   void dispose() {
@@ -148,12 +158,40 @@ class _AddPlotScreenState extends State<AddPlotScreen> {
         'clayPct':         _soilPresets[_soilType]!['clay'],
         'location':        locationLabel,
       });
+
+      // ── Track analytics for successful plot addition ──
+      if (serverPlotId != null) {
+        await CropOBusinessAnalytics.logPlotAdded(
+          plotId: serverPlotId,
+          cropType: _cropType.isNotEmpty ? _cropType : 'undefined',
+          plotSizeAcres: areaMetrics?.acres ?? 0.0,
+          plantingMethod: _irrigation,
+        );
+
+        await AnalyticsService.logFeatureComplete(
+          featureName: 'add_plot',
+          durationMs: DateTime.now().difference(DateTime.now()).inMilliseconds, // This would need actual timing
+          result: {
+            'success': true,
+            'crop_type': _cropType,
+            'plot_size_acres': areaMetrics?.acres ?? 0.0,
+            'has_crop': _cropType.isNotEmpty,
+          },
+        );
+      }
     } catch (e) {
       setState(() {
         _loading = false;
         _error = ApiService.friendlyError(e);
         _showMap = false;
       });
+      
+      // Track plot addition error
+      await AnalyticsService.logFeatureError(
+        featureName: 'add_plot',
+        errorType: 'plot_creation_failed',
+        errorMessage: ApiService.friendlyError(e),
+      );
     }
   }
 

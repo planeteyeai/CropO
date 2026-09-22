@@ -8,6 +8,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../constants/app_strings.dart';
 import 'package:flutter/services.dart';
 import 'package:fl_chart/fl_chart.dart';
+import '../services/analytics_service.dart';
+import '../services/analytics_business_events.dart';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 
@@ -291,6 +293,10 @@ class _MarketStorageScreenState extends State<MarketStorageScreen>
   @override
   void initState() {
     super.initState();
+    // Track marketplace screen view
+    AnalyticsService.logScreenView(screenName: 'market_storage');
+    AnalyticsService.logFeatureOpen(featureName: 'marketplace');
+    
     _entryCtrl = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 700))..forward();
     _fetchPlaces();
@@ -628,7 +634,17 @@ class _MarketStorageScreenState extends State<MarketStorageScreen>
               hintStyle: TextStyle(color: Color(0xFF9CA3AF), fontSize: 14),
               border: InputBorder.none, isDense: true,
               contentPadding: EdgeInsets.zero),
-            onSubmitted: (_) { _fetchPlaces(); _fetchRegisteredWarehouses(search: _searchCtrl.text); },
+            onSubmitted: (_) { 
+              final query = _searchCtrl.text.trim();
+              if (query.isNotEmpty) {
+                AnalyticsService.logSearch(
+                  searchTerm: query,
+                  category: _kCats[_catIdx].toString(),
+                );
+              }
+              _fetchPlaces(); 
+              _fetchRegisteredWarehouses(search: _searchCtrl.text); 
+            },
             textInputAction: TextInputAction.search)),
           if (_searchCtrl.text.isNotEmpty)
             GestureDetector(onTap: () { _searchCtrl.clear(); _fetchPlaces(); _fetchRegisteredWarehouses(); },

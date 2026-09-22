@@ -8,6 +8,8 @@ import '../constants/app_constants.dart' show SoilData;
 import '../config/app_env.dart';
 import '../models/soil_models.dart';
 import '../services/soil_param_api.dart';
+import '../services/analytics_service.dart';
+import '../services/analytics_business_events.dart';
 import '../services/weather_service.dart';
 import '../services/fertilizer_advisor.dart';
 import 'insights_screen.dart' show TimedLayerPreview;
@@ -95,6 +97,8 @@ class _SoilDashboardScreenState extends State<SoilDashboardScreen> {
   @override
   void initState() {
     super.initState();
+    AnalyticsService.logScreenView(screenName: 'soil_dashboard');
+    AnalyticsService.logFeatureOpen(featureName: 'soil_analysis');
     _fetchAll();
   }
 

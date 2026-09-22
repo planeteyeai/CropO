@@ -3,6 +3,8 @@ import '../constants/app_strings.dart';
 import 'package:intl/intl.dart';
 import 'package:latlong2/latlong.dart';
 import '../constants/app_constants.dart';
+import '../services/analytics_service.dart';
+import '../services/analytics_business_events.dart';
 import '../constants/crop_data.dart';
 import '../services/api_service.dart';
 import '../widgets/common_widgets.dart';
@@ -54,6 +56,14 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   // Face enroll state — shown after registration succeeds
   final bool _showFaceEnroll  = false;
   Map<String, dynamic>? _pendingCompleteData; // held until face step done/skipped
+
+  @override
+  void initState() {
+    super.initState();
+    // Track registration screen view
+    AnalyticsService.logScreenView(screenName: 'registration');
+    AnalyticsService.logFeatureStart(featureName: 'user_registration');
+  }
 
   @override
   void dispose() {
@@ -151,12 +161,62 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
             response['field_id']?.toString(),
       };
 
+      // ── Track analytics for successful user signup ──
+      if (farmerId != null) {
+        await AnalyticsService.logSignUp(
+          method: 'email',
+          userId: farmerId.toString(),
+          state: _state.text.trim(),
+          district: _district.text.trim(),
+          village: _village.text.trim(),
+          userType: 'farmer',
+          farmSize: areaLabel,
+        );
+
+        await AnalyticsService.logProfileComplete(userType: 'farmer');
+
+        await CropOBusinessAnalytics.logFarmSetup(
+          farmId: farmerId.toString(),
+          farmSizeAcres: areaMetrics?.acres ?? 0.0,
+          soilType: _soilType,
+          cropTypes: [_cropType],
+        );
+
+        if (serverPlotId != null) {
+          await CropOBusinessAnalytics.logPlotAdded(
+            plotId: serverPlotId,
+            cropType: _cropType,
+            plotSizeAcres: areaMetrics?.acres ?? 0.0,
+            plantingMethod: _irrigation,
+          );
+        }
+
+        await AnalyticsService.logFeatureComplete(
+          featureName: 'user_registration',
+          durationMs: 0,
+          result: {
+            'success': true,
+            'crop_type': _cropType,
+            'state': _state.text.trim(),
+            'district': _district.text.trim(),
+            'village': _village.text.trim(),
+          },
+        );
+      }
+
       // ── Step 3: Proceed directly to dashboard — skip face enroll at registration
       // User can register face later from Profile Settings.
       setState(() { _loading = false; _showMap = false; });
       widget.onComplete(completeData);
     } catch (e) {
       setState(() { _loading = false; _error = ApiService.friendlyError(e); _showMap = false; });
+      
+      // Track registration error
+      await AnalyticsService.logFeatureError(
+        featureName: 'user_registration',
+        errorType: 'registration_failed',
+        errorMessage: ApiService.friendlyError(e),
+      );
     }
   }
 

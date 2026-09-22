@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../services/api_service.dart';
+import '../services/analytics_service.dart';
 
 import '../widgets/tx.dart';
 // ═══════════════════════════════════════════════════════════════════════════
@@ -23,7 +24,14 @@ class _LogisticsScreenState extends State<LogisticsScreen> {
   Map<String,dynamic> _profile = {};
 
   @override
-  void initState() { super.initState(); _view = widget.startView; }
+  void initState() { 
+    super.initState(); 
+    // Track logistics screen view
+    AnalyticsService.logScreenView(screenName: 'logistics');
+    AnalyticsService.logFeatureOpen(featureName: 'logistics');
+    
+    _view = widget.startView; 
+  }
 
   @override
   Widget build(BuildContext context) => switch (_view) {
