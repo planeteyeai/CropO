@@ -660,7 +660,7 @@ class _WarehouseJourneySheetState extends State<_WarehouseJourneySheet> {
                       const Text('Have the crops reached this warehouse?'),
                       const SizedBox(height: 8),
                       DropdownButtonFormField<bool>(
-                          initialValue: arrived,
+                          value: arrived,
                           items: const [
                             DropdownMenuItem(
                                 value: true, child: Text('Yes, arrived')),
@@ -722,7 +722,7 @@ class _WarehouseJourneySheetState extends State<_WarehouseJourneySheet> {
                               fontSize: 18, fontWeight: FontWeight.w800)),
                       const SizedBox(height: 12),
                       DropdownButtonFormField<String>(
-                          initialValue: quality,
+                          value: quality,
                           decoration: const InputDecoration(
                               labelText: 'Quality assessment'),
                           items: const [

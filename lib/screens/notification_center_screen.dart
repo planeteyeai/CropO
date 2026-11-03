@@ -258,7 +258,7 @@ class _PreferencesSheetState extends State<_PreferencesSheet> {
         TX(label, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800)),
         TX(desc, style: TextStyle(fontSize: 12.5, color: Colors.grey.shade500)),
       ])),
-      Switch(value: value, onChanged: onChanged, activeThumbColor: AppColors.primary),
+      Switch(value: value, onChanged: onChanged, activeColor: AppColors.primary),
     ]);
   }
 }

@@ -689,7 +689,7 @@ class _VehicleEntrySheetState extends State<_VehicleEntrySheet> {
         ),
         const SizedBox(height: 10),
         DropdownButtonFormField<String>(
-          initialValue: row.category,
+          value: row.category,
           isExpanded: true,
           decoration: InputDecoration(
             labelText: tr('Vehicle Category'),
@@ -2914,7 +2914,7 @@ class _TransportEditSheetState extends State<_TransportEditSheet> {
         ]),
         const SizedBox(height: 8),
         DropdownButtonFormField<String>(
-          initialValue: row.category, isExpanded: true,
+          value: row.category, isExpanded: true,
           decoration: InputDecoration(isDense: true,
               labelText: tr('Category'), border: const OutlineInputBorder()),
           items: _categories.map((c) =>
