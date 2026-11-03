@@ -4,10 +4,15 @@ useDefault = true
 
 # Singular [allowlist] is required when using [extend] (gitleaks 8.21).
 [allowlist]
-description = "Firebase client configs (public) and SharedPreferences key-name false positives"
+description = "Firebase client configs, env templates, and SharedPreferences key-name false positives"
 paths = [
   '''google-services\.json''',
   '''firebase_options\.dart''',
   '''farm_3d_view_screen\.dart''',
   '''market_storage_screen\.dart''',
+  '''\.env\.example$''',
+  '''app\.env\.example$''',
+]
+regexes = [
+  '''ENABLE_DOCS=true''',
 ]
