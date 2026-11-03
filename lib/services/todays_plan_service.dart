@@ -169,6 +169,63 @@ class TodaysPlanService {
     return DateTime(day.year, day.month, day.day, hour, minute);
   }
 
+  static const _categoryEmoji = {
+    'Monitoring': '🔍',
+    'Irrigation': '💧',
+    'Nutrition': '🌱',
+    'Pest Control': '🐛',
+    'Analytics': '📊',
+    'Record': '📓',
+  };
+
+  /// Today's Plan from GET /api/recommendations/today-plan on the SAR API.
+  static Future<TodaysPlanResult?> _fetchSarPlan(
+    String plot, {
+    bool forceRefresh = false,
+  }) async {
+    if (plot.isEmpty) return null;
+    final uri = Uri.parse('${AppEnv.plotLayerBaseUrl}/api/recommendations/today-plan')
+        .replace(queryParameters: {
+      'plot_name': plot,
+      'force_refresh': forceRefresh ? 'true' : 'false',
+      'wait_for_ai': 'true',
+    });
+    final res = await http
+        .get(uri, headers: AppEnv.jsonHeaders())
+        .timeout(const Duration(seconds: 60));
+    if (res.statusCode != 200) return null;
+    final j = jsonDecode(res.body);
+    if (j is! Map) return null;
+    final body = Map<String, dynamic>.from(j);
+    final data = body['data'] is Map
+        ? Map<String, dynamic>.from(body['data'] as Map)
+        : body;
+    final rawTasks = data['tasks'];
+    if (rawTasks is! List || rawTasks.isEmpty) return null;
+    final tasks = <PlanTask>[];
+    for (final item in rawTasks) {
+      if (item is! Map) continue;
+      final row = Map<String, dynamic>.from(item);
+      final category = (row['category'] ?? 'General').toString();
+      final description =
+          (row['description'] ?? row['task'] ?? row['text'] ?? '').toString().trim();
+      if (description.isEmpty) continue;
+      tasks.add(PlanTask(
+        time: (row['time'] ?? '').toString(),
+        emoji: (row['emoji'] ?? _categoryEmoji[category] ?? '📌').toString(),
+        category: category,
+        task: description,
+      ));
+    }
+    if (tasks.isEmpty) return null;
+    return TodaysPlanResult(
+      tasks: tasks,
+      aiGenerated: body['ai_generated'] == true || body['ai_status'] == 'ready',
+      generatedAt: DateTime.tryParse(body['generated_at']?.toString() ?? '') ??
+          DateTime.now(),
+    );
+  }
+
   /// Generates (or returns today's cached) plan for [field].
   static Future<TodaysPlanResult> generate({
     required FieldModel field,
@@ -181,17 +238,16 @@ class TodaysPlanService {
       if (cached != null) return cached;
     }
 
-    final snapshot = await _gatherSnapshot(field);
-
     TodaysPlanResult result;
     try {
-      final aiTasks = await _askGemini(field, snapshot);
-      result = (aiTasks != null && aiTasks.isNotEmpty)
-          ? TodaysPlanResult(tasks: aiTasks, aiGenerated: true, generatedAt: DateTime.now())
-          : TodaysPlanResult(tasks: _ruleBasedPlan(field, snapshot), aiGenerated: false, generatedAt: DateTime.now());
+      final fromApi = await _fetchSarPlan(plot, forceRefresh: forceRefresh);
+      if (fromApi != null) {
+        result = fromApi;
+      } else {
+        result = await _localPlan(field);
+      }
     } catch (_) {
-      result = TodaysPlanResult(
-          tasks: _ruleBasedPlan(field, snapshot), aiGenerated: false, generatedAt: DateTime.now());
+      result = await _localPlan(field);
     }
 
     await _saveToDiary(plot, result.tasks);
@@ -205,6 +261,21 @@ class TodaysPlanService {
     );
 
     return result;
+  }
+
+  static Future<TodaysPlanResult> _localPlan(FieldModel field) async {
+    final snapshot = await _gatherSnapshot(field);
+    try {
+      final aiTasks = await _askGemini(field, snapshot);
+      if (aiTasks != null && aiTasks.isNotEmpty) {
+        return TodaysPlanResult(
+            tasks: aiTasks, aiGenerated: true, generatedAt: DateTime.now());
+      }
+    } catch (_) {}
+    return TodaysPlanResult(
+        tasks: _ruleBasedPlan(field, snapshot),
+        aiGenerated: false,
+        generatedAt: DateTime.now());
   }
 
   // ── Gather real-time field data ──────────────────────────────────────────
@@ -338,7 +409,8 @@ class TodaysPlanService {
     if (s.weather != null) {
       final w = s.weather!;
       lines.add('Current weather: ${w.tempC.toStringAsFixed(1)}°C, humidity ${w.humidity}%, '
-          'wind ${w.windSpeedMs.toStringAsFixed(1)} m/s, solar radiation ${w.solarRadiationWm2.toStringAsFixed(0)} W/m², '
+          'wind ${w.windSpeedMs.toStringAsFixed(1)} m/s'
+          '${w.externalSolarRadiationWm2 != null ? ', solar radiation ${w.externalSolarRadiationWm2!.toStringAsFixed(0)} W/m²' : ''}, '
           'conditions: ${w.description}');
       if ((w.rainMmLastHour ?? 0) > 0) {
         lines.add('Rain in the last hour: ${w.rainMmLastHour!.toStringAsFixed(1)} mm');
@@ -437,7 +509,7 @@ INSTRUCTIONS:
       ));
     }
 
-    tasks.add(PlanTask(
+    tasks.add(const PlanTask(
       time: '6:00 PM', emoji: '📝', category: 'Record',
       task: "Evening — log today's field observations in your diary.",
     ));

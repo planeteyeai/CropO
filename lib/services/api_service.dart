@@ -8,14 +8,90 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../config/app_env.dart';
 import 'api_response_cache.dart';
-import 'analytics_service.dart';
+
+/// Turns whatever a Django REST response put under "message" / "detail" /
+/// "error" into one readable line. DRF reports validation failures as nested
+/// maps and lists, e.g.
+///   {"distance_slabs": {"0": {"to_km": ["A valid integer is required."]}}}
+/// and calling .toString() on that shows the user raw braces and field names.
+String flattenServerMessage(dynamic m) {
+  if (m == null) return '';
+  if (m is String) return m.trim();
+  if (m is List) {
+    return m.map(flattenServerMessage).where((s) => s.isNotEmpty).join(' ');
+  }
+  if (m is Map) {
+    final parts = <String>[];
+    m.forEach((k, v) {
+      final inner = flattenServerMessage(v);
+      if (inner.isEmpty) return;
+      final key = k.toString();
+      final label = key.replaceAll('_', ' ');
+      // Show a field name only when it adds information: skip list indexes,
+      // generic keys, and a label the nested message already starts with.
+      final skipLabel = int.tryParse(key) != null ||
+          key == 'message' || key == 'detail' || key == 'non_field_errors' ||
+          inner.startsWith('$label:');
+      parts.add(skipLabel ? inner : '$label: $inner');
+    });
+    return parts.join(' ');
+  }
+  return m.toString();
+}
+
+/// An error whose text came straight from the server's own response body and
+/// is already written for the user (quota reached, validation failed, ...).
+/// ApiService.friendlyError shows these as-is instead of pattern-matching
+/// digits inside them (a message mentioning "500 km" must not be mistaken
+/// for an HTTP 500).
+class ServerMessageException implements Exception {
+  final String message;
+  final int? statusCode;
+  ServerMessageException(this.message, [this.statusCode]);
+  @override
+  String toString() => message;
+}
+
+/// The backend's own pagination helper wraps lists as
+/// {success, count, next, previous, data: [...]}, but the API doc for these
+/// endpoints shows {count, next, previous, results: [...]} (the stock DRF
+/// shape), and the deployed server can be newer than either. A loader that
+/// hardcodes ONE key silently shows an empty list when the server uses the
+/// other, so a quotation, booking or farmer exists but the screen shows
+/// nothing. This puts the list under 'data' whichever of the known shapes
+/// the server used, so existing `j['data'] is List` code keeps working.
+dynamic normalizeEnvelope(dynamic j) {
+  if (j is! Map) return j;
+  final Map src = j;
+  if (src['data'] is List) return j;
+  // Explicitly typed on purpose: a literal built from a Map<dynamic,dynamic>
+  // spread would NOT be a Map<String,dynamic> at runtime, and callers cast
+  // the result to exactly that.
+  Map<String, dynamic> withData(Object? list) =>
+      Map<String, dynamic>.from(src)..['data'] = list;
+  const keys = ['results', 'bookings', 'items'];
+  for (final k in keys) {
+    if (src[k] is List) return withData(src[k]);
+  }
+  final d = src['data']; // a paginated list nested one level down
+  if (d is Map) {
+    for (final k in keys) {
+      if (d[k] is List) return withData(d[k]);
+    }
+  }
+  return j;
+}
 
 class ApiService {
   static String get baseUrl => AppEnv.apiBaseUrl;
+  static Future<List<Map<String, dynamic>>>? _availableVehiclesInFlight;
 
-  static const _headers = {
+  static Map<String, String> get _headers => {
     'Content-Type': 'application/json',
     'Accept':       'application/json',
+    ...AppEnv.farmerApiAuthHeaders(),
+    if (baseUrl.contains('ngrok-free.dev') || baseUrl.contains('ngrok.io'))
+      'ngrok-skip-browser-warning': 'true',
   };
 
   static String? accessToken;
@@ -251,6 +327,7 @@ class ApiService {
 
   // ── User-friendly error messages ───────────────────────────────────────
   static String friendlyError(Object e) {
+    if (e is ServerMessageException && e.message.isNotEmpty) return e.message;
     final msg = e.toString();
     if (msg.contains('SocketException') || msg.contains('Failed host lookup') ||
         msg.contains('No address associated') || msg.contains('errno = 7') ||
@@ -294,27 +371,16 @@ class ApiService {
 
   static Map<String, String> get _authHeaders => {
     ..._headers,
-    if (accessToken != null) 'Authorization': 'Bearer $accessToken',
+    ...AppEnv.farmerApiAuthHeaders(farmerJwt: accessToken),
   };
 
   static Future<http.Response> _post(String url, Map body,
       {bool auth = false}) async {
     final hdrs = auth ? _authHeaders : _headers;
     dev.log('► POST $url');
-
     var r = await http.post(Uri.parse(url),
         headers: hdrs, body: jsonEncode(body));
     dev.log('◄ ${r.statusCode} $url');
-
-    // Track API errors
-    if (r.statusCode >= 400) {
-      AnalyticsService.logApiError(
-        endpoint: url,
-        statusCode: r.statusCode,
-        errorMessage: r.body,
-      );
-    }
-
     if (r.statusCode == 401 && auth &&
         !url.contains('token/refresh') && !url.contains('login')) {
       try {
@@ -404,11 +470,11 @@ class ApiService {
   }
 
   // ─────────────────────────────────────────────────────────────────
-  // DELETE ACCOUNT  DELETE /api/delete-account/
+  // DELETE ACCOUNT  DELETE /api/farmers/delete-account/
   // ─────────────────────────────────────────────────────────────────
   static Future<void> deleteAccount({required String password}) async {
     final r = await _delete(
-      '$baseUrl/api/delete-account/',
+      '$baseUrl/api/farmers/delete-account/',
       body: {'password': password, 'confirm': true},
       auth: true,
     );
@@ -477,6 +543,14 @@ class ApiService {
     // e.g. "Farmer/15/a1b2c3.jpg" — per the Farmer Profile Photo API doc.
     String profilePicture = '',
   }) async {
+    // Registration is heavier than a typical call — it creates the
+    // farmer, crop, soil, and location records together, and this call
+    // previously had NO explicit timeout at all (unlike nearly every
+    // other endpoint in this file, which uses 15-20s). With no cap, a
+    // slow/cold-started backend just hangs indefinitely with no error and
+    // no success, which reads to the person registering as a frozen app.
+    // 60s is generous enough to cover a slow first request without
+    // leaving it uncapped.
     final r = await _post('$baseUrl/api/farmers/register/', {
       'registration': {
         'personal_info': {
@@ -511,7 +585,7 @@ class ApiService {
           'clay':      clayPct,
         },
       }
-    });
+    }).timeout(const Duration(seconds: 60));
 
     if (r.statusCode == 200 || r.statusCode == 201) {
       final data = jsonDecode(r.body) as Map<String, dynamic>;
@@ -685,6 +759,8 @@ class ApiService {
     String? cropType,
     String? cropVariety,
     String? plantationDate,
+    String? foundationPruningDate, // Grapes-only season anchor
+    String? fruitPruningDate,      // Grapes-only season anchor
     String? irrigationType,
   }) async {
     // GeoJSON uses [lng, lat] order
@@ -720,15 +796,23 @@ class ApiService {
       if (cropType != null && cropType.isNotEmpty) 'crop_type': cropType,
       if (cropVariety != null && cropVariety.isNotEmpty) 'crop_variety': cropVariety,
       if (plantationDate != null && plantationDate.isNotEmpty) 'plantation_date': plantationDate,
+      if (foundationPruningDate != null && foundationPruningDate.isNotEmpty)
+        'foundation_pruning_date': foundationPruningDate,
+      if (fruitPruningDate != null && fruitPruningDate.isNotEmpty)
+        'fruit_pruning_date': fruitPruningDate,
       if (irrigationType != null && irrigationType.isNotEmpty) 'irrigation_type': irrigationType,
     };
 
     dev.log('► ADD PLOT  body=${jsonEncode(body)}');
+    // 45s, not the usual 20s — this is called immediately after
+    // registerFarmer() during signup, so it's effectively the second half
+    // of one longer operation on a potentially cold-started backend, not
+    // a quick standalone request.
     final r = await http.post(
       Uri.parse('$baseUrl/api/farmers/plots/'),
       headers: _authHeaders,
       body: jsonEncode(body),
-    ).timeout(const Duration(seconds: 20));
+    ).timeout(const Duration(seconds: 45));
 
     dev.log('◄ ADD PLOT ${r.statusCode}  ${r.body}');
 
@@ -1186,7 +1270,7 @@ class ApiService {
     if (r.statusCode != 200) {
       throw Exception('HTTP ${r.statusCode}');
     }
-    final j = jsonDecode(body);
+    final j = normalizeEnvelope(jsonDecode(body));
     if (j is Map && j['data'] is List) {
       return (j['data'] as List)
           .map((e) => Map<String, dynamic>.from(e as Map))
@@ -1244,20 +1328,26 @@ class ApiService {
       }
       if (r.statusCode >= 400) {
         dev.log('rack-bookings error ${r.statusCode}: $body');
-        final msg = j['message'] ?? j['detail'] ?? j['error'];
+        // The vehicle-booking endpoints report failures under "error"
+        // (single problem) or "errors" (field validation) — not "message" —
+        // so all four keys are checked, and nested maps are made readable.
+        final msg = flattenServerMessage(
+            j['message'] ?? j['detail'] ?? j['error'] ?? j['errors']);
         if (r.statusCode >= 500) {
           throw Exception(
-            msg?.toString() ??
-                'Server error (HTTP ${r.statusCode}). '
+            msg.isNotEmpty
+                ? msg
+                : 'Server error (HTTP ${r.statusCode}). '
                     'Booking could not be created — backend issue. '
                     'Try again or contact support.',
           );
         }
-        throw Exception(
-          msg?.toString() ?? 'Request failed (HTTP ${r.statusCode})',
+        throw ServerMessageException(
+          msg.isNotEmpty ? msg : 'Request failed (HTTP ${r.statusCode})',
+          r.statusCode,
         );
       }
-      return j;
+      return normalizeEnvelope(j) as Map<String, dynamic>;
     } on FormatException {
       final hint = _apiMessageFromBody(body);
       throw Exception(
@@ -1268,9 +1358,9 @@ class ApiService {
 
   static void _assertApiSuccess(Map<String, dynamic> j) {
     if (j['success'] == false) {
-      throw Exception(
-        j['message']?.toString() ?? 'Request failed',
-      );
+      final msg = flattenServerMessage(
+          j['message'] ?? j['error'] ?? j['errors'] ?? j['detail']);
+      throw ServerMessageException(msg.isNotEmpty ? msg : 'Request failed');
     }
   }
 
@@ -1314,13 +1404,18 @@ class ApiService {
   /// POST /api/farmers/farmer/rack-bookings/ — submit new booking only
   static Future<Map<String, dynamic>> createRackBooking({
     required int rackId,
+    required String batchId,
     String farmerNote = '',
   }) async {
     if (accessToken == null) {
       throw Exception('Please login as a farmer to request a rack');
     }
     final url = '$baseUrl$_farmerRackBookingsUrl';
-    final payload = {'rack_id': rackId, 'farmer_note': farmerNote};
+    final payload = {
+      'rack_id': rackId,
+      'farmer_note': farmerNote,
+      'batch_id': _canonicalBatchId(batchId),
+    };
     dev.log('► POST $url body=$payload');
     var r = await http
         .post(
@@ -1339,7 +1434,7 @@ class ApiService {
             .post(
               Uri.parse(url),
               headers: _authHeaders,
-              body: jsonEncode({'rack_id': rackId, 'farmer_note': farmerNote}),
+              body: jsonEncode(payload),
             )
             .timeout(const Duration(seconds: 20));
         dev.log('◄ ${r.statusCode} POST $url (after refresh)');
@@ -1360,36 +1455,115 @@ class ApiService {
   // ═══════════════════════════════════════════════════════════════════════
 
   /// GET /api/farmers/warehouse-vehicles/ — vehicles available to book
-  static Future<List<Map<String, dynamic>>> getAvailableVehicles() async {
-    var r = await http
-        .get(Uri.parse('$baseUrl/api/farmers/warehouse-vehicles/'),
-            headers: _authHeaders)
-        .timeout(const Duration(seconds: 20));
-    if (r.statusCode == 401) {
-      try {
-        await refreshAccessToken();
-        r = await http
-            .get(Uri.parse('$baseUrl/api/farmers/warehouse-vehicles/'),
-                headers: _authHeaders)
-            .timeout(const Duration(seconds: 20));
-      } catch (_) {}
+  static Future<List<Map<String, dynamic>>> getAvailableVehicles() {
+    final activeRequest = _availableVehiclesInFlight;
+    if (activeRequest != null) return activeRequest;
+    final request = _fetchAvailableVehicles();
+    _availableVehiclesInFlight = request;
+    return request.whenComplete(() {
+      if (identical(_availableVehiclesInFlight, request)) {
+        _availableVehiclesInFlight = null;
+      }
+    });
+  }
+
+  static Future<List<Map<String, dynamic>>> _fetchAvailableVehicles() async {
+    final combined = await _fetchFarmerVehicleFeed(
+        '/api/farmers/warehouse-vehicles/');
+    if (combined.isNotEmpty) return combined;
+
+    // The transport-only endpoint remains available during backend rollout.
+    // Use it only when the combined feed is empty, avoiding a second request
+    // on normal loads while still showing published driver vehicles.
+    try {
+      final transport = await getAvailableTransportVehicles();
+      return transport.map((vehicle) => {
+        ...vehicle,
+        'asset_type': vehicle['asset_type'] ?? 'transport',
+        if (vehicle['asset_id'] == null && vehicle['id'] != null)
+          'asset_id': vehicle['id'],
+      }).toList();
+    } catch (_) {
+      return combined;
     }
-    if (r.statusCode == 401) {
+  }
+
+  /// GET /api/farmers/transport-vehicles/ — farmer-visible transport vehicles.
+  static Future<List<Map<String, dynamic>>> getAvailableTransportVehicles() =>
+      _fetchFarmerVehicleFeed('/api/farmers/transport-vehicles/');
+
+  /// GET /api/farmers/transport-directory/transport/{id}/
+  /// Public directory detail for a specific transport partner/vehicle.
+  static Future<Map<String, dynamic>> getTransportDirectoryVehicle(int id) async {
+    if (id <= 0) throw ArgumentError.value(id, 'id', 'Must be positive');
+    final response = await http.get(
+      Uri.parse('$baseUrl/api/farmers/transport-directory/transport/$id/'),
+      headers: _authHeaders,
+    ).timeout(const Duration(seconds: 20));
+    dynamic decoded;
+    try { decoded = jsonDecode(response.body); } catch (_) { decoded = null; }
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      final message = decoded is Map
+          ? (decoded['error'] ?? decoded['detail'] ?? decoded['message'])?.toString()
+          : null;
+      throw Exception(message?.isNotEmpty == true
+          ? message
+          : 'Could not load transport details (HTTP ${response.statusCode}).');
+    }
+    if (decoded is! Map) {
+      throw Exception('Transport detail returned an unexpected response format.');
+    }
+    dynamic data = decoded['data'] ?? decoded['transport'] ?? decoded['vehicle'] ?? decoded;
+    if (data is Map && data['transport'] is Map) data = data['transport'];
+    if (data is Map && data['vehicle'] is Map) data = data['vehicle'];
+    if (data is! Map) {
+      throw Exception('Transport detail returned an unexpected response format.');
+    }
+    return Map<String, dynamic>.from(data);
+  }
+
+  static Future<List<Map<String, dynamic>>> _fetchFarmerVehicleFeed(
+      String route) async {
+    var response = await http.get(Uri.parse('$baseUrl$route'),
+        headers: _authHeaders).timeout(const Duration(seconds: 20));
+    if (response.statusCode == 401) {
+      await refreshAccessToken();
+      response = await http.get(Uri.parse('$baseUrl$route'),
+          headers: _authHeaders).timeout(const Duration(seconds: 20));
+    }
+    dynamic decoded;
+    try { decoded = jsonDecode(response.body); } catch (_) { decoded = null; }
+    if (response.statusCode == 401) {
       throw Exception('Please login as a farmer to view available vehicles');
     }
-    final j = jsonDecode(r.body);
-    if (j is Map && j['data'] is List) {
-      return (j['data'] as List)
-          .map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      final message = decoded is Map
+          ? (decoded['error'] ?? decoded['detail'] ?? decoded['message'])?.toString()
+          : null;
+      throw Exception(message?.isNotEmpty == true
+          ? message
+          : 'Could not load available vehicles (HTTP ${response.statusCode}).');
     }
-    if (j is List) {
-      return j.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+    if (decoded == null) throw Exception('Vehicle list returned an unreadable response.');
+
+    dynamic rows = normalizeEnvelope(decoded);
+    if (rows is Map) {
+      rows = rows['data'] ?? rows['results'] ?? rows['vehicles'] ?? rows['items'];
+      if (rows is Map) {
+        rows = rows['data'] ?? rows['results'] ?? rows['vehicles'] ?? rows['items'];
+      }
     }
+    if (rows is List) {
+      return rows.whereType<Map>()
+          .map((item) => Map<String, dynamic>.from(item)).toList();
+    }
+    if (rows == null) throw Exception('Vehicle list returned an unexpected response format.');
     return [];
   }
 
   /// POST /api/farmers/vehicle-bookings/ — farmer books a warehouse vehicle
   /// Extended for the quotation workflow: `crop_name`/`distance_km` optional.
+  /// `batchId` is the stable crop journey identifier returned by the batch API.
   static Future<Map<String, dynamic>> createVehicleBooking({
     required String assetType,    // "warehouse"
     required int assetId,
@@ -1397,9 +1571,12 @@ class ApiService {
     required String bookingDate,  // "2026-06-25"
     required String startTime,    // "10:00:00"
     required String endTime,      // "12:00:00"
+    required String batchId,
     String farmerNote = '',
     String? cropName,
     double? distanceKm,
+    String? pickupLocation,
+    String? destinationLocation,
   }) async {
     if (accessToken == null) {
       throw Exception('Please login as a farmer to book a vehicle');
@@ -1415,6 +1592,11 @@ class ApiService {
       if (farmerNote.isNotEmpty) 'farmer_note': farmerNote,
       if (cropName != null && cropName.isNotEmpty) 'crop_name': cropName,
       if (distanceKm != null) 'distance_km': distanceKm,
+      if (pickupLocation != null && pickupLocation.trim().isNotEmpty)
+        'pickup_location': pickupLocation.trim(),
+      if (destinationLocation != null && destinationLocation.trim().isNotEmpty)
+        'destination_location': destinationLocation.trim(),
+      'batch_id': _canonicalBatchId(batchId),
     };
     var r = await http
         .post(Uri.parse(url), headers: _authHeaders, body: jsonEncode(payload()))
@@ -1469,8 +1651,7 @@ class ApiService {
     final url = '$baseUrl/api/farmers/warehouse/list/'
         '${q.isNotEmpty ? '?search=${Uri.encodeQueryComponent(q)}' : ''}';
     final hdrs = <String,String>{
-      'Content-Type': 'application/json',
-      'Accept':       'application/json',
+      ..._headers,
       if (accessToken != null) 'Authorization': 'Bearer $accessToken',
     };
     final r = await http.get(Uri.parse(url), headers: hdrs)
@@ -1499,15 +1680,43 @@ class ApiService {
   /// GET /api/farmers/my-bookings/  — unified rack+vehicle for farmer, API doc §3.1
   static Future<List<Map<String,dynamic>>> getMyBookings() async {
     final r = await _get('$baseUrl/api/farmers/my-bookings/');
-    return _parseNewList(r);
+    final rows = _parseNewList(r);
+    await Future.wait(rows.map((row) => _repairBookingBatch(row, warehouse: false)));
+    return rows;
+  }
+
+  static Future<void> _repairBookingBatch(Map<String,dynamic> row, {required bool warehouse}) async {
+    final batch = (row['batch_id'] ?? '').toString().trim();
+    if (batch.isNotEmpty) return;
+    final kind = (row['type'] ?? row['_kind'] ?? '').toString().toLowerCase();
+    if (!warehouse && kind.contains('vehicle')) return;
+    final rawCropId = row['farmer_crop_id'] ?? row['crop_id'] ??
+        (row['farmer_crop'] is Map ? row['farmer_crop']['id'] : null) ??
+        (row['crop'] is Map ? row['crop']['id'] : null);
+    final cropId = int.tryParse(rawCropId?.toString() ?? '');
+    final bookingId = int.tryParse((row['id'] ?? row['booking_id'] ?? '').toString());
+    if (cropId == null || cropId <= 0 || bookingId == null) return;
+    final batchId = 'CROP-$cropId';
+    try {
+      if (warehouse) {
+        await linkWarehouseBookingBatch(bookingId: bookingId, batchId: batchId);
+      } else {
+        await linkRackBookingBatch(bookingId: bookingId, batchId: batchId);
+      }
+      row['batch_id'] = batchId;
+    } catch (e) {
+      dev.log('Could not backfill batch for booking $bookingId: $e');
+    }
   }
 
   /// POST /api/farmers/farmer/rack-bookings/  — enhanced with pricing fields, API doc §4.1
   /// Extended for the quotation workflow (Quotation API doc, Step 1): adds
   /// `crop_name`, `distance_km`, `cold_storage`. All new fields optional so
   /// older callers keep working.
+  /// `batchId` links the rack booking to the farmer's persistent crop batch.
   static Future<Map<String,dynamic>> createRackBookingV2({
     required int    rackId,
+    required String batchId,
     String          farmerNote    = '',
     String?         cropName,
     double?         quantityTons,
@@ -1517,22 +1726,91 @@ class ApiService {
     bool?           coldStorage,
     double?         estimatedPrice,
   }) async {
+    // Field shapes match the backend serializer exactly (verified against
+    // WarehouseRackBookingCreateSerializer): quantity_tons is a 2-decimal
+    // number, distance_km a WHOLE number. Raw Dart doubles are not safe
+    // here — a fractional distance, or float noise like 53.99999999999999,
+    // makes the server answer 400 and the request never reaches the
+    // warehouse.
+    //
+    // `estimatedPrice` is deliberately NOT sent. The server ignores it and
+    // always computes its own (see the serializer comment), but it still
+    // validates it as a 2-decimal number — so sending the app's own
+    // rate*tons*days estimate only ever caused rejections. The parameter
+    // is kept so existing callers still compile.
     final body = <String,dynamic>{
       'rack_id':     rackId,
       'farmer_note': farmerNote,
       if (cropName       != null && cropName.isNotEmpty) 'crop_name': cropName,
-      if (quantityTons   != null) 'quantity_tons':    quantityTons,
+      if (quantityTons   != null) 'quantity_tons':    double.parse(quantityTons.toStringAsFixed(2)),
       if (startDate      != null) 'start_date':       startDate,
       if (endDate        != null) 'end_date':         endDate,
-      if (distanceKm     != null) 'distance_km':      distanceKm,
+      if (distanceKm     != null) 'distance_km':      distanceKm.round(),
       if (coldStorage    != null) 'cold_storage':     coldStorage,
-      if (estimatedPrice != null) 'estimated_price':  estimatedPrice,
+      'batch_id': _canonicalBatchId(batchId),
     };
-    final r = await http.post(
+    Future<http.Response> send() => http.post(
       Uri.parse('$baseUrl/api/farmers/farmer/rack-bookings/'),
       headers: _authHeaders, body: jsonEncode(body),
     ).timeout(const Duration(seconds: 20));
+
+    var r = await send();
+
+    // When distance_km is present the server also prices the booking, and it
+    // refuses the whole request if THIS WAREHOUSE has not finished its own
+    // pricing setup (no pricing saved, or no distance slab covers the
+    // distance). That is the warehouse's configuration gap, not something
+    // the farmer did wrong, and the quotation flow does not need a computed
+    // price (the warehouse sends its own quote). So retry once without
+    // distance_km and carry the distance in the note instead, so the
+    // warehouse still sees it. Real business rules (minimum days, maximum
+    // distance, quota) are NOT retried — those are shown to the farmer.
+    if (body.containsKey('distance_km') && _isWarehousePricingGap(r)) {
+      final km = body.remove('distance_km');
+      final note = (body['farmer_note'] ?? '').toString().trim();
+      body['farmer_note'] = [
+        if (note.isNotEmpty) note,
+        'Distance from farm: $km km',
+      ].join(' | ');
+      r = await send();
+    }
     return _parseNewMap(r);
+  }
+
+  /// True for the two server refusals that mean "this warehouse's pricing
+  /// is not set up" rather than "your request is invalid".
+  static bool _isWarehousePricingGap(http.Response r) {
+    if (r.statusCode != 400) return false;
+    return r.body.contains('Warehouse pricing is not configured') ||
+        r.body.contains('No distance slab matches');
+  }
+
+  static String _canonicalBatchId(String value) {
+    final id = value.trim();
+    return RegExp(r'^\d+$').hasMatch(id) ? 'CROP-$id' : id;
+  }
+
+  /// Link an older farmer rack booking to its crop journey batch.
+  static Future<Map<String,dynamic>> linkRackBookingBatch({required int bookingId, required String batchId}) async {
+    final r = await http.patch(
+      Uri.parse('$baseUrl/api/farmers/farmer/rack-bookings/$bookingId/batch/'),
+      headers: _authHeaders,
+      body: jsonEncode({'batch_id': _canonicalBatchId(batchId)}),
+    ).timeout(const Duration(seconds: 20));
+    final j = _parseFarmerRackJson(r);
+    _assertApiSuccess(j);
+    return j;
+  }
+
+  /// Link an older warehouse rack booking to its crop journey batch.
+  static Future<Map<String,dynamic>> linkWarehouseBookingBatch({required int bookingId, required String batchId}) async {
+    await WarehouseManagerService.ensureFreshToken();
+    final r = await http.patch(
+      Uri.parse('${WarehouseManagerService._base}/api/farmers/warehouse/bookings/$bookingId/batch/'),
+      headers: WarehouseManagerService._authHdrs,
+      body: jsonEncode({'batch_id': _canonicalBatchId(batchId)}),
+    ).timeout(const Duration(seconds: 20));
+    return WarehouseManagerService._parseResponse(r);
   }
 
   /// POST /api/farmers/farmer/rack-bookings/<id>/respond/ — farmer books or
@@ -1611,9 +1889,20 @@ class ApiService {
       final j = jsonDecode(body);
       if (j is List) return j.map((e) => Map<String,dynamic>.from(e as Map)).toList();
       if (j is Map) {
-        for (final k in ['data', 'results', 'bookings']) {
-          if (j[k] is List) return (j[k] as List)
+        for (final k in ['data', 'results', 'warehouses', 'items', 'bookings']) {
+          if (j[k] is List) {
+            return (j[k] as List)
               .map((e) => Map<String,dynamic>.from(e as Map)).toList();
+          }
+        }
+        final nested = j['data'];
+        if (nested is Map) {
+          for (final k in ['results', 'warehouses', 'items', 'bookings']) {
+            if (nested[k] is List) {
+              return (nested[k] as List)
+                  .map((e) => Map<String,dynamic>.from(e as Map)).toList();
+            }
+          }
         }
       }
     } catch (_) {}
@@ -1622,13 +1911,15 @@ class ApiService {
 
   static Map<String,dynamic> _parseNewMap(http.Response r) {
     if (r.statusCode >= 400) {
+      String msg = '';
       try {
         final j = jsonDecode(r.body);
-        throw Exception(j['message']?.toString() ?? 'HTTP ${r.statusCode}');
-      } catch (ex) {
-        if (ex is Exception) rethrow;
-        throw Exception('HTTP ${r.statusCode}');
-      }
+        if (j is Map) {
+          msg = flattenServerMessage(j['message'] ?? j['detail'] ?? j['error'] ?? j['errors']);
+        }
+      } catch (_) {}
+      if (msg.isNotEmpty) throw ServerMessageException(msg, r.statusCode);
+      throw Exception('HTTP ${r.statusCode}');
     }
     final body = r.body.trim();
     if (body.isEmpty) return {'success': true};
@@ -1669,7 +1960,7 @@ class ApiService {
       } catch (_) {}
     }
     if (r.statusCode != 200) return [];
-    final j = jsonDecode(r.body);
+    final j = normalizeEnvelope(jsonDecode(r.body));
     if (j is Map && j['data'] is List) {
       return (j['data'] as List)
           .map((e) => Map<String, dynamic>.from(e as Map)).toList();
@@ -1717,7 +2008,7 @@ class ApiService {
       } catch (_) {}
     }
     if (r.statusCode != 200) return [];
-    final j = jsonDecode(r.body);
+    final j = normalizeEnvelope(jsonDecode(r.body));
     if (j is Map && j['data'] is List) {
       return (j['data'] as List)
           .map((e) => Map<String, dynamic>.from(e as Map)).toList();
@@ -1780,7 +2071,7 @@ class ApiService {
       } catch (_) {}
     }
     if (r.statusCode != 200) return [];
-    final j = jsonDecode(r.body);
+    final j = normalizeEnvelope(jsonDecode(r.body));
     if (j is Map && j['data'] is List) {
       return (j['data'] as List)
           .map((e) => Map<String, dynamic>.from(e as Map)).toList();
@@ -2149,6 +2440,89 @@ class MarketHistoryService {
 class WarehouseManagerService {
   static String get _base => AppEnv.apiBaseUrl;
   static String? _token; // own JWT separate from farmer token
+  static String? _refreshTok; // login returns it; it used to be thrown away
+
+  /// Keeps BOTH tokens from a login/register response. Only the access token
+  /// was kept before, and it expires after 60 minutes (JWT_ACCESS_MINUTES);
+  /// from then on every warehouse call — farmers list, booking inbox,
+  /// sending a quotation, accept/reject — answered 401 until the owner
+  /// logged in again.
+  static Future<void> _captureTokens(Map<String, dynamic> j) async {
+    // Login contract: tokens are returned under data.access and data.refresh.
+    final d = j['data'];
+    final payload = d is Map ? d : j;
+    final a = payload['access'];
+    if (a is String && a.isNotEmpty) _token = a;
+    final r = payload['refresh'];
+    if (r is String && r.isNotEmpty) _refreshTok = r;
+    if (_token != null) {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('warehouse_access_token', _token!);
+      if (_refreshTok != null) {
+        await prefs.setString('warehouse_refresh_token', _refreshTok!);
+      }
+    }
+  }
+
+  /// Restore the warehouse session independently of the farmer session.
+  /// Call this before authenticated warehouse API requests after a page reload.
+  static Future<bool> restoreWarehouseSession() async {
+    if (_token != null && _token!.isNotEmpty) return true;
+    final prefs = await SharedPreferences.getInstance();
+    _token = prefs.getString('warehouse_access_token');
+    _refreshTok = prefs.getString('warehouse_refresh_token');
+    return _token != null && _token!.isNotEmpty;
+  }
+
+  static Future<void> clearWarehouseSession() async {
+    _token = null;
+    _refreshTok = null;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove('warehouse_access_token');
+    await prefs.remove('warehouse_refresh_token');
+  }
+
+  static bool _tokenExpiresSoon() {
+    final t = _token;
+    if (t == null) return false;
+    try {
+      final parts = t.split('.');
+      if (parts.length != 3) return false;
+      final payload = jsonDecode(
+          utf8.decode(base64Url.decode(base64Url.normalize(parts[1])))) as Map;
+      final exp = payload['exp'];
+      if (exp is! num) return false;
+      final nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      return nowSec >= exp.toInt() - 60; // already expired, or within a minute
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Refreshes the warehouse access token when it has expired or is about to.
+  /// Call at the top of any request that needs the warehouse token. Never
+  /// throws: if refreshing isn't possible the request goes out as before and
+  /// the server's 401 is reported normally.
+  static Future<void> ensureFreshToken() async {
+    await restoreWarehouseSession();
+    if (_refreshTok == null || !_tokenExpiresSoon()) return;
+    try {
+      final r = await http.post(
+        Uri.parse('$_base/api/farmers/token/refresh/'),
+        headers: _hdrs, body: jsonEncode({'refresh': _refreshTok}),
+      ).timeout(const Duration(seconds: 15));
+      if (r.statusCode == 200) {
+        final j = jsonDecode(r.body);
+        if (j is Map) {
+          if (j['access'] is String) _token = j['access'] as String;
+          if (j['refresh'] is String) _refreshTok = j['refresh'] as String;
+          final prefs = await SharedPreferences.getInstance();
+          if (_token != null) await prefs.setString('warehouse_access_token', _token!);
+          if (_refreshTok != null) await prefs.setString('warehouse_refresh_token', _refreshTok!);
+        }
+      }
+    } catch (_) {}
+  }
   /// Raw token (no "Bearer " prefix) — needed for the chat WebSocket's
   /// ?token= query param, unlike authHeaders which is for REST calls.
   static String? get token => _token;
@@ -2169,10 +2543,12 @@ class WarehouseManagerService {
         throw Exception('Unexpected response format (HTTP ${r.statusCode})');
       }
       if (r.statusCode >= 400) {
-        final msg = j['message'] ?? j['detail'] ?? j['error'];
-        throw Exception(msg?.toString() ?? 'HTTP ${r.statusCode}');
+        final msg = flattenServerMessage(
+            j['message'] ?? j['detail'] ?? j['error'] ?? j['errors']);
+        throw ServerMessageException(
+            msg.isNotEmpty ? msg : 'HTTP ${r.statusCode}', r.statusCode);
       }
-      return j;
+      return normalizeEnvelope(j) as Map<String, dynamic>;
     } on FormatException {
       throw Exception(
         'Invalid server response (HTTP ${r.statusCode}). Expected JSON.',
@@ -2183,11 +2559,15 @@ class WarehouseManagerService {
   static Map<String,String> get _hdrs => {
     'Content-Type': 'application/json',
     'Accept':       'application/json',
+    if (_base.contains('ngrok-free.dev') || _base.contains('ngrok.io'))
+      'ngrok-skip-browser-warning': 'true',
   };
   static Map<String,String> get _authHdrs => {
     'Content-Type':  'application/json',
     'Accept':        'application/json',
-    if (_token != null) 'Authorization': 'Bearer $_token',
+    if (_token != null && _token!.isNotEmpty) 'Authorization': 'Bearer $_token',
+    if (_base.contains('ngrok-free.dev') || _base.contains('ngrok.io'))
+      'ngrok-skip-browser-warning': 'true',
   };
 
   /// Public accessors used by widgets that need to make raw http calls
@@ -2213,6 +2593,9 @@ class WarehouseManagerService {
     final uri = Uri.parse('$_base/api/farmers/upload/');
     final req = http.MultipartRequest('POST', uri)
       ..headers['Accept'] = 'application/json';
+    if (_base.contains('ngrok-free.dev') || _base.contains('ngrok.io')) {
+      req.headers['ngrok-skip-browser-warning'] = 'true';
+    }
     final tokenToUse = bearerTokenOverride ?? _token;
     if (tokenToUse != null) {
       req.headers['Authorization'] = 'Bearer $tokenToUse';
@@ -2272,8 +2655,7 @@ class WarehouseManagerService {
     ).timeout(const Duration(seconds: 20));
     final j = _parseResponse(r);
     // Cache access token on success
-    final token = (j['data'] as Map<String,dynamic>?)?['access'];
-    if (token is String) _token = token;
+    await _captureTokens(j);
     return j;
   }
 
@@ -2322,6 +2704,7 @@ class WarehouseManagerService {
   /// Warehouse's own sent invitations, so it can see status and avoid
   /// re-inviting a farmer it's already reached out to.
   static Future<List<Map<String,dynamic>>> getSentInvitations({String? status}) async {
+    await ensureFreshToken();
     final uri = Uri.parse('$_base/api/farmers/warehouse/invitations/'
         '${status != null ? "?status=$status" : ""}');
     final r = await http.get(uri, headers: _authHdrs).timeout(const Duration(seconds: 20));
@@ -2341,8 +2724,7 @@ class WarehouseManagerService {
       body: jsonEncode({'phone_number': phoneNumber, 'password': password}),
     ).timeout(const Duration(seconds: 20));
     final j = _parseResponse(r);
-    final token = (j['data'] as Map<String,dynamic>?)?['access'];
-    if (token is String) _token = token;
+    await _captureTokens(j);
     return j;
   }
 
@@ -2352,7 +2734,7 @@ class WarehouseManagerService {
         Uri.parse('$_base/api/farmers/warehouse/inventory/'),
         headers: _authHdrs)
         .timeout(const Duration(seconds: 20));
-    final j = jsonDecode(r.body);
+    final j = normalizeEnvelope(jsonDecode(r.body));
     if (j is Map && j['data'] is List) return (j['data'] as List).cast();
     if (j is List) return j.cast();
     return [];
@@ -2410,6 +2792,7 @@ class WarehouseManagerService {
 
   /// GET /api/farmers/warehouse/racks/
   static Future<List<Map<String, dynamic>>> getRacks() async {
+    await ensureFreshToken();
     final r = await http.get(
       Uri.parse('$_base/api/farmers/warehouse/racks/'),
       headers: _authHdrs,
@@ -2426,16 +2809,17 @@ class WarehouseManagerService {
 
   /// GET /api/farmers/warehouse/bookings/
   static Future<List<Map<String, dynamic>>> getBookings() async {
+    await ensureFreshToken();
     final r = await http.get(
       Uri.parse('$_base/api/farmers/warehouse/bookings/'),
       headers: _authHdrs,
     ).timeout(const Duration(seconds: 20));
     final j = _parseResponse(r);
-    final data = j['data'];
+    final data = j['data'] ?? j['results'];
     if (data is List) {
-      return data
-          .map((e) => Map<String, dynamic>.from(e as Map))
-          .toList();
+      final rows = data.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      await Future.wait(rows.map((row) => ApiService._repairBookingBatch(row, warehouse: true)));
+      return rows;
     }
     return [];
   }
@@ -2569,6 +2953,7 @@ class WarehouseManagerService {
   /// Tries /received/ first (correct endpoint), then ?role=provider,
   /// then the plain endpoint as final fallback.
   static Future<List<Map<String,dynamic>>> getVehicleBookings() async {
+    await ensureFreshToken();
     List<Map<String,dynamic>> parseList(dynamic j) {
       if (j is List) {
         return j.map((e) => Map<String,dynamic>.from(e as Map)).toList();
@@ -2628,6 +3013,7 @@ class WarehouseManagerService {
   /// Used as a fallback in the notification-based booking display to resolve
   /// real booking IDs for the /decision/ endpoint.
   static Future<List<Map<String,dynamic>>> getRawVehicleBookings() async {
+    await ensureFreshToken();
     try {
       final r = await http.get(
         Uri.parse('$_base/api/farmers/vehicle-bookings/'),
@@ -2655,6 +3041,7 @@ class WarehouseManagerService {
     required String status,
     String providerNote = '',
   }) async {
+    await ensureFreshToken();
     final r = await http.patch(
       Uri.parse('$_base/api/farmers/vehicle-bookings/$bookingId/decision/'),
       headers: _authHdrs,
@@ -2669,6 +3056,7 @@ class WarehouseManagerService {
   /// GET /api/farmers/notifications/  (uses warehouse token) — VEHICLE
   /// booking notifications only.
   static Future<List<Map<String,dynamic>>> getVehicleNotifications() async {
+    await ensureFreshToken();
     final r = await http.get(
       Uri.parse('$_base/api/farmers/notifications/'),
       headers: _authHdrs,
@@ -2684,6 +3072,7 @@ class WarehouseManagerService {
   /// — RACK/warehouse booking notifications. A separate feed from vehicle
   /// notifications — must be fetched independently.
   static Future<List<Map<String,dynamic>>> getRackNotifications() async {
+    await ensureFreshToken();
     final r = await http.get(
       Uri.parse('$_base/api/farmers/notifications/rack-bookings/'),
       headers: _authHdrs,
@@ -2701,6 +3090,7 @@ class WarehouseManagerService {
   /// requests, quotes, accepts, rejects, and cancellations never showed up
   /// for a warehouse manager at all.
   static Future<List<Map<String,dynamic>>> getNotifications() async {
+    await ensureFreshToken();
     final results = await Future.wait([
       getVehicleNotifications().catchError((_) => <Map<String,dynamic>>[]),
       getRackNotifications().catchError((_) => <Map<String,dynamic>>[]),
@@ -2801,6 +3191,7 @@ class WarehouseManagerService {
 
   /// GET /api/farmers/warehouse/all-bookings/
   static Future<List<Map<String,dynamic>>> getAllBookings() async {
+    await ensureFreshToken();
     final r = await http.get(Uri.parse('$_base/api/farmers/warehouse/all-bookings/'), headers: _authHdrs).timeout(const Duration(seconds: 15));
     if (r.statusCode >= 400) throw Exception('HTTP ${r.statusCode}');
     final body = r.body.trim(); if (body.isEmpty) return [];
@@ -2811,6 +3202,7 @@ class WarehouseManagerService {
 
   /// GET /api/farmers/warehouse/farmers/
   static Future<List<Map<String,dynamic>>> getWarehouseFarmers() async {
+    await ensureFreshToken();
     final r = await http.get(Uri.parse('$_base/api/farmers/warehouse/farmers/'), headers: _authHdrs).timeout(const Duration(seconds: 15));
     if (r.statusCode >= 400) throw Exception('HTTP ${r.statusCode}');
     final body = r.body.trim(); if (body.isEmpty) return [];
@@ -2819,8 +3211,62 @@ class WarehouseManagerService {
     return (list ?? []).map((e) => Map<String,dynamic>.from(e as Map)).toList();
   }
 
+  /// GET /api/farmers/warehouse/all-farmers/ — warehouse-authorized
+  /// directory of all growers. Keep pagination and tolerate the documented
+  /// `data` envelope plus DRF's `results` envelope.
+  static Future<List<Map<String, dynamic>>> getFarmerDirectory() async {
+    await ensureFreshToken();
+    final out = <Map<String, dynamic>>[];
+    try {
+      var url = '$_base/api/farmers/warehouse/all-farmers/?page_size=100';
+      for (var page = 0; page < 100 && url.isNotEmpty; page++) {
+        final r = await http.get(Uri.parse(url), headers: _authHdrs)
+            .timeout(const Duration(seconds: 60));
+        if (r.statusCode != 200) {
+          dev.log('warehouse/all-farmers -> HTTP ${r.statusCode}: ${r.body}');
+          throw Exception('Could not load farmer directory (HTTP ${r.statusCode}).');
+        }
+        final decoded = jsonDecode(r.body.trim());
+        final j = normalizeEnvelope(decoded);
+        List? items;
+        if (j is List) {
+          items = j;
+        } else if (j is Map && j['data'] is List) {
+          items = j['data'] as List;
+        } else if (j is Map && j['results'] is List) {
+          items = j['results'] as List;
+        }
+        if (items == null) {
+          throw Exception('Farmer directory returned an unexpected response format.');
+        }
+        out.addAll(items.whereType<Map>().map((e) => Map<String, dynamic>.from(e)));
+        final next = j is Map ? j['next'] : null;
+        if (next is String && next.isNotEmpty) {
+          // Django may return an absolute `next` URL using its internal host
+          // (for example localhost:8005 behind a proxy). Keep pagination on
+          // the configured API host so authenticated requests never switch
+          // from the current local/ngrok backend to another origin.
+          final resolved = Uri.parse(url).resolveUri(Uri.parse(next));
+          final apiBase = Uri.parse(_base);
+          url = apiBase.replace(
+            path: resolved.path,
+            query: resolved.hasQuery ? resolved.query : null,
+            fragment: null,
+          ).toString();
+        } else {
+          url = '';
+        }
+      }
+    } catch (err) {
+      dev.log('warehouse/all-farmers failed: $err');
+      rethrow;
+    }
+    return out;
+  }
+
   /// POST /api/farmers/warehouse/bookings/<id>/decision/ (enhanced with confirmed_price)
   static Future<Map<String,dynamic>> decideRackBookingEnhanced({required int bookingId, required String action, String ownerNote = '', double? confirmedPrice}) async {
+    await ensureFreshToken();
     final body = <String,dynamic>{'action': action, 'owner_note': ownerNote, if (confirmedPrice != null && action == 'accept') 'confirmed_price': confirmedPrice};
     final r = await http.post(Uri.parse('$_base/api/farmers/warehouse/bookings/$bookingId/decision/'), headers: _authHdrs, body: jsonEncode(body)).timeout(const Duration(seconds: 20));
     return _parseResponse(r);
@@ -2835,6 +3281,7 @@ class WarehouseManagerService {
     double?         discountedPrice,
     String          priceNote = '',
   }) async {
+    await ensureFreshToken();
     final body = <String,dynamic>{
       'original_price': originalPrice,
       if (discountedPrice != null) 'discounted_price': discountedPrice,
@@ -2855,6 +3302,7 @@ class WarehouseManagerService {
     double?         discountedPrice,
     String          priceNote = '',
   }) async {
+    await ensureFreshToken();
     final body = <String,dynamic>{
       'original_price': originalPrice,
       if (discountedPrice != null) 'discounted_price': discountedPrice,
@@ -2867,7 +3315,22 @@ class WarehouseManagerService {
     return _parseResponse(r);
   }
 
-  static void logout() => _token = null;
+  static Future<void> logout() async {
+    final access = _token;
+    final refresh = _refreshTok;
+    await clearWarehouseSession();
+    try {
+      if (refresh != null && access != null) {
+        await http.post(
+          Uri.parse('$_base/api/farmers/logout/'),
+          headers: {..._hdrs, 'Authorization': 'Bearer $access'},
+          body: jsonEncode({'refresh': refresh}),
+        ).timeout(const Duration(seconds: 10));
+      }
+    } catch (_) {
+      // Local session is already cleared if the backend is offline.
+    }
+  }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -2876,104 +3339,182 @@ class WarehouseManagerService {
 class WholesalerService {
   static String get _base => AppEnv.apiBaseUrl;
   static String? _token;
+  static String? _refreshToken;
+  static String? get token => _token;
 
   static Map<String,String> get _hdrs => {
-    'Content-Type': 'application/json',
-    'Accept':       'application/json',
+    'Content-Type': 'application/json', 'Accept': 'application/json',
+    if (_base.contains('ngrok-free.dev') || _base.contains('ngrok.io')) 'ngrok-skip-browser-warning': 'true',
   };
   static Map<String,String> get _authHdrs => {
-    'Content-Type':  'application/json',
-    'Accept':        'application/json',
-    if (_token != null) 'Authorization': 'Bearer $_token',
+    ..._hdrs,
+    if (_token != null && _token!.isNotEmpty) 'Authorization': 'Bearer $_token',
   };
 
-  /// GET /api/farmers/crop-types/ — returns [{id, name}, ...]
+  static Future<void> _saveTokens(dynamic payload) async {
+    if (payload is! Map) return;
+    final access = payload['access'];
+    final refresh = payload['refresh'];
+    if (access is String && access.isNotEmpty) _token = access;
+    if (refresh is String && refresh.isNotEmpty) _refreshToken = refresh;
+    if (_token != null) {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('wholesaler_access_token', _token!);
+      if (_refreshToken != null) await prefs.setString('wholesaler_refresh_token', _refreshToken!);
+    }
+  }
+
+  static Future<bool> restoreSession() async {
+    if (_token != null && _token!.isNotEmpty) return true;
+    final prefs = await SharedPreferences.getInstance();
+    _token = prefs.getString('wholesaler_access_token');
+    _refreshToken = prefs.getString('wholesaler_refresh_token');
+    return _token != null && _token!.isNotEmpty;
+  }
+
+  static Future<void> logout() async {
+    _token = null; _refreshToken = null;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove('wholesaler_access_token');
+    await prefs.remove('wholesaler_refresh_token');
+  }
+
+  static bool _expiresSoon() {
+    try {
+      final parts = _token!.split('.');
+      if (parts.length != 3) return false;
+      final payload = jsonDecode(utf8.decode(base64Url.decode(base64Url.normalize(parts[1]))));
+      final exp = payload is Map ? payload['exp'] : null;
+      return exp is num && DateTime.now().millisecondsSinceEpoch ~/ 1000 >= exp.toInt() - 60;
+    } catch (_) { return false; }
+  }
+
+  static Future<void> ensureFreshToken() async {
+    await restoreSession();
+    if (_refreshToken == null || !_expiresSoon()) return;
+    try {
+      final r = await http.post(Uri.parse('$_base/api/farmers/token/refresh/'), headers: _hdrs,
+        body: jsonEncode({'refresh': _refreshToken})).timeout(const Duration(seconds: 15));
+      if (r.statusCode == 200) {
+        final j = jsonDecode(r.body);
+        if (j is Map) {
+          if (j['access'] is String) _token = j['access'];
+          if (j['refresh'] is String) _refreshToken = j['refresh'];
+          final prefs = await SharedPreferences.getInstance();
+          if (_token != null) await prefs.setString('wholesaler_access_token', _token!);
+          if (_refreshToken != null) await prefs.setString('wholesaler_refresh_token', _refreshToken!);
+        }
+      }
+    } catch (_) {}
+  }
+
+  static dynamic _decode(http.Response r, String fallback) {
+    dynamic j;
+    try { j = jsonDecode(r.body); } catch (_) { j = null; }
+    if (r.statusCode < 200 || r.statusCode >= 300) {
+      final msg = j is Map ? (j['detail'] ?? j['error'] ?? j['message'])?.toString() : null;
+      throw Exception(msg?.isNotEmpty == true ? msg : '$fallback (HTTP ${r.statusCode})');
+    }
+    return j;
+  }
+
+  static List<Map<String,dynamic>> _list(dynamic decoded, String key, String fallback) {
+    dynamic rows = decoded;
+    for (var i = 0; i < 4 && rows is Map; i++) {
+      rows = rows['data'] ?? rows['results'] ?? rows[key] ?? rows['items'];
+    }
+    if (rows is! List) throw Exception('$fallback: unexpected response format.');
+    return rows.whereType<Map>().map((e) => Map<String,dynamic>.from(e)).toList();
+  }
+
   static Future<List<Map<String,dynamic>>> getCropTypes() async {
-    final r = await http.get(
-        Uri.parse('$_base/api/farmers/crop-types/'),
-        headers: {'Accept': 'application/json'})
-        .timeout(const Duration(seconds: 15));
-    final j = jsonDecode(r.body);
-    if (j is List) return j.cast();
-    return [];
+    final r = await http.get(Uri.parse('$_base/api/farmers/crop-types/'), headers: _hdrs).timeout(const Duration(seconds: 15));
+    final j = _decode(r, 'Could not load crop types');
+    // Backend contract: this endpoint returns a raw array [{id, name}].
+    final rows = j is List ? j : _list(j, 'crop_types', 'Could not load crop types');
+    return rows.whereType<Map>().map((e) {
+      final m = Map<String,dynamic>.from(e); final raw = m['id'] ?? m['crop_type_id'];
+      final id = raw is num ? raw.toInt() : int.tryParse('$raw');
+      final name = (m['name'] ?? m['crop_name'] ?? '').toString().trim();
+      return <String,dynamic>{...m, if (id != null) 'id': id, 'name': name};
+    }).where((e) => e['id'] is int && (e['name'] as String).isNotEmpty).toList();
   }
 
-  /// POST /api/farmers/wholesaler/register/
-  static Future<Map<String,dynamic>> register({
-    required String username,
-    required String fullName,
-    required String businessName,
-    required String phone,
-    required String email,
-    required String password,
-    required String city,
-    required String licenseNumber,
-    required List<int> cropInterestIds,  // INTEGER ids from crop-types API
-    String gstNumber = '',
-  }) async {
-    final r = await http.post(
-      Uri.parse('$_base/api/farmers/wholesaler/register/'),
-      headers: _hdrs,
-      body: jsonEncode({
-        'username':        username,
-        'password':        password,
-        'full_name':       fullName,
-        'business_name':   businessName,
-        'city':            city,
-        'phone':           phone,
-        'email':           email,
-        'license_number':  licenseNumber,
-        'gst_number':      gstNumber,
-        'crop_interests':  cropInterestIds,
-      }),
-    ).timeout(const Duration(seconds: 20));
-    final j = jsonDecode(r.body) as Map<String,dynamic>;
-    final token = (j['data'] as Map<String,dynamic>?)?['access'];
-    if (token is String) _token = token;
-    return j;
+  static Future<Map<String,dynamic>> register({required String username, required String fullName,
+    required String businessName, required String phone, required String email, required String password,
+    required String city, required String licenseNumber, required List<int> cropInterestIds, String gstNumber = ''}) async {
+    final r = await http.post(Uri.parse('$_base/api/farmers/wholesaler/register/'), headers: _hdrs,
+      body: jsonEncode({'username':username,'password':password,'full_name':fullName,'business_name':businessName,
+        'city':city,'phone':phone,'email':email,'license_number':licenseNumber,'gst_number':gstNumber,'crop_interests':cropInterestIds}))
+      .timeout(const Duration(seconds: 20));
+    final j = _decode(r, 'Wholesaler registration failed');
+    if (j is Map) { final d = j['data'] is Map ? j['data'] : j; await _saveTokens(d); return Map<String,dynamic>.from(j); }
+    throw Exception('Registration returned an unexpected response.');
   }
 
-  /// POST /api/farmers/wholesaler/login/
-  static Future<Map<String,dynamic>> login({
-    required String username,
-    required String password,
-  }) async {
-    final r = await http.post(
-      Uri.parse('$_base/api/farmers/wholesaler/login/'),
-      headers: _hdrs,
-      body: jsonEncode({'username': username, 'password': password}),
-    ).timeout(const Duration(seconds: 20));
-    final j = jsonDecode(r.body) as Map<String,dynamic>;
-    final token = (j['data'] as Map<String,dynamic>?)?['access'];
-    if (token is String) _token = token;
-    return j;
+  static Future<Map<String,dynamic>> login({required String username, required String password}) async {
+    final r = await http.post(Uri.parse('$_base/api/farmers/wholesaler/login/'), headers: _hdrs,
+      body: jsonEncode({'username':username,'password':password})).timeout(const Duration(seconds: 20));
+    final j = _decode(r, 'Wholesaler login failed');
+    if (j is Map) { final d = j['data'] is Map ? j['data'] : j; await _saveTokens(d); return Map<String,dynamic>.from(j); }
+    throw Exception('Login returned an unexpected response.');
   }
 
-  /// GET /api/farmers/wholesaler/farmers/
-  static Future<List<Map<String,dynamic>>> getFarmerListings() async {
-    final r = await http.get(
-        Uri.parse('$_base/api/farmers/wholesaler/farmers/'),
-        headers: _authHdrs)
-        .timeout(const Duration(seconds: 20));
-    final j = jsonDecode(r.body);
-    if (j is Map && j['data'] is List) return (j['data'] as List).cast();
-    if (j is List) return j.cast();
-    return [];
+  static Future<List<Map<String,dynamic>>> _getList(String path, String key, String label) async {
+    await ensureFreshToken();
+    final r = await http.get(Uri.parse('$_base$path'), headers: _authHdrs).timeout(const Duration(seconds: 20));
+    return _list(_decode(r, label), key, label);
+  }
+  static Future<List<Map<String,dynamic>>> getFarmerListings() => _getList('/api/farmers/wholesaler/farmers/', 'farmers', 'Could not load farmers');
+  static Future<List<Map<String,dynamic>>> getWarehouses() => _getList('/api/farmers/wholesaler/warehouses/', 'warehouses', 'Could not load warehouses');
+  static Future<List<Map<String,dynamic>>> getOrders() => _getList('/api/farmers/wholesaler/orders/', 'orders', 'Could not load orders');
+  static Future<List<Map<String,dynamic>>> getAvailableCrops() => _getList('/api/farmers/wholesaler/crops/', 'crops', 'Could not load crops');
+
+  static Future<List<Map<String,dynamic>>> getInventory({String crop = ''}) async {
+    await ensureFreshToken();
+    final params = <String,String>{'page_size':'100'};
+    if (crop.trim().isNotEmpty) params['crop'] = crop.trim();
+    final uri = Uri.parse('$_base/api/farmers/wholesaler/inventory/').replace(queryParameters: params);
+    final r = await http.get(uri, headers: _authHdrs).timeout(const Duration(seconds: 20));
+    return _list(_decode(r, 'Could not load warehouse crop inventory'), 'inventory', 'Could not load warehouse crop inventory');
   }
 
-  /// GET /api/farmers/wholesaler/crops/
-  static Future<List<Map<String,dynamic>>> getAvailableCrops() async {
-    final r = await http.get(
-        Uri.parse('$_base/api/farmers/wholesaler/crops/'),
-        headers: _authHdrs)
-        .timeout(const Duration(seconds: 20));
-    final j = jsonDecode(r.body);
-    if (j is Map && j['data'] is List) return (j['data'] as List).cast();
-    if (j is List) return j.cast();
-    return [];
+  static Future<Map<String,dynamic>> getDashboard() async {
+    await ensureFreshToken();
+    final r = await http.get(Uri.parse('$_base/api/farmers/wholesaler/dashboard/'), headers: _authHdrs).timeout(const Duration(seconds: 20));
+    final j = _decode(r, 'Could not load wholesaler dashboard');
+    if (j is! Map) throw Exception('Dashboard returned an unexpected response.');
+    final d = j['data'] is Map ? j['data'] : j;
+    return Map<String,dynamic>.from(d as Map);
   }
 
-  static void logout() => _token = null;
+  static Future<Map<String,dynamic>> getOrderDetail(int id) async {
+    await ensureFreshToken();
+    final r = await http.get(Uri.parse('$_base/api/farmers/wholesaler/orders/$id/'), headers: _authHdrs).timeout(const Duration(seconds: 20));
+    final j = _decode(r, 'Could not load order details');
+    if (j is Map) return Map<String,dynamic>.from(j['data'] is Map ? j['data'] : j);
+    throw Exception('Order details returned an unexpected response.');
+  }
+
+  static Future<Map<String,dynamic>> updateOrder(int id, Map<String,dynamic> changes) async {
+    await ensureFreshToken();
+    final r = await http.patch(Uri.parse('$_base/api/farmers/wholesaler/orders/$id/'), headers: _authHdrs,
+      body: jsonEncode(changes)).timeout(const Duration(seconds: 20));
+    final j = _decode(r, 'Could not update order');
+    if (j is Map) return Map<String,dynamic>.from(j['data'] is Map ? j['data'] : j);
+    throw Exception('Order update returned an unexpected response.');
+  }
+
+  static Future<Map<String,dynamic>> createOrder({required int warehouseId, required String batchId,
+    required double quantity, required String unit, required double offerPrice}) async {
+    await ensureFreshToken();
+    final r = await http.post(Uri.parse('$_base/api/farmers/wholesaler/orders/'), headers: _authHdrs,
+      body: jsonEncode({'warehouse_id':warehouseId,'batch_id':batchId,'quantity':quantity,'unit':unit,'offer_price':offerPrice}))
+      .timeout(const Duration(seconds: 20));
+    final j = _decode(r, 'Could not create order');
+    if (j is Map) return Map<String,dynamic>.from(j);
+    throw Exception('Order creation returned an unexpected response.');
+  }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -2983,16 +3524,45 @@ class TransportService {
   static String get _base => AppEnv.apiBaseUrl;
   static String? _token;
   static String? _refresh;
+  /// Public accessor — e.g. for the shipment-tracking action sheets
+  /// (quality-check / pickup), which need to know which bearer token to
+  /// submit a transport-recorded event with.
+  static String? get token => _token;
 
   static Map<String,String> get _hdrs => {
     'Content-Type': 'application/json',
     'Accept':       'application/json',
+    if (_base.contains('ngrok-free.dev') || _base.contains('ngrok.io'))
+      'ngrok-skip-browser-warning': 'true',
   };
   static Map<String,String> get _authHdrs => {
     'Content-Type':  'application/json',
     'Accept':        'application/json',
+    if (_base.contains('ngrok-free.dev') || _base.contains('ngrok.io'))
+      'ngrok-skip-browser-warning': 'true',
     if (_token != null) 'Authorization': 'Bearer $_token',
   };
+
+  static Map<String, dynamic> _normalizeProfile(dynamic raw) {
+    if (raw is! Map) return <String, dynamic>{};
+    final profile = Map<String, dynamic>.from(raw);
+    for (final key in ['user', 'driver', 'transport', 'vehicle']) {
+      final nested = profile[key];
+      if (nested is Map) {
+        for (final entry in Map<String, dynamic>.from(nested).entries) {
+          if (profile[entry.key] == null) profile[entry.key] = entry.value;
+        }
+      }
+    }
+    final vehicles = profile['vehicles'];
+    if (vehicles is List && vehicles.isNotEmpty && vehicles.first is Map) {
+      final primaryVehicle = Map<String, dynamic>.from(vehicles.first as Map);
+      for (final entry in primaryVehicle.entries) {
+        if (profile[entry.key] == null) profile[entry.key] = entry.value;
+      }
+    }
+    return profile;
+  }
 
   /// POST /api/transport/register/
   static Future<Map<String,dynamic>> register({
@@ -3005,6 +3575,8 @@ class TransportService {
     required String licenseNumber,
     required String vehicleNumber,
     required String vehicleCategory,
+    String vehicleName = '',
+    num? capacity,
   }) async {
     final r = await http.post(
       Uri.parse('$_base/api/transport/register/'),
@@ -3015,13 +3587,34 @@ class TransportService {
         'name':             name,
         'location':         location,
         'phone':            phone,
+        'phone_number':     phone,
         'email':            email,
         'license_number':   licenseNumber,
         'vehicle_number':   vehicleNumber,
         'vehicle_category': vehicleCategory,
+        if (vehicleName.trim().isNotEmpty) 'vehicle_name': vehicleName.trim(),
+        if (capacity != null) 'capacity': capacity,
+        'vehicles': [
+          {
+            'vehicle_number': vehicleNumber,
+            'vehicle_category': vehicleCategory,
+            if (vehicleName.trim().isNotEmpty) 'vehicle_name': vehicleName.trim(),
+            if (capacity != null) 'capacity': capacity,
+          }
+        ],
       }),
     ).timeout(const Duration(seconds: 20));
-    final j = jsonDecode(r.body) as Map<String,dynamic>;
+    dynamic decoded;
+    try { decoded = jsonDecode(r.body); } catch (_) { decoded = null; }
+    if (r.statusCode < 200 || r.statusCode >= 300 || decoded is! Map) {
+      final message = decoded is Map
+          ? (decoded['error'] ?? decoded['detail'] ?? decoded['message'])?.toString()
+          : null;
+      throw Exception(message?.isNotEmpty == true
+          ? message
+          : 'Transport registration failed (HTTP ${r.statusCode}).');
+    }
+    final j = Map<String, dynamic>.from(decoded);
     _cacheTokens(j);
     return j;
   }
@@ -3038,7 +3631,9 @@ class TransportService {
       headers: _hdrs,
       body: jsonEncode({'username': credential, 'password': password}),
     ).timeout(const Duration(seconds: 20));
-    var j = jsonDecode(r.body) as Map<String,dynamic>;
+    dynamic decoded;
+    try { decoded = jsonDecode(r.body); } catch (_) { decoded = null; }
+    var j = decoded is Map ? Map<String, dynamic>.from(decoded) : <String, dynamic>{};
 
     // If invalid credentials and looks like a phone number, retry with phone_number field
     final failed = j['success'] == false ||
@@ -3048,12 +3643,24 @@ class TransportService {
       r = await http.post(
         Uri.parse('$_base/api/transport/login/'),
         headers: _hdrs,
-        body: jsonEncode({'phone_number': credential, 'password': password}),
+        body: jsonEncode({
+          'phone_number': credential,
+          'phone': credential,
+          'password': password,
+        }),
       ).timeout(const Duration(seconds: 20));
-      j = jsonDecode(r.body) as Map<String,dynamic>;
+      decoded = null;
+      try { decoded = jsonDecode(r.body); } catch (_) {}
+      j = decoded is Map ? Map<String, dynamic>.from(decoded) : <String, dynamic>{};
     }
 
     _cacheTokens(j);
+    if (r.statusCode < 200 || r.statusCode >= 300 || _token == null || _token!.isEmpty) {
+      final message = j['error'] ?? j['detail'] ?? j['message'];
+      throw Exception(message?.toString().isNotEmpty == true
+          ? message.toString()
+          : 'Transport login failed (HTTP ${r.statusCode}). Check username and password.');
+    }
     return j;
   }
 
@@ -3063,18 +3670,127 @@ class TransportService {
         Uri.parse('$_base/api/transport/profile/'),
         headers: _authHdrs)
         .timeout(const Duration(seconds: 20));
-    final j = jsonDecode(r.body) as Map<String,dynamic>;
-    return (j['data'] as Map<String,dynamic>?) ?? j;
+    dynamic j;
+    try { j = jsonDecode(r.body); } catch (_) { j = null; }
+    if (r.statusCode >= 400) {
+      final message = j is Map
+          ? (j['error'] ?? j['detail'] ?? j['message'])?.toString()
+          : null;
+      throw Exception(message?.isNotEmpty == true
+          ? message
+          : 'Could not load transport profile (HTTP ${r.statusCode}).');
+    }
+    if (j is! Map) return <String, dynamic>{};
+    dynamic profile = j['data'] ?? j['profile'] ?? j;
+    if (profile is Map && profile['profile'] is Map) {
+      profile = profile['profile'];
+    }
+    return _normalizeProfile(profile);
   }
 
   /// PATCH /api/transport/profile/
   static Future<Map<String,dynamic>> updateProfile(Map<String,dynamic> fields) async {
+    final payload = <String, dynamic>{...fields};
+    if (fields.containsKey('vehicle_number')) {
+      payload['vehicles'] = [
+        {
+          'vehicle_number': fields['vehicle_number'],
+          if (fields['vehicle_category'] != null)
+            'vehicle_category': fields['vehicle_category'],
+          if (fields['vehicle_name'] != null) 'vehicle_name': fields['vehicle_name'],
+          if (fields['capacity'] != null) 'capacity': fields['capacity'],
+        }
+      ];
+    }
     final r = await http.patch(
       Uri.parse('$_base/api/transport/profile/'),
       headers: _authHdrs,
-      body: jsonEncode(fields),
+      body: jsonEncode(payload),
     ).timeout(const Duration(seconds: 20));
-    return jsonDecode(r.body) as Map<String,dynamic>;
+    dynamic j;
+    try { j = jsonDecode(r.body); } catch (_) { j = null; }
+    if (r.statusCode >= 400) {
+      final message = j is Map
+          ? (j['error'] ?? j['detail'] ?? j['message'])?.toString()
+          : null;
+      throw Exception(message?.isNotEmpty == true
+          ? message
+          : 'Could not update transport profile (HTTP ${r.statusCode}).');
+    }
+    if (j is! Map) return <String, dynamic>{};
+    dynamic profile = j['data'] ?? j['profile'] ?? j;
+    if (profile is Map && profile['profile'] is Map) {
+      profile = profile['profile'];
+    }
+    return _normalizeProfile(profile);
+  }
+
+  /// GET /api/farmers/transport/my-jobs/ — jobs assigned to this driver.
+  static Future<List<Map<String, dynamic>>> getMyJobs() async {
+    final r = await http.get(
+      Uri.parse('$_base/api/farmers/transport/my-jobs/'),
+      headers: _authHdrs,
+    ).timeout(const Duration(seconds: 20));
+    dynamic body;
+    try {
+      body = jsonDecode(r.body);
+    } catch (_) {
+      body = null;
+    }
+    if (r.statusCode >= 400) {
+      final message = body is Map
+          ? (body['error'] ?? body['detail'] ?? body['message'])?.toString()
+          : null;
+      throw Exception(message?.isNotEmpty == true
+          ? message
+          : 'Could not load transport jobs (HTTP ${r.statusCode}).');
+    }
+    if (body is List) {
+      return body.whereType<Map>()
+          .map((row) => Map<String, dynamic>.from(row)).toList();
+    }
+    if (body is Map) {
+      dynamic rows = body['data'] ?? body['results'] ?? body['jobs'];
+      if (rows is Map) rows = rows['data'] ?? rows['results'] ?? rows['jobs'];
+      if (rows is List) {
+        return rows.whereType<Map>()
+            .map((row) => Map<String, dynamic>.from(row)).toList();
+      }
+    }
+    return [];
+  }
+
+  /// POST /api/farmers/vehicle-availability/ for a logged-in transport driver.
+  /// The backend resolves the driver's vehicle from the transport JWT.
+  static Future<Map<String, dynamic>> setDriverVehicleAvailability({
+    required String status,
+    required String availableDate,
+    required String availableFrom,
+    required String availableTo,
+    required String vehicleNumber,
+  }) async {
+    final r = await http.post(
+      Uri.parse('$_base/api/farmers/vehicle-availability/'),
+      headers: _authHdrs,
+      body: jsonEncode({
+        'status': status,
+        'available_date': availableDate,
+        'available_from': availableFrom,
+        'available_to': availableTo,
+        'vehicle_number': vehicleNumber,
+      }),
+    ).timeout(const Duration(seconds: 20));
+    dynamic body;
+    try { body = jsonDecode(r.body); } catch (_) { body = null; }
+    if (r.statusCode < 200 || r.statusCode >= 300) {
+      final message = body is Map
+          ? (body['error'] ?? body['detail'] ?? body['message'])?.toString()
+          : null;
+      throw Exception(message?.isNotEmpty == true
+          ? message
+          : 'Could not update vehicle availability (HTTP ${r.statusCode}).');
+    }
+    return body is Map ? Map<String, dynamic>.from(body) : <String, dynamic>{};
   }
 
   /// POST /api/farmers/token/refresh/
@@ -3104,8 +3820,13 @@ class TransportService {
   }
 
   static void _cacheTokens(Map<String,dynamic> j) {
-    final data = j['data'] as Map<String,dynamic>?;
-    _token   = data?['access']  as String? ?? j['access']  as String?;
-    _refresh = data?['refresh'] as String? ?? j['refresh'] as String?;
+    dynamic data = j['data'] ?? j['tokens'] ?? j['auth'];
+    if (data is Map && data['data'] is Map) data = data['data'];
+    if (data is Map && data['tokens'] is Map) data = data['tokens'];
+    final tokenMap = data is Map ? data : j;
+    _token = (tokenMap['access'] ?? tokenMap['access_token'] ??
+        j['access'] ?? j['access_token'])?.toString();
+    _refresh = (tokenMap['refresh'] ?? tokenMap['refresh_token'] ??
+        j['refresh'] ?? j['refresh_token'])?.toString();
   }
 }

@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as dev;
 import 'dart:math' as math;
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:flutter_map/flutter_map.dart';
 import 'package:http/http.dart' as http;
@@ -231,7 +230,7 @@ class SoilMoistureApi {
     http.Response r;
     try {
       r = await http
-          .get(preferred, headers: const {'Accept': 'application/json'})
+          .get(preferred, headers: AppEnv.jsonHeaders())
           .timeout(const Duration(seconds: 30));
     } catch (e) {
       // If preferred endpoint fails at network level, try legacy endpoint once.
@@ -287,7 +286,7 @@ class SoilMoistureApi {
     late http.Response r;
     try {
       r = await http
-          .get(uri, headers: const {'Accept': 'application/json'})
+          .get(uri, headers: AppEnv.jsonHeaders())
           .timeout(const Duration(seconds: 30));
     } catch (e) {
       throw SoilMoistureApiException('Network error: $e');
@@ -549,11 +548,7 @@ class PlotLayerApi {
   static bool hasWarmCache(String plotName, [String? endDate]) =>
       hasFarmStatusCache(plotName, endDate);
 
-  static const _acceptJson = {'Accept': 'application/json'};
-  static const _jsonHeaders = {
-    'Accept':       'application/json',
-    'Content-Type': 'application/json',
-  };
+  static Map<String, String> get _acceptJson => AppEnv.jsonHeaders();
 
   /// FastAPI declares plot_name as a Query param → must be in the URL.
   /// The server rejects GET (405) but accepts POST with query params in URL.
@@ -710,7 +705,7 @@ class EtComputeApi {
     );
 
     final r = await http
-        .post(uri, headers: const {'Accept': 'application/json'})
+        .post(uri, headers: AppEnv.jsonHeaders())
         .timeout(const Duration(seconds: 30));
 
     if (r.statusCode != 200) {
@@ -794,7 +789,7 @@ class WaterRemainApi {
         .replace(queryParameters: {'plot_name': p});
     try {
       final r = await http
-          .get(preferred, headers: const {'Accept': 'application/json'})
+          .get(preferred, headers: AppEnv.jsonHeaders())
           .timeout(const Duration(seconds: 60));
       if (r.statusCode == 404 || r.statusCode == 405) {
         return _fetchLegacy(p);
@@ -829,7 +824,7 @@ class WaterRemainApi {
         .replace(queryParameters: {'plot_name': p});
     try {
       final r = await http
-          .get(uri, headers: const {'Accept': 'application/json'})
+          .get(uri, headers: AppEnv.jsonHeaders())
           .timeout(const Duration(seconds: 60));
       if (r.statusCode != 200) {
         throw WaterRemainApiException('HTTP ${r.statusCode}: ${r.body}');
@@ -989,7 +984,7 @@ class PixelStatusApi {
           Uri.parse('$baseUrl/pixel-status').replace(queryParameters: params);
       try {
         final r = await http
-            .get(uri, headers: const {'Accept': 'application/json'})
+            .get(uri, headers: AppEnv.jsonHeaders())
             .timeout(const Duration(seconds: 60));
 
         if (r.statusCode != 200) {
@@ -1056,7 +1051,7 @@ class PixelStatusApi {
       }
       try {
         final r = await http
-            .get(uri, headers: const {'Accept': 'application/json'})
+            .get(uri, headers: AppEnv.jsonHeaders())
             .timeout(timeout);
         if (r.statusCode == 502 || r.statusCode == 503 || r.statusCode == 504) {
           lastError = PixelStatusApiException(
@@ -1383,7 +1378,7 @@ class NdviPerPixelApi {
       if (attempt > 0) await Future.delayed(const Duration(seconds: 8));
       try {
         final r = await http
-            .get(uri, headers: const {'Accept': 'application/json'})
+            .get(uri, headers: AppEnv.jsonHeaders())
             .timeout(timeout);
         if (r.statusCode == 502 || r.statusCode == 503 || r.statusCode == 504) {
           lastError = NdviPerPixelApiException(
@@ -1568,7 +1563,7 @@ class NdmiPerPixelApi {
       if (attempt > 0) await Future.delayed(const Duration(seconds: 8));
       try {
         final r = await http
-            .get(uri, headers: const {'Accept': 'application/json'})
+            .get(uri, headers: AppEnv.jsonHeaders())
             .timeout(timeout);
         if (r.statusCode == 502 || r.statusCode == 503 || r.statusCode == 504) {
           lastError = NdmiPerPixelApiException(

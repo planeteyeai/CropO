@@ -37,6 +37,7 @@ enum AppNotificationType {
   youtubeVideo,  // modeled, not yet generated — see note above
   dailyMorning,  // backend daily push — see notifications/API.txt
   dailyNight,    // backend daily push — see notifications/API.txt
+  diary,         // farm diary reminder from GET /api/notifications/
   other,
 }
 
@@ -51,6 +52,7 @@ extension AppNotificationTypeX on AppNotificationType {
       case AppNotificationType.youtubeVideo:      return '▶️';
       case AppNotificationType.dailyMorning:      return '☀️';
       case AppNotificationType.dailyNight:        return '🌙';
+      case AppNotificationType.diary:             return '📔';
       case AppNotificationType.other:             return '🔔';
     }
   }
@@ -60,6 +62,11 @@ extension AppNotificationTypeX on AppNotificationType {
 /// "booking_accepted", "quote_requested", "rejected") onto our type enum.
 AppNotificationType _typeFromBackend(String raw) {
   final t = raw.toLowerCase();
+  // Checked first: 'farmer_declined_quote' and 'invitation_declined' would
+  // otherwise be caught by the 'quot' / 'accept'-style rules below (a
+  // farmer DECLINING a quote was shown to the warehouse as "Quotation
+  // received").
+  if (t.contains('declin')) return AppNotificationType.bookingRejected;
   if (t.contains('accept')) return AppNotificationType.bookingAccepted;
   if (t.contains('reject') || t.contains('cancel')) return AppNotificationType.bookingRejected;
   if (t.contains('quot') || t.contains('price')) return AppNotificationType.quotationReceived;
@@ -75,6 +82,9 @@ class AppNotification {
   final bool read;
   final int? backendId; // non-null for notifications sourced from the real API — needed to mark them read there
   final String? source; // 'vehicle' or 'rack' — which endpoint this came from (they're independent id spaces)
+  final String? screen;
+  final String? diaryEntryId;
+  final String? diaryDate;
 
   const AppNotification({
     required this.id,
@@ -85,11 +95,18 @@ class AppNotification {
     this.read = false,
     this.backendId,
     this.source,
+    this.screen,
+    this.diaryEntryId,
+    this.diaryDate,
   });
+
+  bool get opensDiary =>
+      screen == 'diary' || type == AppNotificationType.diary;
 
   AppNotification copyWith({bool? read}) => AppNotification(
     id: id, type: type, title: title, body: body, timestamp: timestamp,
     read: read ?? this.read, backendId: backendId, source: source,
+    screen: screen, diaryEntryId: diaryEntryId, diaryDate: diaryDate,
   );
 
   Map<String, dynamic> toJson() => {
@@ -141,11 +158,14 @@ class AppNotification {
   /// these from the vehicle/rack backend feed above when routing
   /// mark-as-read calls to the right endpoint.
   factory AppNotification.fromDailyPush(BackendNotification b) {
-    final type = switch (b.type) {
-      'daily_morning' => AppNotificationType.dailyMorning,
-      'daily_night'   => AppNotificationType.dailyNight,
-      _               => AppNotificationType.other,
-    };
+    final type = b.isDiary
+        ? AppNotificationType.diary
+        : switch (b.type) {
+            'daily_morning' => AppNotificationType.dailyMorning,
+            'daily_night'   => AppNotificationType.dailyNight,
+            'diary'         => AppNotificationType.diary,
+            _               => AppNotificationType.other,
+          };
     return AppNotification(
       id: 'daily_push_${b.id}',
       type: type,
@@ -155,6 +175,9 @@ class AppNotification {
       read: b.isRead,
       backendId: b.id,
       source: 'daily_push',
+      screen: b.screen.isEmpty ? null : b.screen,
+      diaryEntryId: b.diaryEntryId,
+      diaryDate: b.date,
     );
   }
 

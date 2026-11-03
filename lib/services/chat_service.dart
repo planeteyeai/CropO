@@ -56,8 +56,10 @@ class ChatRoom {
   });
 
   factory ChatRoom.fromJson(Map<String, dynamic> j) => ChatRoom(
-        id: (j['id'] as num?)?.toInt() ?? 0,
-        bookingId: (j['booking_id'] as num?)?.toInt() ?? 0,
+        id: int.tryParse((j['id'] ?? j['room_id'] ?? '').toString()) ?? 0,
+        bookingId: int.tryParse(
+                (j['booking_id'] ?? j['booking'] ?? '').toString()) ??
+            0,
         bookingStatus: j['booking_status']?.toString() ?? '',
         farmerName: j['farmer_name']?.toString() ?? '',
         farmerRole: j['farmer_role']?.toString() ?? 'farmer',
@@ -104,9 +106,8 @@ class ChatMessagePage {
 }
 
 /// Result of resolving a booking's chat room. `error` is only set for a
-/// genuine failure (network/timeout/5xx/401) — a clean 404 ("not a
-/// participant, or booking not accepted") comes back as room == null with
-/// no error, since that's an expected, non-broken state.
+/// Backend outcomes stay distinct: 404 is no room, 403 is forbidden, and
+/// 409 means the booking has not been accepted yet.
 class RoomLookupResult {
   final ChatRoom? room;
   final String? error;
@@ -126,6 +127,14 @@ class SendMessageResult {
 class ChatService {
   static String get _base => AppEnv.apiBaseUrl;
 
+  /// Flutter Web requests to the ngrok tunnel must carry this on the actual
+  /// request as well as preflight, otherwise ngrok may return its warning page.
+  static Map<String, String> _requestHeaders(Map<String, String> headers) => {
+        ...headers,
+        if (_base.contains('ngrok-free.dev') || _base.contains('ngrok.io'))
+          'ngrok-skip-browser-warning': 'true',
+      };
+
   static Map<String, dynamic>? _tryDecode(http.Response r) {
     final body = r.body.trim();
     if (body.isEmpty) return null;
@@ -135,6 +144,20 @@ class ChatService {
     } catch (_) {
       return null;
     }
+  }
+
+  // API deployments have used both the standard {data: {...}} envelope and
+  // a direct room object (or {room: {...}}). Normalize these shapes at the
+  // boundary so the UI does not turn a successful HTTP 200 into a fake
+  // connection error.
+  static Map<String, dynamic>? _roomPayload(Map<String, dynamic>? json) {
+    if (json == null) return null;
+    for (final key in ['data', 'room', 'result']) {
+      final value = json[key];
+      if (value is Map) return Map<String, dynamic>.from(value);
+    }
+    if (json.containsKey('id') || json.containsKey('room_id')) return json;
+    return null;
   }
 
   /// GET /api/chat/rooms/?page=&page_size=
@@ -147,11 +170,11 @@ class ChatService {
       final uri = Uri.parse('$_base/api/chat/rooms/').replace(
           queryParameters: {'page': '$page', 'page_size': '$pageSize'});
       final r = await http
-          .get(uri, headers: authHeaders)
+          .get(uri, headers: _requestHeaders(authHeaders))
           .timeout(const Duration(seconds: 20));
       final j = _tryDecode(r);
       if (r.statusCode != 200 || j == null) return [];
-      final data = j['data'];
+      final data = j['data'] ?? j['results'] ?? j['rooms'];
       if (data is! List) return [];
       return data
           .whereType<Map>()
@@ -173,14 +196,23 @@ class ChatService {
     try {
       final uri = Uri.parse('$_base/api/chat/rooms/by-booking/$bookingId/');
       final r = await http
-          .get(uri, headers: authHeaders)
-          .timeout(const Duration(seconds: 20));
-      if (r.statusCode == 404) return const RoomLookupResult();
+          .get(uri, headers: _requestHeaders(authHeaders))
+          // Farmer dashboard startup can overlap this request with many API
+          // calls; allow time for a cold backend response behind ngrok.
+          .timeout(const Duration(seconds: 60));
+      if (r.statusCode == 404) {
+        return const RoomLookupResult(error: 'Chat room not found for this booking.');
+      }
+      if (r.statusCode == 403) {
+        return const RoomLookupResult(error: 'You are not allowed to access this booking chat.');
+      }
+      if (r.statusCode == 409) {
+        return const RoomLookupResult(error: 'Chat is available after the warehouse accepts the booking.');
+      }
       final j = _tryDecode(r);
-      if (r.statusCode == 200 && j != null && j['data'] is Map) {
-        return RoomLookupResult(
-            room: ChatRoom.fromJson(
-                Map<String, dynamic>.from(j['data'] as Map)));
+      final room = _roomPayload(j);
+      if (r.statusCode == 200 && room != null) {
+        return RoomLookupResult(room: ChatRoom.fromJson(room));
       }
       final msg = j?['message']?.toString();
       return RoomLookupResult(
@@ -200,11 +232,12 @@ class ChatService {
     try {
       final uri = Uri.parse('$_base/api/chat/rooms/$roomId/');
       final r = await http
-          .get(uri, headers: authHeaders)
+          .get(uri, headers: _requestHeaders(authHeaders))
           .timeout(const Duration(seconds: 20));
       final j = _tryDecode(r);
-      if (r.statusCode != 200 || j == null || j['data'] is! Map) return null;
-      return ChatRoom.fromJson(Map<String, dynamic>.from(j['data'] as Map));
+      final room = _roomPayload(j);
+      if (r.statusCode != 200 || room == null) return null;
+      return ChatRoom.fromJson(room);
     } catch (e) {
       dev.log('💬 getRoomById threw: $e');
       return null;
@@ -227,13 +260,13 @@ class ChatService {
       final uri = Uri.parse('$_base/api/chat/rooms/$roomId/messages/')
           .replace(queryParameters: {'page': '$page', 'page_size': '$pageSize'});
       final r = await http
-          .get(uri, headers: authHeaders)
+          .get(uri, headers: _requestHeaders(authHeaders))
           .timeout(const Duration(seconds: 20));
       final j = _tryDecode(r);
       if (r.statusCode != 200 || j == null) {
         return const ChatMessagePage(messages: [], count: 0);
       }
-      final data = j['data'];
+      final data = j['data'] ?? j['results'] ?? j['messages'];
       final count = (j['count'] as num?)?.toInt() ?? 0;
       if (data is! List) return ChatMessagePage(messages: const [], count: count);
       final messages = data
@@ -258,7 +291,8 @@ class ChatService {
       final uri = Uri.parse('$_base/api/chat/rooms/$roomId/messages/');
       final r = await http
           .post(uri,
-              headers: {...authHeaders, 'Content-Type': 'application/json'},
+              headers: _requestHeaders(
+                  {...authHeaders, 'Content-Type': 'application/json'}),
               body: jsonEncode({'content': content}))
           .timeout(const Duration(seconds: 20));
       final j = _tryDecode(r);
@@ -304,7 +338,7 @@ class ChatService {
             if (isRead != null) 'is_read': '$isRead',
           });
       final r = await http
-          .get(uri, headers: authHeaders)
+          .get(uri, headers: _requestHeaders(authHeaders))
           .timeout(const Duration(seconds: 20));
       final j = _tryDecode(r);
       if (r.statusCode != 200 || j == null || j['data'] is! List) return [];
@@ -326,7 +360,10 @@ class ChatService {
     try {
       final uri = Uri.parse('$_base/api/chat/notifications/$notificationId/read/');
       final r = await http
-          .post(uri, headers: {...authHeaders, 'Content-Type': 'application/json'}, body: '{}')
+        .post(uri,
+            headers: _requestHeaders(
+                {...authHeaders, 'Content-Type': 'application/json'}),
+            body: '{}')
           .timeout(const Duration(seconds: 20));
       return r.statusCode == 200;
     } catch (e) {

@@ -83,6 +83,11 @@ class PhotoUploadService {
         return 'Vehicles';
       case 'farmer_profile':
         return 'Farmer';
+      case 'shipment_quality':
+        // POST /api/farmers/blockchain/shipments/quality-check/ expects
+        // s3_key values rooted at "ShipmentQuality/..." — transport or
+        // warehouse users upload here before saving the quality-check.
+        return 'ShipmentQuality';
       default:
         return 'Warehouse';
     }
@@ -93,7 +98,12 @@ class PhotoUploadService {
   /// immediate preview), or the real error message on failure — including
   /// the documented case where the backend's AWS credentials aren't
   /// configured and the file never reaches S3 at all (HTTP 503).
-  static Future<UploadResult> upload(XFile file, {required String purpose}) async {
+  ///
+  /// [bearerTokenOverride], when given, always wins over the purpose-based
+  /// default below — needed for purposes like 'shipment_quality' that can
+  /// legitimately be uploaded by more than one role (transport OR
+  /// warehouse), so the caller must say which token to authenticate with.
+  static Future<UploadResult> upload(XFile file, {required String purpose, String? bearerTokenOverride}) async {
     try {
       final bytes = await file.readAsBytes();
       final name = file.name.isNotEmpty ? file.name : '$purpose.jpg';
@@ -103,9 +113,8 @@ class PhotoUploadService {
       final res = await WarehouseManagerService.uploadDocument(
         bytes: Uint8List.fromList(bytes), fileName: name, contentType: contentType,
         folder: _folderFor(purpose),
-        bearerTokenOverride: (purpose == 'farmer_profile')
-            ? ApiService.accessToken
-            : null);
+        bearerTokenOverride: bearerTokenOverride ??
+            ((purpose == 'farmer_profile') ? ApiService.accessToken : null));
 
       final ok = res['success'] as bool? ?? (res['s3_key'] != null);
       if (ok && res['s3_key'] is String) {

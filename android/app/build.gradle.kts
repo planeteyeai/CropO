@@ -18,6 +18,7 @@ if (keyPropertiesFile.exists()) {
 
 android {
     namespace = "com.cropeye.app"
+    // Google Play: updates must target Android 16 (API 36)+.
     compileSdk = 36
     ndkVersion = "28.2.13676358"
 
@@ -53,6 +54,8 @@ android {
         applicationId = "com.cropeye.app"
         minSdk = 24
         targetSdk = 36
+        // Keep these explicit so Play Console sees API 36 even if a plugin
+        // defaults lower — the merged app manifest uses this value.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
         multiDexEnabled = true

@@ -352,9 +352,9 @@ class _VirtualJoystickState extends State<_VirtualJoystick> {
   Offset _knobOffset = Offset.zero;
 
   void _updateFromLocal(Offset local) {
-    final center = const Offset(_baseRadius, _baseRadius);
+    const center = Offset(_baseRadius, _baseRadius);
     var delta = local - center;
-    final maxDist = _baseRadius - _knobRadius * 0.4;
+    const maxDist = _baseRadius - _knobRadius * 0.4;
     if (delta.distance > maxDist) {
       delta = Offset.fromDirection(delta.direction, maxDist);
     }

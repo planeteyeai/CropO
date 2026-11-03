@@ -35,14 +35,14 @@ class CurrentPlanCard extends StatelessWidget {
             begin: Alignment.topLeft, end: Alignment.bottomRight),
         borderRadius: BorderRadius.circular(20),
       ),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const TX("🌱 You're using Cropo Free",
+      child: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        TX("🌱 You're using Cropo Free",
             style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 16)),
-        const SizedBox(height: 6),
-        const TX('5 essential tools available',
+        SizedBox(height: 6),
+        TX('5 essential tools available',
             style: TextStyle(color: Colors.white70, fontSize: 12.5)),
-        const SizedBox(height: 14),
-        const TX('Unlock 5+ farming tools with Basic',
+        SizedBox(height: 14),
+        TX('Unlock 5+ farming tools with Basic',
             style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700)),
       ]),
     );

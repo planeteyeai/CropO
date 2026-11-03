@@ -1,9 +1,9 @@
-import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter/material.dart';
 import 'package:razorpay_flutter/razorpay_flutter.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../constants/app_constants.dart' show AppColors;
+import '../services/api_service.dart';
 import '../services/subscription_service.dart';
-import '../services/analytics_service.dart';
 import '../widgets/subscription/current_plan_card.dart';
 import '../widgets/subscription/plan_celebration_overlay.dart';
 import 'my_features_screen.dart';
@@ -12,24 +12,11 @@ import '../widgets/tx.dart';
 // ═══════════════════════════════════════════════════════════════════════════
 //  PAYWALL SCREEN
 //
-//  Full plan-selection + Razorpay checkout + verification flow, per the
-//  Cropo Payment backend guide. Razorpay LIVE mode — real money moves.
-//  There is no test-card path here; a real UPI handle or card is needed
-//  to actually complete a payment.
-//
-//  Flow this screen implements end-to-end:
-//    tap Pay → confirm real-money dialog → POST /create-order/ →
-//    open Razorpay Checkout → on SDK success → POST /verify/ →
-//    GET /me/ → pop(true)
-//
-//  A feature is only ever unlocked once /verify/ succeeds — never from
-//  the Razorpay SDK's own success callback alone, since that only means
-//  the payment sheet closed without error, not that the backend has
-//  actually validated and activated anything. Prices are never
-//  hardcoded here — every ₹ shown comes straight from GET /plans/, and
-//  the exact paise amount charged comes straight from POST
-//  /create-order/'s response, so a backend-side price change (e.g. a
-//  discounted ₹1 Standard for testing) is reflected automatically.
+//  Premium monthly / annual Razorpay checkout. Unlock happens only after
+//  POST /api/subscriptions/verify/ then GET /me/. The SDK success callback
+//  never unlocks features by itself. Prices come from GET /plans/; the
+//  charged paise amount comes from create-order. The only purchasable
+//  plan_code is premium.
 // ═══════════════════════════════════════════════════════════════════════════
 
 enum _Billing { monthly, annual }
@@ -41,8 +28,9 @@ class PaywallScreen extends StatefulWidget {
   /// Human-readable name of the feature that triggered this paywall, if
   /// any — shown as a short "why am I here" line at the top.
   final String? featureLabel;
+  final bool embedded;
 
-  const PaywallScreen({super.key, this.requiredPlan, this.featureLabel});
+  const PaywallScreen({super.key, this.requiredPlan, this.featureLabel, this.embedded = false});
 
   @override
   State<PaywallScreen> createState() => _PaywallScreenState();
@@ -79,10 +67,6 @@ class _PaywallScreenState extends State<PaywallScreen> {
   @override
   void initState() {
     super.initState();
-    // Track paywall screen view
-    AnalyticsService.logScreenView(screenName: 'paywall');
-    AnalyticsService.logFeatureOpen(featureName: 'subscription');
-    
     _razorpay = Razorpay();
     _razorpay.on(Razorpay.EVENT_PAYMENT_SUCCESS, _onPaymentSuccess);
     _razorpay.on(Razorpay.EVENT_PAYMENT_ERROR, _onPaymentError);
@@ -97,26 +81,53 @@ class _PaywallScreenState extends State<PaywallScreen> {
   }
 
   Future<void> _loadPlans() async {
-    setState(() { _loadingPlans = true; _loadError = null; });
+    final cached = SubscriptionService.cachedPlans;
+    if (cached != null && cached.isNotEmpty) {
+      _plans = cached;
+      _loadingPlans = false;
+    } else {
+      _loadingPlans = true;
+      _loadError = null;
+    }
+    if (mounted) setState(() {});
     try {
-      final plans = await SubscriptionService.fetchPlans();
+      final plans = await SubscriptionService.fetchPlans(force: cached == null);
       if (!mounted) return;
       setState(() { _plans = plans; _loadingPlans = false; });
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _loadError = e is SubscriptionApiException ? e.message : 'Could not load plans.';
+        if (_plans.isEmpty) {
+          _loadError = e is SubscriptionApiException ? e.message : 'Could not load plans.';
+        }
         _loadingPlans = false;
       });
     }
   }
 
+  Future<({String phone, String email})> _prefill() async {
+    var phone = '';
+    var email = '';
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      phone = prefs.getString('phone_number') ?? '';
+    } catch (_) {}
+    try {
+      final profile = await ApiService.getFarmerProfile();
+      final fromProfile = profile?['phone_number'] ?? profile?['phone'] ?? profile?['mobile'];
+      if (fromProfile != null && fromProfile.toString().trim().isNotEmpty) {
+        phone = fromProfile.toString().trim();
+      }
+      final fromEmail = profile?['email'];
+      if (fromEmail != null && fromEmail.toString().trim().isNotEmpty) {
+        email = fromEmail.toString().trim();
+      }
+    } catch (_) {}
+    return (phone: phone, email: email);
+  }
+
   Future<void> _startPayment(SubscriptionPlan plan) async {
-    // The backend now starts trials automatically — never purchased via
-    // Razorpay, so this only ever handles real Basic/Standard/Premium
-    // subscriptions. plan_code should never be "trial" here; guard it
-    // rather than silently allow a call the backend no longer supports.
-    assert(!plan.isTrial, 'Trial is backend-started automatically — never call _startPayment for it.');
+    if (plan.code != 'premium' || plan.isTrial || plan.isFree) return;
     final billingStr = _billing == _Billing.monthly ? 'monthly' : 'annual';
     final price = _billing == _Billing.monthly ? plan.priceMonthly : plan.priceAnnual;
 
@@ -151,31 +162,31 @@ class _PaywallScreenState extends State<PaywallScreen> {
 
     setState(() { _paying = true; _payingPlanCode = plan.code; _verifyError = null; _paymentStep = 1; });
     try {
-      debugPrint('[Paywall] Step 1/4 — calling POST /create-order/ for plan=${plan.code} billing=$billingStr');
+      debugPrint('[Paywall] Step 1/4 — calling POST /create-order/ for plan=premium billing=$billingStr');
       final order = await SubscriptionService.createOrder(
-        planCode: plan.code,
+        planCode: 'premium',
         billing: billingStr,
       );
-      _lastPlanCode = order.planCode;
-      _lastBilling = order.billing;
+      _lastPlanCode = 'premium';
+      _lastBilling = order.billing.isNotEmpty ? order.billing : billingStr;
       debugPrint('[Paywall] Step 1/4 OK — order_id=${order.razorpayOrderId} '
           'key_id=${order.razorpayKeyId} amount=${order.amountPaise} '
           'cached plan_code=$_lastPlanCode billing=$_lastBilling');
       if (!mounted) return;
       setState(() => _paymentStep = 2);
 
+      final prefill = await _prefill();
+      if (!mounted) return;
       final options = {
-        // Always the live key_id the backend just handed back for this
-        // order — never a hardcoded rzp_test_/rzp_live_ string here.
         'key': order.razorpayKeyId,
         'amount': order.amountPaise,
         'currency': order.currency,
         'name': 'Cropo',
-        'description': '${plan.name} $billingStr',
+        'description': 'Premium $billingStr',
         'order_id': order.razorpayOrderId,
-        'prefill': const {
-          'contact': '',
-          'email': '',
+        'prefill': {
+          'contact': prefill.phone,
+          'email': prefill.email,
         },
       };
       debugPrint('[Paywall] Step 2/4 — opening Razorpay checkout with options: $options');
@@ -237,35 +248,10 @@ class _PaywallScreenState extends State<PaywallScreen> {
         billing: _lastBilling!,
       );
       debugPrint('[Paywall] Step 3/4 OK — /verify/ succeeded, unlocked_features=$unlocked');
-      
-      // Track successful subscription start
-      final plan = _plans.firstWhere(
-        (p) => p.code == _lastPlanCode,
-        orElse: () => SubscriptionPlan(code: _lastPlanCode!, name: _lastPlanCode!,
-            priceMonthly: 0, priceAnnual: 0, currency: 'INR', features: const []),
-      );
-      
-      await AnalyticsService.logSubscriptionStart(
-        planName: plan.name,
-        value: (_lastBilling == 'monthly' ? plan.priceMonthly : plan.priceAnnual).toDouble(),
-        duration: _lastBilling ?? 'monthly',
-      );
-      
-      await AnalyticsService.logPurchase(
-        transactionId: response.paymentId ?? 'unknown',
-        value: (_lastBilling == 'monthly' ? plan.priceMonthly : plan.priceAnnual).toDouble(),
-        items: [{
-          'item_id': plan.code,
-          'item_name': plan.name,
-          'quantity': 1,
-          'price': (_lastBilling == 'monthly' ? plan.priceMonthly : plan.priceAnnual).toDouble(),
-        }],
-      );
-      
       // Per the guide: re-fetch /me/ after verify rather than trusting
       // unlocked_features alone as the final word.
       debugPrint('[Paywall] Step 4/4 — calling GET /me/');
-      await SubscriptionService.fetchMe();
+      await SubscriptionService.fetchMe(force: true);
       debugPrint('[Paywall] Step 4/4 OK — cachedFeatures now: ${SubscriptionService.cachedFeatures}');
       if (!mounted) return;
       final planName = _plans.firstWhere(
@@ -293,14 +279,6 @@ class _PaywallScreenState extends State<PaywallScreen> {
 
   void _onPaymentError(PaymentFailureResponse response) {
     debugPrint('[Paywall] onPaymentError FIRED — code=${response.code} message=${response.message}');
-    
-    // Track payment failure
-    AnalyticsService.logFeatureError(
-      featureName: 'subscription_payment',
-      errorType: 'payment_failed',
-      errorMessage: 'Razorpay error: ${response.code} - ${response.message}',
-    );
-    
     setState(() { _paying = false; _payingPlanCode = null; _paymentStep = 0; });
     // Razorpay's own SDK error code 2 is a user-initiated cancel. The
     // backend guide says a cancel should leave the feature locked with
@@ -330,7 +308,7 @@ class _PaywallScreenState extends State<PaywallScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.background,
-      appBar: AppBar(
+      appBar: widget.embedded ? null : AppBar(
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
         title: const TX('Upgrade Plan'),
@@ -474,7 +452,7 @@ class _PaywallScreenState extends State<PaywallScreen> {
             const Icon(Icons.lock_outline_rounded, color: AppColors.primary, size: 20),
             const SizedBox(width: 10),
             Expanded(
-              child: TX('${widget.featureLabel} needs a paid plan to unlock.',
+              child: TX('${widget.featureLabel} needs Premium to unlock.',
                   style: const TextStyle(fontSize: 13, color: AppColors.textMedium)),
             ),
           ]),
@@ -513,21 +491,16 @@ class _PaywallScreenState extends State<PaywallScreen> {
           ]),
         ),
 
-      // Free and Trial each already have their own dedicated moment
-      // elsewhere (Free is the account's default state, Trial gets its
-      // own card above when eligible) — this comparison list is
-      // specifically the three paid plans a farmer is actually choosing
-      // between.
-      for (final plan in _plans.where((p) => !p.isFree && !p.isTrial)) _buildPlanCard(plan),
+      for (final plan in _plans.where((p) => p.code == 'premium')) _buildPlanCard(plan),
 
       const SizedBox(height: 12),
-      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Icon(Icons.info_outline_rounded, size: 14, color: AppColors.textLight),
-        const SizedBox(width: 6),
-        const Expanded(
+      const Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Icon(Icons.info_outline_rounded, size: 14, color: AppColors.textLight),
+        SizedBox(width: 6),
+        Expanded(
           child: TX(
-            'Live payments — this charges a real UPI handle or card via Razorpay. '
-            'There is no test-card mode here.',
+            'Payment is charged via Razorpay. Features unlock only after '
+            'the server verifies the payment — cancelling leaves everything locked.',
             style: TextStyle(fontSize: 11, color: AppColors.textLight),
           ),
         ),
@@ -571,9 +544,8 @@ class _PaywallScreenState extends State<PaywallScreen> {
   Widget _buildPlanCard(SubscriptionPlan plan) {
     final isFree = plan.code == 'free';
     final isPremium = plan.code == 'premium';
-    final isMostPopular = plan.code == 'standard';
     final price = _billing == _Billing.monthly ? plan.priceMonthly : plan.priceAnnual;
-    final isRecommended = widget.requiredPlan != null && widget.requiredPlan == plan.code;
+    final isRecommended = paywallPlanCode(widget.requiredPlan) == plan.code;
     final isPayingThis = _paying && _payingPlanCode == plan.code;
     final alreadyOnThis = SubscriptionService.cachedPlan?.code == plan.code;
     final isExpanded = _expandedPlans.contains(plan.code);
@@ -604,8 +576,8 @@ class _PaywallScreenState extends State<PaywallScreen> {
             begin: Alignment.topLeft, end: Alignment.bottomRight),
         borderRadius: BorderRadius.circular(20),
         border: Border.all(
-            color: (isRecommended || isMostPopular || isPremium) ? theme.base : theme.base.withOpacity(0.35),
-            width: isRecommended || isMostPopular || isPremium ? 1.8 : 1.2),
+            color: (isRecommended || isPremium) ? theme.base : theme.base.withOpacity(0.35),
+            width: isRecommended || isPremium ? 1.8 : 1.2),
         boxShadow: [BoxShadow(color: theme.base.withOpacity(0.12), blurRadius: 14, offset: const Offset(0, 4))],
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -615,16 +587,7 @@ class _PaywallScreenState extends State<PaywallScreen> {
             child: TX(isPremium ? '${plan.name} · Precision Farming' : plan.name,
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: theme.deep)),
           ),
-          if (isMostPopular)
-            Container(
-              margin: const EdgeInsets.only(left: 6),
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              decoration: BoxDecoration(
-                  color: theme.base.withOpacity(0.18), borderRadius: BorderRadius.circular(10)),
-              child: TX('⭐ MOST POPULAR',
-                  style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: theme.deep)),
-            ),
-          if (isRecommended && !isMostPopular)
+          if (isRecommended)
             Container(
               margin: const EdgeInsets.only(left: 6),
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -709,15 +672,9 @@ class _PaywallScreenState extends State<PaywallScreen> {
   Widget _fitReasoningBlock(SubscriptionPlan plan, PlanTheme theme) {
     String good = '';
     String notGood = '';
-    if (plan.code == 'basic') {
-      good = 'You mainly need the field essentials — irrigation tracking, field score, and market prices — without paying for AI features you may not use yet.';
-      notGood = 'You rely on AI chatbot advice or need pest/disease scanning — those start on Standard.';
-    } else if (plan.code == 'standard') {
-      good = 'You want day-to-day AI help — the chatbot, pest & disease detection, NPK guidance — plus live prices and storage booking. The most complete plan for active, regular farm management.';
-      notGood = 'You only check in occasionally and the basics are enough, or you specifically need CROPO CAM fruit counting and satellite pixel-layer maps — those are Premium-only.';
-    } else if (plan.code == 'premium') {
-      good = 'You want the full picture — CROPO CAM fruit counting, water/pest satellite layer maps, and 3D farm visualization — on top of everything in Standard. Best value on larger or higher-value plots where precision data pays for itself.';
-      notGood = "You're managing a small plot casually — Standard likely covers what you need at a lower cost.";
+    if (plan.code == 'premium') {
+      good = 'You want the full picture — AI chatbot, pest scanning, irrigation, farm reports, fruit counting, and satellite layer maps.';
+      notGood = "You only need weather, diary, and today's plan — those stay free.";
     }
     if (good.isEmpty) return const SizedBox.shrink();
     return Container(
@@ -768,7 +725,7 @@ class _PaywallScreenState extends State<PaywallScreen> {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             TX(
               featureLabel(featureCode),
-              style: TextStyle(
+              style: const TextStyle(
                 fontSize: 12.5,
                 color: AppColors.textDark,
                 fontWeight: FontWeight.w700,

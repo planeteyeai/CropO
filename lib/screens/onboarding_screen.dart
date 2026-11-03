@@ -1,9 +1,6 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
-import '../constants/app_constants.dart';
 import '../services/api_service.dart';
-import '../services/analytics_service.dart';
-import 'face_auth_screen.dart';
 import 'warehouse_manager_screen.dart';
 import 'wholesaler_screen.dart';
 import 'logistics_screen.dart';
@@ -48,9 +45,6 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   @override
   void initState() {
     super.initState();
-    // Track screen view
-    AnalyticsService.logScreenView(screenName: 'onboarding');
-    
     _panelCtrl = AnimationController(vsync: this,
         duration: const Duration(milliseconds: 420));
     _panelSlide = Tween<Offset>(begin: const Offset(0, 1), end: Offset.zero)
@@ -69,6 +63,15 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   }
 
   void _selectRole(_Role role) {
+    // Only Farmer login is live. Warehouse / Wholesaler / Logistics show
+    // an under-maintenance sheet until those modules launch.
+    if (role == _Role.warehouse ||
+        role == _Role.wholesaler ||
+        role == _Role.logistics) {
+      _showUnderMaintenance(role);
+      return;
+    }
+
     if (_selected == role) {
       // Deselect
       _panelCtrl.reverse();
@@ -84,6 +87,21 @@ class _OnboardingScreenState extends State<OnboardingScreen>
         _bgCtrl.forward(from: 0.5);
       }
     }
+  }
+
+  void _showUnderMaintenance(_Role role) {
+    final label = switch (role) {
+      _Role.warehouse => 'Warehouse',
+      _Role.wholesaler => 'Wholesaler',
+      _Role.logistics => 'Transport',
+      _Role.farmer || _Role.none => 'This module',
+    };
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => _UnderMaintenanceSheet(roleLabel: label),
+    );
   }
 
   String get _gifAsset {
@@ -640,8 +658,10 @@ class _RoleBottomSheetState extends State<_RoleBottomSheet> {
     try {
       await widget.onLogin(phone, pass);
     } catch (e) {
-      if (mounted) setState(() { _loading = false;
+      if (mounted) {
+        setState(() { _loading = false;
         _error = ApiService.friendlyError(e); });
+      }
     }
   }
 
@@ -851,4 +871,90 @@ class _OPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_OPainter old) => false;
+}
+
+/// Shown when Warehouse / Wholesaler / Transport is tapped — farmer-only
+/// login is live; these roles stay closed until launch.
+class _UnderMaintenanceSheet extends StatelessWidget {
+  final String roleLabel;
+
+  const _UnderMaintenanceSheet({required this.roleLabel});
+
+  @override
+  Widget build(BuildContext context) {
+    final bottom = MediaQuery.paddingOf(context).bottom;
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+      padding: EdgeInsets.fromLTRB(20, 12, 20, 16 + bottom),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(28),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x330277BD),
+            blurRadius: 24,
+            offset: Offset(0, 8),
+          ),
+        ],
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 42,
+            height: 4,
+            margin: const EdgeInsets.only(bottom: 14),
+            decoration: BoxDecoration(
+              color: const Color(0xFFB0BEC5),
+              borderRadius: BorderRadius.circular(99),
+            ),
+          ),
+          Image.asset(
+            'assets/images/under_maintenance.png',
+            height: 210,
+            fit: BoxFit.contain,
+          ),
+          const SizedBox(height: 12),
+          const TX(
+            'Under maintenance',
+            style: TextStyle(
+              fontSize: 22,
+              fontWeight: FontWeight.w900,
+              color: Color(0xFF01579B),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            '$roleLabel will start soon.\nWe are polishing this experience — check back shortly.',
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 14.5,
+              height: 1.4,
+              fontWeight: FontWeight.w600,
+              color: Color(0xFF546E7A),
+            ),
+          ),
+          const SizedBox(height: 18),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton(
+              onPressed: () => Navigator.of(context).pop(),
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFF0277BD),
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+              child: const TX(
+                'Got it',
+                style: TextStyle(fontWeight: FontWeight.w800),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

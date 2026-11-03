@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:convert';
 import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 import 'dart:developer' as dev;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -19,6 +20,9 @@ import 'screens/no_plots_screen.dart';
 import 'screens/face_auth_screen.dart';
 import 'screens/alert_feed_screen.dart';
 import 'screens/paywall_screen.dart';
+import 'screens/offers_screen.dart';
+import 'screens/day_diary_screen.dart';
+import 'widgets/offer_image.dart';
 import 'services/subscription_service.dart';
 import 'services/plot_api_prefetch.dart';
 import 'services/api_service.dart';
@@ -27,10 +31,7 @@ import 'services/streak_service.dart';
 import 'services/notification_service.dart';
 import 'services/translator.dart';
 import 'services/diary_service.dart';
-import 'widgets/asko_chatbot.dart';
 import 'widgets/crop_field_overlay.dart' show classifyCropFamily, CropFamily;
-import 'services/analytics_service.dart';
-import 'services/analytics_business_events.dart';
 
 import 'widgets/tx.dart';
 // Global locale notifier — persisted in SharedPreferences
@@ -81,11 +82,6 @@ Future<void> main() async {
     await Firebase.initializeApp(
       options: DefaultFirebaseOptions.currentPlatform,
     );
-    
-    // Initialize Analytics after Firebase is ready
-    await AnalyticsService.initialize();
-    await AnalyticsService.logAppFirstOpen();
-    
   } catch (e) {
     dev.log('Firebase.initializeApp failed (platform not configured?): $e');
   }
@@ -133,7 +129,6 @@ class CropEyeApp extends StatelessWidget {
       builder: (_, __) => MaterialApp(
       title: 'cropO',
       navigatorKey: _rootNavKey,
-      navigatorObservers: [AnalyticsService.observer],
       debugShowCheckedModeBanner: false,
       theme: AppTheme.theme,
       locale: locale,
@@ -181,101 +176,9 @@ class AppNavigator extends StatefulWidget {
 }
 
 class _AppNavigatorState extends State<AppNavigator> with WidgetsBindingObserver {
-  // Session tracking for engagement time
-  DateTime? _sessionStartTime;
-  
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addObserver(this);
-    _sessionStartTime = DateTime.now();
-    _tryRestoreSession();
-  }
-
-  @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    _trackEngagementTime();
-    super.dispose();
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    super.didChangeAppLifecycleState(state);
-    
-    switch (state) {
-      case AppLifecycleState.resumed:
-        _sessionStartTime = DateTime.now();
-        break;
-      case AppLifecycleState.paused:
-      case AppLifecycleState.inactive:
-      case AppLifecycleState.detached:
-      case AppLifecycleState.hidden:
-        _trackEngagementTime();
-        break;
-    }
-  }
-
-  Future<void> _trackEngagementTime() async {
-    if (_sessionStartTime != null) {
-      final engagementTime = DateTime.now().difference(_sessionStartTime!);
-      if (engagementTime.inSeconds > 5) { // Only track sessions longer than 5 seconds
-        await AnalyticsService.logEngagementTime(timeSpentMs: engagementTime.inMilliseconds);
-      }
-    }
-  }
-
-  /// Fetches farmer profile and sets state/district/village as Firebase
-  /// User Properties — called on every session restore so the Firebase
-  /// dashboard always shows accurate location segmentation.
-  Future<void> _restoreAnalyticsUserContext() async {
-    try {
-      await ApiService.restoreFarmerId();
-
-      String? state    = ApiService.farmState;
-      String? district = ApiService.farmDistrict;
-      String? village;
-      String? userId   = ApiService.farmerId?.toString();
-
-      // If missing, fetch fresh from profile API
-      if (state == null || state.isEmpty || district == null || district.isEmpty) {
-        final profile = await ApiService.getFarmerProfile();
-        if (profile != null) {
-          state    = profile['state']?.toString()
-                  ?? profile['location_info']?['state']?.toString();
-          district = profile['district']?.toString()
-                  ?? profile['location_info']?['district']?.toString();
-          village  = profile['village']?.toString()
-                  ?? profile['location_info']?['village']?.toString();
-          userId   = profile['id']?.toString()
-                  ?? profile['farmer_id']?.toString()
-                  ?? userId;
-
-          if (state != null && district != null) {
-            await ApiService.saveFarmLocation(district: district, state: state);
-          }
-        }
-      }
-
-      // Push to Firebase — sets user_state, user_district, user_village
-      // as User Properties visible in Firebase Analytics dashboard
-      await AnalyticsService.initialize(
-        userId: userId,
-        state: state,
-        district: district,
-        village: village,
-      );
-
-      dev.log('Analytics ✓ state=$state district=$district village=$village uid=$userId');
-    } catch (e) {
-      dev.log('_restoreAnalyticsUserContext error: $e');
-    }
-  }
-
-
+  AppView _view    = AppView.onboarding;
   bool _loading    = false;
   bool _isFirstTime = false;   // true only after fresh registration
-  AppView _view    = AppView.onboarding;
 
   List<FieldModel> _fields = [];
   String? _selectedFieldId;
@@ -287,6 +190,125 @@ class _AppNavigatorState extends State<AppNavigator> with WidgetsBindingObserver
   int _streak  = 0;
   int _longest = 0;
   bool _newDayOpen = false;
+  SubscriptionOffer? _openingOffer;
+  bool _openingPromotionShown = false;
+  bool _openingPromotionShowing = false;
+  Completer<void>? _openingPromotionCompletion;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    NotificationService.onOpenOffers = _openOffersFromNotification;
+    NotificationService.onOpenDiary = _openDiaryFromNotification;
+    NotificationService.onForegroundDiary = _showDiaryForegroundBanner;
+    SubscriptionService.requestLoginForOffers = _requestLoginForOffers;
+    unawaited(_loadOpeningOffer());
+    _tryRestoreSession();
+  }
+
+  @override
+  void dispose() {
+    if (NotificationService.onOpenOffers == _openOffersFromNotification) {
+      NotificationService.onOpenOffers = null;
+    }
+    if (NotificationService.onOpenDiary == _openDiaryFromNotification) {
+      NotificationService.onOpenDiary = null;
+    }
+    if (NotificationService.onForegroundDiary == _showDiaryForegroundBanner) {
+      NotificationService.onForegroundDiary = null;
+    }
+    if (SubscriptionService.requestLoginForOffers == _requestLoginForOffers) {
+      SubscriptionService.requestLoginForOffers = null;
+    }
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  void _requestLoginForOffers() {
+    if (!mounted) return;
+    setState(() => _view = AppView.onboarding);
+  }
+
+  void _openOffersFromNotification() {
+    if (!mounted) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final nav = _rootNavKey.currentState;
+      if (nav == null) return;
+      nav.push(MaterialPageRoute(
+        settings: const RouteSettings(name: '/offers'),
+        builder: (_) => const OffersScreen(),
+      ));
+    });
+  }
+
+  void _openDiaryFromNotification(DateTime date, String? entryId) {
+    if (!mounted) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final nav = _rootNavKey.currentState;
+      if (nav == null) return;
+      nav.push(MaterialPageRoute(
+        settings: const RouteSettings(name: '/diary'),
+        builder: (_) => DayDiaryScreen(
+          date: date,
+          highlightEntryId: entryId,
+        ),
+      ));
+    });
+  }
+
+  void _showDiaryForegroundBanner(
+      String title, String body, DateTime date, String? entryId) {
+    if (!mounted) return;
+    final ctx = _rootNavKey.currentContext;
+    if (ctx == null) return;
+    final messenger = ScaffoldMessenger.maybeOf(ctx);
+    if (messenger == null) return;
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(SnackBar(
+      duration: const Duration(seconds: 8),
+      behavior: SnackBarBehavior.floating,
+      content: Text(
+        [title, body].where((s) => s.trim().isNotEmpty).join('\n'),
+      ),
+      action: SnackBarAction(
+        label: 'Open',
+        onPressed: () => _openDiaryFromNotification(date, entryId),
+      ),
+    ));
+  }
+
+  void _maybeOpenPendingOffers() {
+    if (!SubscriptionService.openOffersAfterLogin) return;
+    SubscriptionService.openOffersAfterLogin = false;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      Navigator.of(context).push(MaterialPageRoute(
+        settings: const RouteSettings(name: '/offers'),
+        builder: (_) => const OffersScreen(),
+      ));
+    });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_loadOpeningOffer());
+      unawaited(NotificationService.instance.pollDiaryInbox());
+    }
+  }
+
+  Future<void> _loadOpeningOffer() async {
+    try {
+      OfferImageCache.clear();
+      final offers = await SubscriptionService.fetchOffers(force: true);
+      if (offers.isNotEmpty) await OfferImageCache.preload(offers.first);
+      if (!mounted) return;
+      setState(() => _openingOffer = offers.isEmpty ? null : offers.first);
+    } catch (_) {
+      // Offers are optional; an unavailable endpoint must not block startup.
+    }
+  }
 
   // On cold start: restore session from SharedPreferences.
   // RULES:
@@ -309,15 +331,9 @@ class _AppNavigatorState extends State<AppNavigator> with WidgetsBindingObserver
       return;
     }
 
-    // Token exists — restore analytics context (state/district/village) from prefs
-    // so every event from this point is properly location-enriched
-    await AnalyticsService.initialize();
-    await AnalyticsService.logSessionStart();
-    await AnalyticsService.logActiveUser();
-
-    // If state/district not yet in analytics prefs, fetch from profile API
-    // This ensures user properties are always set even after app reinstall
-    unawaited(_restoreAnalyticsUserContext());
+    // Re-register on restored farmer sessions as well as fresh logins; FCM
+    // may have rotated the device token while the app was closed.
+    unawaited(NotificationService.instance.initFcmAndRegister());
 
     // Token exists — farmer is logged in. Load plots (network or cache).
     try {
@@ -332,7 +348,6 @@ class _AppNavigatorState extends State<AppNavigator> with WidgetsBindingObserver
     // ── Record today's open ──────────────────────────────────────────────────
     try {
       await StreakService.instance.recordOpen();
-      await NotificationService.instance.scheduleStreakReminder();
       _streak     = StreakService.instance.currentStreak;
       _longest    = StreakService.instance.longestStreak;
       _newDayOpen = StreakService.instance.isNewDayOpen;
@@ -340,6 +355,7 @@ class _AppNavigatorState extends State<AppNavigator> with WidgetsBindingObserver
 
     if (_fields.isEmpty) {
       setState(() { _loading = false; _view = AppView.noPlots; });
+      unawaited(_checkTrialGate());
       return;
     }
 
@@ -378,12 +394,7 @@ class _AppNavigatorState extends State<AppNavigator> with WidgetsBindingObserver
     // app was closed.
     unawaited(_checkTrialGate());
 
-    _refreshAlertsForSelectedPlot().then((fresh) {
-      if (mounted && fresh != null) {
-        NotificationService.instance.showAlertNotifications(
-            fresh.map((a) => a.toJson()).toList());
-      }
-    });
+    _refreshAlertsForSelectedPlot();
   }
 
   /// Alerts from cache/local first; APIs continue in background and refresh UI.
@@ -604,6 +615,10 @@ class _AppNavigatorState extends State<AppNavigator> with WidgetsBindingObserver
           'crop_type':       firstCrop['crop_type_name'] ?? firstCrop['crop_type'],
           'crop_variety':    firstCrop['crop_variety_name'] ?? firstCrop['crop_variety'],
           'plantation_date': firstCrop['plantation_date'],
+          // Grapes-only season anchors — not every crop's row has these,
+          // so they'll just come through null for anything else.
+          'foundation_pruning_date': firstCrop['foundation_pruning_date'],
+          'fruit_pruning_date':      firstCrop['fruit_pruning_date'],
           'irrigation_type': firstCrop['irrigation_type_name'] ?? firstCrop['irrigation_type'],
         };
       }
@@ -640,6 +655,10 @@ class _AppNavigatorState extends State<AppNavigator> with WidgetsBindingObserver
                         p['crop_variety_name']             ??
                         p['crop_variety']                  ?? p['variety'];
     final plantDate   = cropDetails?['plantation_date'] ?? p['plantation_date'];
+    final foundationPruningDate =
+        cropDetails?['foundation_pruning_date'] ?? p['foundation_pruning_date'];
+    final fruitPruningDate =
+        cropDetails?['fruit_pruning_date'] ?? p['fruit_pruning_date'];
     final irrigType   = cropDetails?['irrigation_type_name'] ??
                         cropDetails?['irrigation_type']       ??
                         p['irrigation_type'];
@@ -665,6 +684,8 @@ class _AppNavigatorState extends State<AppNavigator> with WidgetsBindingObserver
       hasCrop:        hasCrop,
       cropVariety:    cropVariety?.toString(),
       plantationDate: plantDate?.toString(),
+      foundationPruningDate: foundationPruningDate?.toString(),
+      fruitPruningDate:      fruitPruningDate?.toString(),
       irrigationType: irrigType?.toString(),
       area:           areaLabel,
       stage:          p['stage']?.toString() ?? 'Sowing (0%)',
@@ -677,7 +698,7 @@ class _AppNavigatorState extends State<AppNavigator> with WidgetsBindingObserver
   // Fetch plots from server and update _fields
   // Strategy: first try with farmer_id, fallback to no param
   // ────────────────────────────────────────────────────────────────
-  Future<void> _fetchAndLoadPlots({String? selectId}) async {
+  Future<void> _fetchAndLoadPlots({String? selectId, bool preserveExistingWhenEmpty = false}) async {
     List<Map<String, dynamic>> plots = [];
     bool fromNetwork = false;
 
@@ -702,6 +723,10 @@ class _AppNavigatorState extends State<AppNavigator> with WidgetsBindingObserver
         }
       } catch (_) {}
     }
+
+    // A freshly registered field is already available locally. Do not replace
+    // it with an empty response while the backend catches up.
+    if (preserveExistingWhenEmpty && plots.isEmpty && _fields.isNotEmpty) return;
 
     // 3. If we got fresh data from the server, update the cache
     if (fromNetwork && plots.isNotEmpty) {
@@ -784,27 +809,10 @@ class _AppNavigatorState extends State<AppNavigator> with WidgetsBindingObserver
   }
 
   Future<void> _handleLoginSuccess(Map<String, dynamic> data) async {
-    // Track login analytics
-    // ── Extract user data from login response ─────────────────────────────
-    final rawUserId   = data['farmer_id']?.toString() ?? data['id']?.toString() ?? '';
-    final rawState    = data['state']?.toString()    ?? data['farmer']?['state']?.toString()    ?? '';
-    final rawDistrict = data['district']?.toString() ?? data['farmer']?['district']?.toString() ?? '';
-    final rawVillage  = data['village']?.toString()  ?? data['farmer']?['village']?.toString()  ?? '';
-
-    // ── Track login with full location context ────────────────────────────
-    await AnalyticsService.logLogin(
-      method: 'phone',
-      userId: rawUserId,
-      state: rawState,
-      district: rawDistrict,
-      village: rawVillage,
-      userType: 'farmer',
-    );
-    await AnalyticsService.logSessionStart();
-    await AnalyticsService.logActiveUser();
-    await AnalyticsService.logReturningUser();
-
     ApiService.diagnoseLoginResponse();
+
+    // Entitlement from GET /me/ — login itself must not call start-trial.
+    unawaited(SubscriptionService.fetchMe(force: true));
 
     // Best-effort — register this device for backend-driven daily push.
     // Never blocks login: if Firebase isn't configured yet, or the
@@ -836,6 +844,8 @@ class _AppNavigatorState extends State<AppNavigator> with WidgetsBindingObserver
 
     if (_fields.isEmpty) {
       setState(() { _loading = false; _view = AppView.noPlots; });
+      unawaited(_checkTrialGate());
+      _maybeOpenPendingOffers();
       return;
     }
 
@@ -879,15 +889,9 @@ class _AppNavigatorState extends State<AppNavigator> with WidgetsBindingObserver
 
     _refreshAlertsForSelectedPlot();
 
-    // ── Trial / plan-screen gate — backend-driven, not client-decided ──
-    // Per the current backend contract: trial.is_trial_active means full
-    // access, no paywall at all. trial.show_plans is the hard signal
-    // that the (automatic, backend-started) trial just ended and the
-    // plan screen must be shown — Basic/Standard/Premium, prices from
-    // /plans/, farmer can Skip and stay on Free. This never happens
-    // during an active trial and never blocks the dashboard from
-    // loading first — it's checked right after, not instead of.
+    // Entitlement + optional paywall come from GET /me/, not a local date.
     unawaited(_checkTrialGate());
+    _maybeOpenPendingOffers();
   }
 
   Future<void> _checkTrialGate() async {
@@ -897,6 +901,13 @@ class _AppNavigatorState extends State<AppNavigator> with WidgetsBindingObserver
       return; // Offline or backend hiccup — don't force a paywall on a guess.
     }
     if (!mounted) return;
+    // Promo premium (annual grant) and an active trial both have full access.
+    // Do not open the paywall for those users even if an old trial flag lingers.
+    if (SubscriptionService.hasFullAccess) return;
+    final promoDone = _openingPromotionCompletion;
+    if (promoDone != null) await promoDone.future;
+    if (!mounted) return;
+    if (SubscriptionService.hasFullAccess) return;
     if (SubscriptionService.cachedTrial?.showPlans == true) {
       await Navigator.of(context).push(MaterialPageRoute(
           builder: (_) => const PaywallScreen()));
@@ -926,24 +937,15 @@ class _AppNavigatorState extends State<AppNavigator> with WidgetsBindingObserver
       _buildFieldFromFormData(data);
     }
 
-    // Fetch from server + populate cache so next login/logout shows the plot
-    // Wait briefly for server to persist the plot before fetching
-    setState(() => _loading = true);
-    await Future.delayed(const Duration(seconds: 1));
-    await _fetchAndLoadPlots();
-
-    // Retry if still empty (server may need a moment)
-    if (_fields.isEmpty || (_fields.length == 1 && _fields.first.id.startsWith('local_'))) {
-      await Future.delayed(const Duration(seconds: 2));
-      await _fetchAndLoadPlots();
-    }
-
-    if (!mounted) return;
+    // Show the new field immediately; refresh server IDs/cache in background.
     setState(() {
-      _loading = false;
       _isFirstTime = true;   // fresh registration → show tour on dashboard
       _view = _fields.isNotEmpty ? AppView.dashboard : AppView.noPlots;
     });
+    unawaited(_fetchAndLoadPlots(preserveExistingWhenEmpty: true));
+    unawaited(SubscriptionService.fetchMe(force: true));
+    unawaited(_checkTrialGate());
+    _maybeOpenPendingOffers();
   }
 
   // ────────────────────────────────────────────────────────────────
@@ -1025,6 +1027,8 @@ class _AppNavigatorState extends State<AppNavigator> with WidgetsBindingObserver
       hasCrop:        hasCrop,
       cropVariety:    data['cropVariety']?.toString(),
       plantationDate: data['plantationDate']?.toString(),
+      foundationPruningDate: data['foundationPruningDate']?.toString(),
+      fruitPruningDate:      data['fruitPruningDate']?.toString(),
       irrigationType: data['irrigationType']?.toString(),
       area:           data['area']?.toString() ?? '0.00 Ac',
       stage:          'Sowing (0%)',
@@ -1263,14 +1267,12 @@ class _AppNavigatorState extends State<AppNavigator> with WidgetsBindingObserver
   }
 
   Future<void> _handleLogout() async {
-    // Track logout analytics
-    await AnalyticsService.logLogout();
-    
     PlotApiPrefetch.invalidate();
     // Must happen BEFORE ApiService.logout() clears the access token —
     // this call needs it for its own Authorization header.
     await NotificationService.instance.removeFcmRegistration();
     await ApiService.logout();
+    SubscriptionService.clearSessionCache();
     setState(() {
       _fields          = [];
       _selectedFieldId = null;
@@ -1307,9 +1309,53 @@ class _AppNavigatorState extends State<AppNavigator> with WidgetsBindingObserver
   bool get _showGlobalAskO =>
       _view == AppView.noPlots;
 
+  void _scheduleOpeningPromotion() {
+    final authReady = ApiService.accessToken?.isNotEmpty == true &&
+        _view != AppView.onboarding &&
+        _view != AppView.registration &&
+        _view != AppView.faceAuth &&
+        _view != AppView.faceEnroll;
+    if (!authReady || _loading || _openingPromotionShown ||
+        _openingPromotionShowing || _openingOffer == null) return;
+    _openingPromotionShown = true;
+    final completion = Completer<void>();
+    _openingPromotionCompletion = completion;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted || _loading || _openingOffer == null) {
+        completion.complete();
+        return;
+      }
+      await OfferImageCache.preload(_openingOffer!)
+          .timeout(const Duration(seconds: 20), onTimeout: () {});
+      if (!mounted) {
+        completion.complete();
+        return;
+      }
+      _openingPromotionShowing = true;
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        barrierColor: Colors.transparent,
+        builder: (dialogContext) => _OpeningOfferPoster(
+          offer: _openingOffer!,
+          onClose: () => Navigator.of(dialogContext).pop(),
+          onExplore: () {
+            Navigator.of(dialogContext).pop();
+            Navigator.of(context).push(MaterialPageRoute(
+              builder: (_) => const OffersScreen(),
+            ));
+          },
+        ),
+      );
+      _openingPromotionShowing = false;
+      completion.complete();
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_loading) return _buildLoader('Loading your fields...');
+    _scheduleOpeningPromotion();
 
     // Build the current screen first, then optionally wrap with AskO overlay
     final screen = _buildScreen(context);
@@ -1385,6 +1431,9 @@ class _AppNavigatorState extends State<AppNavigator> with WidgetsBindingObserver
               _view = _fields.isNotEmpty ? AppView.dashboard : AppView.noPlots;
             });
             }
+            unawaited(SubscriptionService.fetchMe(force: true));
+            unawaited(_checkTrialGate());
+            _maybeOpenPendingOffers();
           },
         );
 
@@ -1531,6 +1580,235 @@ class _GlobalAskOBackButtonState extends State<_GlobalAskOBackButton>
 //  Shown after registration. Has a prominent "Skip for Now" option.
 //  Farmer can skip and register face later from Profile Settings.
 // ═══════════════════════════════════════════════════════════════════════════
+class _OpeningOfferPoster extends StatefulWidget {
+  final SubscriptionOffer offer;
+  final VoidCallback onClose;
+  final VoidCallback onExplore;
+
+  const _OpeningOfferPoster({
+    required this.offer,
+    required this.onClose,
+    required this.onExplore,
+  });
+
+  @override
+  State<_OpeningOfferPoster> createState() => _OpeningOfferPosterState();
+}
+
+class _OpeningOfferPosterState extends State<_OpeningOfferPoster>
+    with TickerProviderStateMixin {
+  late final AnimationController _popCtrl;
+  late final AnimationController _beatCtrl;
+  late final Animation<double> _pop;
+  late final Animation<double> _beat;
+
+  @override
+  void initState() {
+    super.initState();
+    _popCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 700),
+    );
+    _beatCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1250),
+    );
+    _pop = CurvedAnimation(parent: _popCtrl, curve: Curves.elasticOut);
+    _beat = TweenSequence<double>([
+      TweenSequenceItem(
+        tween: Tween(begin: 1.0, end: 1.045).chain(CurveTween(curve: Curves.easeOut)),
+        weight: 13,
+      ),
+      TweenSequenceItem(
+        tween: Tween(begin: 1.045, end: 1.0).chain(CurveTween(curve: Curves.easeIn)),
+        weight: 10,
+      ),
+      TweenSequenceItem(
+        tween: Tween(begin: 1.0, end: 1.08).chain(CurveTween(curve: Curves.easeOut)),
+        weight: 16,
+      ),
+      TweenSequenceItem(
+        tween: Tween(begin: 1.08, end: 1.0).chain(CurveTween(curve: Curves.easeIn)),
+        weight: 14,
+      ),
+      TweenSequenceItem(tween: ConstantTween(1.0), weight: 47),
+    ]).animate(_beatCtrl);
+
+    _popCtrl.forward().whenComplete(() {
+      if (mounted) _beatCtrl.repeat();
+    });
+  }
+
+  @override
+  void dispose() {
+    _popCtrl.dispose();
+    _beatCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final offer = widget.offer;
+    final hasPhoto = offer.hasOfferImage;
+    final size = MediaQuery.sizeOf(context);
+    final cardW = size.width * 0.88;
+    final cardH = size.height * 0.75;
+
+    return Material(
+      type: MaterialType.transparency,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onClose,
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+          child: Container(
+            color: Colors.black.withOpacity(0.42),
+            alignment: Alignment.center,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () {},
+              child: AnimatedBuilder(
+                animation: Listenable.merge([_pop, _beat]),
+                builder: (context, child) {
+                  final scale = (0.70 + 0.30 * _pop.value) * _beat.value;
+                  return Transform.scale(scale: scale, child: child);
+                },
+                child: SizedBox(
+                  width: cardW,
+                  height: cardH,
+                  child: Stack(clipBehavior: Clip.none, children: [
+                    DecoratedBox(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(28),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x66FF8F00),
+                            blurRadius: 32,
+                            spreadRadius: 2,
+                            offset: Offset(0, 12),
+                          ),
+                          BoxShadow(
+                            color: Color(0x88000000),
+                            blurRadius: 24,
+                            offset: Offset(0, 10),
+                          ),
+                        ],
+                      ),
+                      child: Material(
+                        color: const Color(0xFFF7F4EE),
+                        elevation: 0,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(28),
+                          side: const BorderSide(color: Color(0xFFFFD54F), width: 3),
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: Stack(fit: StackFit.expand, children: [
+                          if (hasPhoto)
+                            OfferImage(
+                              offer: offer,
+                              fit: BoxFit.contain,
+                            )
+                          else
+                            const ColoredBox(color: Color(0xFFF7F4EE)),
+                          const DecoratedBox(decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                Color(0x33000000),
+                                Color(0x00000000),
+                                Color(0xCC000000),
+                              ],
+                              stops: [0, 0.52, 1],
+                            ),
+                          )),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(18, 14, 18, 16),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                const Spacer(),
+                                Text(offer.title,
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
+                                    color: Colors.white, fontSize: 22, height: 1.15,
+                                    fontWeight: FontWeight.w900,
+                                    shadows: [Shadow(color: Colors.black54, blurRadius: 8)],
+                                  )),
+                                if (offer.description.isNotEmpty) ...[
+                                  const SizedBox(height: 8),
+                                  Text(offer.description,
+                                    textAlign: TextAlign.center,
+                                    maxLines: 3,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: Colors.white, fontSize: 13.5, height: 1.3,
+                                      fontWeight: FontWeight.w600,
+                                      shadows: [Shadow(color: Colors.black54, blurRadius: 6)],
+                                    )),
+                                ],
+                                if (offer.durationLabel != null) ...[
+                                  const SizedBox(height: 8),
+                                  Text(offer.durationLabel!,
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                      color: Color(0xFFFFE082), fontSize: 14,
+                                      fontWeight: FontWeight.w800,
+                                    )),
+                                ],
+                                if (offer.validityLabel != null) ...[
+                                  const SizedBox(height: 4),
+                                  Text(offer.validityLabel!,
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                      color: Colors.white, fontWeight: FontWeight.w700,
+                                      fontSize: 13,
+                                    )),
+                                ],
+                                const SizedBox(height: 12),
+                                FilledButton(
+                                  onPressed: widget.onExplore,
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: const Color(0xFF2E7D32),
+                                    foregroundColor: Colors.white,
+                                    padding: const EdgeInsets.symmetric(vertical: 13),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(16),
+                                    ),
+                                  ),
+                                  child: const TX('View offers'),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ]),
+                      ),
+                    ),
+                    Positioned(
+                      top: -10,
+                      right: -10,
+                      child: Material(
+                        color: Colors.white,
+                        shape: const CircleBorder(),
+                        elevation: 4,
+                        child: IconButton(
+                          tooltip: 'Close offer',
+                          onPressed: widget.onClose,
+                          icon: const Icon(Icons.close_rounded, color: Colors.black87, size: 22),
+                        ),
+                      ),
+                    ),
+                  ]),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _FaceEnrollOptionalScreen extends StatelessWidget {
   final String? username;
   final VoidCallback onDone;

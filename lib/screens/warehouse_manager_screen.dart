@@ -6,16 +6,15 @@ import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
 import '../constants/app_strings.dart';
 import 'package:http/http.dart' as http;
-import 'package:url_launcher/url_launcher.dart';
 import '../config/app_env.dart';
-import '../services/analytics_service.dart';
-import '../services/analytics_business_events.dart';
-import '../constants/app_constants.dart';
 import '../services/api_service.dart';
+import '../services/crop_journey_service.dart';
 import '../services/diary_service.dart';
 import '../utils/vehicle_helpers.dart';
 import '../widgets/photo_picker_field.dart';
+import '../widgets/crop_batch_dropdown.dart';
 import 'chat_thread_screen.dart';
+import 'manage_warehouse_screen.dart';
 import '../services/chat_service.dart';
 
 import '../widgets/tx.dart';
@@ -38,7 +37,6 @@ class _WarehouseManagerScreenState extends State<WarehouseManagerScreen> {
   @override
   void initState() {
     super.initState();
-    AnalyticsService.logScreenView(screenName: 'warehouse_manager');
     _view    = widget.startView;
     _profile = widget.profile; // pre-set profile from bottom-sheet login
   }
@@ -57,7 +55,7 @@ class _WarehouseManagerScreenState extends State<WarehouseManagerScreen> {
         onSuccess: (p) => setState(() { _profile = p; _view = WMView.dashboard; })),
     WMView.dashboard  => _WMDashboard(
         profile: _profile ?? {},
-        onLogout: () { WarehouseManagerService.logout();
+        onLogout: () async { await WarehouseManagerService.logout();
             setState(() { _profile = null; _view = WMView.roleChoice; }); }),
   };
 }
@@ -301,7 +299,9 @@ class _WMRegisterViewState extends State<_WMRegisterView> {
         title: Text(AppStrings.of(context).registerWarehouse, style: const TextStyle(fontWeight: FontWeight.w800)),
         leading: IconButton(icon: const Icon(Icons.arrow_back_rounded), onPressed: widget.onBack),
         elevation: 0),
-    body: Form(key: _formKey,
+    body: Center(child: ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 680),
+      child: Form(key: _formKey,
       child: ListView(padding: const EdgeInsets.all(20), children: [
         _sec('🔐 Account Credentials'),
         _f(_userCtrl, 'Username *', Icons.account_circle_rounded,
@@ -385,7 +385,7 @@ class _WMRegisterViewState extends State<_WMRegisterView> {
                 : Text(AppStrings.of(context).registerWarehouse,
                     style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)))),
         const SizedBox(height: 40),
-      ])),
+      ])))),
   );
 
   Widget _storagePicker() => Padding(
@@ -689,7 +689,7 @@ class _VehicleEntrySheetState extends State<_VehicleEntrySheet> {
         ),
         const SizedBox(height: 10),
         DropdownButtonFormField<String>(
-          value: row.category,
+          initialValue: row.category,
           isExpanded: true,
           decoration: InputDecoration(
             labelText: tr('Vehicle Category'),
@@ -793,9 +793,7 @@ class _WMLoginViewState extends State<_WMLoginView> {
         title: Text(AppStrings.of(context).warehouseLogin, style: const TextStyle(fontWeight: FontWeight.w800)),
         leading: IconButton(icon: const Icon(Icons.arrow_back_rounded), onPressed: widget.onBack),
         elevation: 0),
-    body: Padding(padding: const EdgeInsets.all(24), child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
+    body: ListView(padding: const EdgeInsets.all(24), children: [
         const SizedBox(height: 20),
         TextField(controller: _phoneCtrl, keyboardType: TextInputType.phone,
             decoration: _deco('Phone Number', Icons.phone_rounded)),
@@ -821,7 +819,7 @@ class _WMLoginViewState extends State<_WMLoginView> {
             child: _loading
                 ? const CircularProgressIndicator(color: Colors.white, strokeWidth: 2)
                 : Text(AppStrings.of(context).loginBtn, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)))),
-      ])),
+      ]),
   );
 
   InputDecoration _deco(String l, IconData i, {Widget? suffix}) => InputDecoration(
@@ -978,6 +976,7 @@ class _WMDashboardState extends State<_WMDashboard> {
     'Racks',
     if (_hasTransport) 'Transport',
     'Bookings',
+    'Manage Warehouse',
   ];
 
   /// Index of the Bookings tab (varies with optional Transport tab).
@@ -992,14 +991,15 @@ class _WMDashboardState extends State<_WMDashboard> {
 
   Widget _tabButton(int index, String label) {
     final active = _tabIndex == index;
-    return Expanded(
+    return SizedBox(
+      width: 126,
       child: Material(
         color: Colors.transparent,
         child: InkWell(
           onTap: () => _selectTab(index),
           borderRadius: BorderRadius.circular(10),
           child: Container(
-            padding: const EdgeInsets.symmetric(vertical: 10),
+            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 5),
             decoration: BoxDecoration(
               border: Border(
                 bottom: BorderSide(
@@ -1012,7 +1012,7 @@ class _WMDashboardState extends State<_WMDashboard> {
               label,
               textAlign: TextAlign.center,
               style: TextStyle(
-                fontSize: 14,
+                fontSize: 12,
                 fontWeight: FontWeight.w800,
                 color: active ? _purple : Colors.black45,
               ),
@@ -1026,71 +1026,57 @@ class _WMDashboardState extends State<_WMDashboard> {
   Future<void> _load() async {
     setState(() { _loading = true; _error = null; });
     try {
-      // Primary: GET /api/farmers/warehouse/farmers/ — farmers who booked this warehouse
-      List<Map<String,dynamic>> list = [];
-      bool primaryFailed = false;
-      try {
-        list = await WarehouseManagerService.getWarehouseFarmers();
-      } catch (_) {
-        primaryFailed = true;
+      // 1) GET /api/farmers/warehouse/farmers/ — farmers who have booked
+      //    this warehouse (the backend builds it from rack + vehicle
+      //    bookings). A failure here is a real failure and is shown as
+      //    itself.
+      final booked = await WarehouseManagerService.getWarehouseFarmers();
+
+      // 2) GET /api/farmers/all-farmer/ — the general farmer directory, now
+      //    called WITH the warehouse token (it used to be called with no
+      //    Authorization header at all, so it could only ever answer 401,
+      //    and that 401 was then reported instead of the real error). It
+      //    never throws: if the server doesn't allow a warehouse login to
+      //    read it, this is empty and the booking-based list is used as is.
+      final directory = await WarehouseManagerService.getFarmerDirectory();
+
+      int? idOf(Map<String, dynamic> f) {
+        final v = f['id'] ?? f['farmer_id'];
+        return v is int ? v : int.tryParse(v?.toString() ?? '');
       }
 
-      // Fall back to the general farmer directory both when the primary
-      // call fails outright AND when it succeeds but comes back empty —
-      // a brand-new warehouse with zero bookings yet would otherwise show
-      // a dead-end "no farmers" screen instead of a useful directory to
-      // reach out to.
-      if (primaryFailed || list.isEmpty) {
-        try {
-          final base = AppEnv.apiBaseUrl;
-          final r = await http.get(
-            Uri.parse('$base/api/farmers/all-farmer/'),
-            headers: {'Accept': 'application/json'},
-          ).timeout(const Duration(seconds: 20));
-          if (r.statusCode == 200) {
-            final j = jsonDecode(r.body);
-            List<Map<String,dynamic>> fallbackList = [];
-            if (j is List) {
-              fallbackList = j.map((e) => Map<String,dynamic>.from(e as Map)).toList();
-            } else if (j is Map<String,dynamic>) {
-              for (final k in ['farmers','results','data','farmer_list']) {
-                if (j[k] is List) {
-                  fallbackList = (j[k] as List).map((e) => Map<String,dynamic>.from(e as Map)).toList();
-                  break;
-                }
-              }
-            }
-            if (fallbackList.isNotEmpty) list = fallbackList;
-          } else if (primaryFailed) {
-            throw Exception('HTTP ${r.statusCode}');
-          }
-        } catch (e) {
-          if (primaryFailed) rethrow;
-          // Primary succeeded (just empty) and the fallback also failed —
-          // that's fine, an empty list is still a valid, correctly-loaded state.
+      // Farmers with bookings first (newest activity first, as the server
+      // sorts them), enriched with directory details (crops, village,
+      // phone) when available; then everyone else from the directory.
+      final merged = <Map<String, dynamic>>[];
+      final seen = <int>{};
+      final dirById = <int, Map<String, dynamic>>{
+        for (final d in directory)
+          if (idOf(d) != null) idOf(d)!: d,
+      };
+      for (final b in booked) {
+        final m = <String, dynamic>{...b};
+        final id = idOf(b);
+        if (id != null) {
+          m['id'] = id;
+          seen.add(id);
+          dirById[id]?.forEach((k, v) => m.putIfAbsent(k, () => v));
         }
+        merged.add(m);
       }
-      if (mounted) setState(() { _farmers = list; _loading = false; });
-      dev.log('👨‍🌾 Farmers tab loaded: ${list.length} farmer(s) '
-          '(primary /warehouse/farmers/ ${primaryFailed ? "failed" : "succeeded"}'
-          '${!primaryFailed && list.isEmpty ? ", was empty, tried all-farmer fallback" : ""})');
-      // Diagnostic: confirm profile_picture_url is actually present on
-      // this LIST endpoint — the API spec only explicitly documents it
-      // for GET /api/farmers/profile/ (a single farmer's own profile),
-      // not this warehouse-facing farmer list. If this logs null/absent
-      // even after a farmer has uploaded a photo, that's the actual bug —
-      // ask backend to add profile_picture_url to this list endpoint's
-      // response, matching the shape it already returns on the farmer's
-      // own single-profile GET.
-      if (list.isNotEmpty) {
-        final f = list.first;
-        dev.log('👨‍🌾 First farmer "${f['first_name'] ?? f['username']}" — '
-            'profile_picture_url = ${f['profile_picture_url']}, '
-            'profile_picture = ${f['profile_picture']}');
+      for (final d in directory) {
+        final id = idOf(d);
+        if (id == null || !seen.contains(id)) merged.add(<String, dynamic>{...d});
       }
+
+      if (mounted) setState(() { _farmers = merged; _loading = false; });
+      dev.log('👨‍🌾 Farmers tab loaded: ${booked.length} with bookings, '
+          '${directory.length} in directory → ${merged.length} shown');
     } catch (e) {
-      if (mounted) setState(() {
+      if (mounted) {
+        setState(() {
         _error = ApiService.friendlyError(e); _loading = false; });
+      }
     }
   }
 
@@ -1184,7 +1170,7 @@ class _WMDashboardState extends State<_WMDashboard> {
                     ],
                   ),
                 ),
-                Container(
+                if (MediaQuery.sizeOf(context).width >= 560) Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                   decoration: BoxDecoration(color: _purple, borderRadius: BorderRadius.circular(20)),
                   child: const TX('WAREHOUSE', style: TextStyle(
@@ -1255,12 +1241,15 @@ class _WMDashboardState extends State<_WMDashboard> {
                 ),
               ]),
               const SizedBox(height: 10),
-              Row(children: [
-                for (int i = 0; i < _tabs.length; i++) ...[
-                  if (i > 0) const SizedBox(width: 12),
-                  _tabButton(i, _tabs[i]),
-                ],
-              ]),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(children: [
+                  for (int i = 0; i < _tabs.length; i++) ...[
+                    if (i > 0) const SizedBox(width: 8),
+                    _tabButton(i, _tabs[i]),
+                  ],
+                ]),
+              ),
               const SizedBox(height: 4),
             ]),
           ),
@@ -1293,7 +1282,7 @@ class _WMDashboardState extends State<_WMDashboard> {
                   _farmerFilterChip('all', 'All Farmers (${_farmers.length})'),
                   const SizedBox(width: 8),
                   if (_pendingFarmerCount > 0)
-                    _farmerFilterChip('pending', 'Pending (${_pendingFarmerCount})'),
+                    _farmerFilterChip('pending', 'Pending ($_pendingFarmerCount)'),
                 ]),
               ),
               Container(color: Colors.white,
@@ -1333,6 +1322,7 @@ class _WMDashboardState extends State<_WMDashboard> {
                 onUpdated: _loadTransport,
               ),
             _WMAllBookingsPanel(key: _allBookingsKey),
+            const ManageWarehouseScreen(),
           ],
         ),
     );
@@ -1379,7 +1369,11 @@ class _WMDashboardState extends State<_WMDashboard> {
         ? '$totalBookings booking${totalBookings == 1 ? "" : "s"}'
         : '$plotCount plot${plotCount == 1 ? "" : "s"}';
     final lastStatus = f['last_booking_status']?.toString();
-    final farmerId = f['id'] is int ? f['id'] as int : int.tryParse(f['id']?.toString() ?? '');
+    // /warehouse/farmers/ returns the id as `farmer_id`; the general farmer
+    // directory returns `id`. Reading only `id` hid the Send Invite button
+    // for every farmer on the booking-based list.
+    final rawFarmerId = f['id'] ?? f['farmer_id'];
+    final farmerId = rawFarmerId is int ? rawFarmerId : int.tryParse(rawFarmerId?.toString() ?? '');
     final profilePhotoUrl = f['profile_picture_url']?.toString();
     final rawCrops   = (f['crops'] as List? ?? []).map((c) => Map<String,dynamic>.from(c as Map)).toList();
     final location   = [village, taluka, district, state]
@@ -1621,6 +1615,11 @@ class _WMDashboardState extends State<_WMDashboard> {
     Text(AppStrings.of(context).noFarmersFound, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: Colors.black54)),
     const SizedBox(height: 6),
     Text(AppStrings.of(context).pullToRefresh, style: const TextStyle(fontSize: 14, color: Colors.black38)),
+    const SizedBox(height: 10),
+    Padding(padding: const EdgeInsets.symmetric(horizontal: 32),
+      child: Text(tr('Farmers appear here once they send you a rack or vehicle request.'),
+        textAlign: TextAlign.center,
+        style: const TextStyle(fontSize: 13, color: Colors.black38))),
   ]));
 }
 
@@ -2091,8 +2090,10 @@ class _WMRacksPanelState extends State<_WMRacksPanel> {
   Future<void> _loadAcceptedBookings() async {
     try {
       final all = await WarehouseManagerService.getAllBookings();
-      if (mounted) setState(() => _acceptedBookings =
+      if (mounted) {
+        setState(() => _acceptedBookings =
           all.where((b) => b[')status'] == 'accepted' && b['type'] != 'vehicle').toList());
+      }
     } catch (_) {}
   }
 
@@ -2136,8 +2137,10 @@ class _WMRacksPanelState extends State<_WMRacksPanel> {
       _loadRacks();
       _loadAcceptedBookings();
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: TX(ApiService.friendlyError(e)), backgroundColor: Colors.red));
+      }
     } finally {
       if (mounted) setState(() => _updatingAvailability.remove(id));
     }
@@ -2149,8 +2152,10 @@ class _WMRacksPanelState extends State<_WMRacksPanel> {
       final list = await WarehouseManagerService.getRacks();
       if (mounted) setState(() { _racks = list; _racksLoading = false; });
     } catch (e) {
-      if (mounted) setState(() {
+      if (mounted) {
+        setState(() {
         _racksError = ApiService.friendlyError(e); _racksLoading = false; });
+      }
     }
   }
 
@@ -2899,7 +2904,7 @@ class _TransportEditSheetState extends State<_TransportEditSheet> {
             textCapitalization: TextCapitalization.characters,
             decoration: InputDecoration(
               isDense: true, labelText: tr('Vehicle Number'),
-              border: OutlineInputBorder()),
+              border: const OutlineInputBorder()),
           )),
           if (_rows.length > 1)
             IconButton(
@@ -2909,9 +2914,9 @@ class _TransportEditSheetState extends State<_TransportEditSheet> {
         ]),
         const SizedBox(height: 8),
         DropdownButtonFormField<String>(
-          value: row.category, isExpanded: true,
+          initialValue: row.category, isExpanded: true,
           decoration: InputDecoration(isDense: true,
-              labelText: tr('Category'), border: OutlineInputBorder()),
+              labelText: tr('Category'), border: const OutlineInputBorder()),
           items: _categories.map((c) =>
               DropdownMenuItem(value: c.$1, child: TX(c.$2))).toList(),
           onChanged: (v) => setState(() => row.category = v ?? 'truck'),
@@ -3186,10 +3191,29 @@ class _VehicleBookingsSheetState extends State<_VehicleBookingsSheet> {
     try {
       await WarehouseManagerService.decideVehicleBooking(
         bookingId: id, status: status, providerNote: note);
+      String? assignmentError;
+      if (status == 'accepted') {
+        final batchId = CropJourneyService.batchId(b);
+        if (batchId == null) {
+          assignmentError =
+              'Booking accepted, but the response did not include a crop batch ID.';
+        } else {
+          try {
+            await CropJourneyService.assignTransport(
+              batchId: batchId,
+              payload: {'vehicle_booking_id': id},
+            );
+          } catch (e) {
+            assignmentError =
+                'Booking accepted, but transport assignment failed: ${ApiService.friendlyError(e)}';
+          }
+        }
+      }
       await _load();
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('${tr('Booking ')}${status == "accepted" ? "accepted" : "rejected"}'),
+          content: Text(assignmentError ??
+              '${tr('Booking ')}${status == "accepted" ? "accepted" : "rejected"}'),
           backgroundColor: _accent));
       }
     } catch (e) {
@@ -3388,6 +3412,7 @@ class _WMRackStatusPanelState extends State<_WMRackStatusPanel> {
   String? _error;
   final Set<int> _decidingIds = {};
   final Set<int> _updatingRackIds = {};
+  final Set<int> _linkingBatchIds = {};
 
   @override
   void initState() {
@@ -3546,6 +3571,7 @@ class _WMRackStatusPanelState extends State<_WMRackStatusPanel> {
         if (idx >= 0 && data != null) {
           _bookings[idx] = {..._bookings[idx], ...data};
         }
+
       });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -3565,6 +3591,54 @@ class _WMRackStatusPanelState extends State<_WMRackStatusPanel> {
           backgroundColor: Colors.red.shade700,
         ),
       );
+    }
+  }
+
+  Future<void> _linkBatchToBooking(int bookingId) async {
+    String? selectedBatchId;
+    final batchId = await showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Link crop batch'),
+          content: CropBatchDropdown(
+            warehouse: true,
+            value: selectedBatchId,
+            onChanged: (value) =>
+                setDialogState(() => selectedBatchId = value),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: selectedBatchId == null
+                  ? null
+                  : () => Navigator.pop(ctx, selectedBatchId),
+              child: const Text('Link'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (batchId == null || !mounted) return;
+    setState(() => _linkingBatchIds.add(bookingId));
+    try {
+      await CropJourneyService.linkRackBookingBatch(
+        bookingId: bookingId,
+        batchId: batchId,
+        warehouse: true,
+      );
+      await load();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: TX(ApiService.friendlyError(e))),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _linkingBatchIds.remove(bookingId));
     }
   }
 
@@ -3630,7 +3704,7 @@ class _WMRackStatusPanelState extends State<_WMRackStatusPanel> {
                 decoration: InputDecoration(
                   labelText: tr('Notes'),
                   hintText: tr('e.g. Stored wheat'),
-                  border: OutlineInputBorder(),
+                  border: const OutlineInputBorder(),
                 ),
               ),
             ],
@@ -3858,6 +3932,7 @@ class _WMRackStatusPanelState extends State<_WMRackStatusPanel> {
         ? bookingId
         : int.tryParse(bookingId?.toString() ?? '');
     final isDeciding = id != null && _decidingIds.contains(id);
+    final batchId = CropJourneyService.batchId(booking);
 
     Color statusBg;
     Color statusFg;
@@ -3971,6 +4046,29 @@ class _WMRackStatusPanelState extends State<_WMRackStatusPanel> {
                     fontSize: 13,
                     color: Colors.grey.shade600,
                     fontWeight: FontWeight.w600)),
+          ],
+          if (batchId == null && id != null) ...[
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: _linkingBatchIds.contains(id)
+                    ? null
+                    : () => _linkBatchToBooking(id),
+                icon: _linkingBatchIds.contains(id)
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.link),
+                label: const Text('Link crop batch'),
+              ),
+            ),
+          ] else if (batchId != null) ...[
+            const SizedBox(height: 6),
+            Text('Batch ID: $batchId',
+                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
           ],
           if (isPending) ...[
             const SizedBox(height: 12),
@@ -4280,8 +4378,10 @@ class _WMAllBookingsPanelState extends State<_WMAllBookingsPanel>
       final list = await WarehouseManagerService.getAllBookings();
       if (mounted) setState(() { _all = list; _loading = false; });
     } catch (e) {
-      if (mounted) setState(() {
+      if (mounted) {
+        setState(() {
         _error = ApiService.friendlyError(e); _loading = false; });
+      }
     }
   }
 
@@ -4321,9 +4421,11 @@ class _WMAllBookingsPanelState extends State<_WMAllBookingsPanel>
         load();
       }
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: TX(ApiService.friendlyError(e)),
           backgroundColor: Colors.red));
+      }
     } finally {
       if (mounted) setState(() => _deciding.remove(id));
     }
@@ -4448,6 +4550,22 @@ class _WMAllBookingsPanelState extends State<_WMAllBookingsPanel>
             providerNote: action == 'accept'
                 ? 'Approved! The vehicle will arrive on time.'
                 : 'Not available');
+        if (action == 'accept') {
+          final batchId = CropJourneyService.batchId(b);
+          if (batchId == null) {
+            throw Exception(
+                'Booking accepted, but the response did not include a crop batch ID.');
+          }
+          try {
+            await CropJourneyService.assignTransport(
+              batchId: batchId,
+              payload: {'vehicle_booking_id': id},
+            );
+          } catch (e) {
+            throw Exception(
+                'Booking accepted, but transport assignment failed: ${ApiService.friendlyError(e)}');
+          }
+        }
       } else {
         await WarehouseManagerService.decideRackBookingEnhanced(
             bookingId: id, action: action);
@@ -4465,9 +4583,11 @@ class _WMAllBookingsPanelState extends State<_WMAllBookingsPanel>
         load();
       }
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: TX(ApiService.friendlyError(e)),
           backgroundColor: Colors.red));
+      }
     } finally {
       if (mounted) setState(() => _deciding.remove(id));
     }
@@ -4476,7 +4596,8 @@ class _WMAllBookingsPanelState extends State<_WMAllBookingsPanel>
   @override
   Widget build(BuildContext context) {
     if (_loading) return const Center(child: CircularProgressIndicator(color: _purple));
-    if (_error != null) return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+    if (_error != null) {
+      return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
       const TX('⚠️', style: TextStyle(fontSize: 36)),
       const SizedBox(height: 8),
       TX(_error!, textAlign: TextAlign.center,
@@ -4487,6 +4608,7 @@ class _WMAllBookingsPanelState extends State<_WMAllBookingsPanel>
               backgroundColor: _purple, foregroundColor: Colors.white),
           child: const TX('Retry')),
     ]));
+    }
 
     return Column(children: [
       Container(
@@ -4576,12 +4698,14 @@ class _WMAllBookingsPanelState extends State<_WMAllBookingsPanel>
   }
 
   Widget _list(List<Map<String,dynamic>> items, {bool showActions = false}) {
-    if (items.isEmpty) return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+    if (items.isEmpty) {
+      return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
       const TX('📋', style: TextStyle(fontSize: 36)),
       const SizedBox(height: 8),
       TX(showActions ? 'No pending requests' : 'Nothing here',
           style: const TextStyle(fontSize: 14, color: Colors.black45)),
     ]));
+    }
     return RefreshIndicator(onRefresh: load, color: _purple,
       child: ListView.builder(padding: const EdgeInsets.all(14),
         itemCount: items.length,
@@ -4729,10 +4853,10 @@ class _WMAllBookingsPanelState extends State<_WMAllBookingsPanel>
             Container(width: double.infinity, padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(color: _purple.withOpacity(0.06),
                   borderRadius: BorderRadius.circular(10)),
-              child: Row(children: [
-                const Icon(Icons.hourglass_top_rounded, size: 15, color: _purple),
-                const SizedBox(width: 8),
-                const Expanded(child: TX('Waiting for the farmer to respond to your quote.',
+              child: const Row(children: [
+                Icon(Icons.hourglass_top_rounded, size: 15, color: _purple),
+                SizedBox(width: 8),
+                Expanded(child: TX('Waiting for the farmer to respond to your quote.',
                     style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: _purple))),
               ])),
           ],
@@ -4854,7 +4978,9 @@ class _WMPricingPanelState extends State<_WMPricingPanel> {
   void dispose() {
     _baseCtrl.dispose(); _coldCtrl.dispose();
     _minCtrl.dispose();  _maxCtrl.dispose();
-    for (final row in _slabs) { for (final c in row) c.dispose(); }
+    for (final row in _slabs) { for (final c in row) {
+      c.dispose();
+    } }
     super.dispose();
   }
 
@@ -4884,22 +5010,92 @@ class _WMPricingPanelState extends State<_WMPricingPanel> {
   Future<void> _save() async {
     setState(() { _saving = true; _error = null; _success = null; });
     try {
+      // Checked here (and sent in the exact shapes the backend accepts)
+      // because a rejected PUT saves NOTHING — not even the base rate — and
+      // a warehouse without saved pricing makes the server refuse every
+      // farmer's quotation request that includes a distance.
+      final base = double.tryParse(_baseCtrl.text.trim());
+      if (base == null || base <= 0) {
+        throw ServerMessageException('Enter a base rate greater than 0.');
+      }
+      final cold = double.tryParse(_coldCtrl.text.trim()) ?? 0;
+      final minDays = int.tryParse(_minCtrl.text.trim()) ?? 1;
+      final maxKm = int.tryParse(_maxCtrl.text.trim()) ?? 100;
+
+      // Only rows the owner actually filled in. A blank row used to be sent
+      // as {0, 0, 0}, which the server rejects as overlapping every real
+      // slab that starts at 0.
+      final slabs = <Map<String, dynamic>>[];
+      for (int i = 0; i < _slabs.length; i++) {
+        final f = _slabs[i][0].text.trim();
+        final t = _slabs[i][1].text.trim();
+        final s = _slabs[i][2].text.trim();
+        if (f.isEmpty && t.isEmpty && s.isEmpty) continue;
+        // The server stores whole kilometres; "12.5" is rejected outright.
+        final from = int.tryParse(f);
+        final to = int.tryParse(t);
+        final sur = double.tryParse(s.isEmpty ? '0' : s);
+        if (from == null || to == null || sur == null || sur < 0) {
+          throw ServerMessageException(
+              'Slab ${i + 1}: use whole numbers for From/To km and a number for the surcharge.');
+        }
+        if (to < from) {
+          throw ServerMessageException(
+              'Slab ${i + 1}: "To km" must be the same as or larger than "From km".');
+        }
+        slabs.add({
+          'from_km': from, 'to_km': to,
+          'surcharge': double.parse(sur.toStringAsFixed(2)),
+        });
+      }
+      // No slabs entered at all -> one flat slab over the whole served
+      // range, so every distance up to the maximum is priced (an empty
+      // list makes the server refuse any request that has a distance).
+      if (slabs.isEmpty) {
+        slabs.add({'from_km': 0, 'to_km': maxKm, 'surcharge': 0.0});
+      }
+      slabs.sort((a, b) => (a['from_km'] as int).compareTo(b['from_km'] as int));
+      for (int i = 1; i < slabs.length; i++) {
+        if ((slabs[i]['from_km'] as int) <= (slabs[i - 1]['to_km'] as int)) {
+          throw ServerMessageException(
+              'Distance slabs overlap: ${slabs[i - 1]['from_km']}-${slabs[i - 1]['to_km']} km and '
+              '${slabs[i]['from_km']}-${slabs[i]['to_km']} km. Each slab must start after the previous one ends.');
+        }
+      }
+
       final payload = {
-        'base_rate_per_ton_per_day':    double.tryParse(_baseCtrl.text.trim()) ?? 0,
-        'cold_premium_per_ton_per_day': double.tryParse(_coldCtrl.text.trim()) ?? 0,
-        'min_storage_days':             int.tryParse(_minCtrl.text.trim())  ?? 1,
-        'max_distance_km':              int.tryParse(_maxCtrl.text.trim())  ?? 100,
-        'distance_slabs': _slabs.map((row) => {
-          'from_km':   double.tryParse(row[0].text.trim()) ?? 0,
-          'to_km':     double.tryParse(row[1].text.trim()) ?? 0,
-          'surcharge': double.tryParse(row[2].text.trim()) ?? 0,
-        }).toList(),
+        'base_rate_per_ton_per_day':    double.parse(base.toStringAsFixed(2)),
+        'cold_premium_per_ton_per_day': double.parse(cold.toStringAsFixed(2)),
+        'min_storage_days':             minDays,
+        'max_distance_km':              maxKm,
+        'distance_slabs':               slabs,
       };
       await WarehouseManagerService.savePricing(payload);
-      if (mounted) setState(() { _saving = false; _success = 'Pricing saved!'; });
+
+      // Distances inside the served range that no slab covers get no
+      // automatic estimate — say so, rather than letting it surprise the owner.
+      String? coverage;
+      var covered = 0; // first km not yet covered
+      for (final s in slabs) {
+        if ((s['from_km'] as int) > covered) { coverage = 'Distances from $covered km up to ${(s['from_km'] as int) - 1} km are not covered by any slab.'; break; }
+        if ((s['to_km'] as int) + 1 > covered) covered = (s['to_km'] as int) + 1;
+      }
+      if (coverage == null && covered <= maxKm) {
+        coverage = 'Distances from $covered km up to $maxKm km are not covered by any slab.';
+      }
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _success = coverage == null
+              ? 'Pricing saved!'
+              : 'Pricing saved. Note: $coverage Farmers asking from those distances will still reach you, but without an automatic price estimate.';
+        });
+      }
     } catch (e) {
-      if (mounted) setState(() {
+      if (mounted) {
+        setState(() {
         _saving = false; _error = ApiService.friendlyError(e); });
+      }
     }
   }
 
@@ -4947,8 +5143,8 @@ class _WMPricingPanelState extends State<_WMPricingPanel> {
               borderRadius: BorderRadius.circular(12),
               boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 6)]),
           child: Column(children: [
-            Padding(padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
-              child: Row(children: const [
+            const Padding(padding: EdgeInsets.fromLTRB(14, 10, 14, 6),
+              child: Row(children: [
                 Expanded(flex: 2, child: TX('From km',
                     style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800,
                         color: Colors.black45))),

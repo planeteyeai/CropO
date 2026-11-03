@@ -693,7 +693,7 @@ class _SoilPanelState extends State<SoilPanel> {
           Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Expanded(child: _tileFor(entryFor('OC'))),
             const SizedBox(width: 10),
-            Expanded(child: SizedBox()),
+            const Expanded(child: SizedBox()),
           ]),
           const SizedBox(height: 22),
 
@@ -1035,7 +1035,7 @@ class _NutrientDetailSheet extends StatelessWidget {
           SizedBox(height: 180, child: _NutrientTrendSparkline(
               values: trend!, dates: trendDates ?? const [], label: rawLabel, color: color))
         else
-          Padding(
+          const Padding(
             padding: EdgeInsets.symmetric(vertical: 20),
             child: TX('Not enough trend data yet.',
                 style: TextStyle(color: AppColors.textLight, fontStyle: FontStyle.italic)),
@@ -1455,7 +1455,7 @@ class _NutrientCardState extends State<_NutrientCard>
                           const SizedBox(width: 2),
                           TX(
                             tr('mg/kg'),
-                            style: TextStyle(
+                            style: const TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w600,
                               color: AppColors.textLight,
@@ -3189,7 +3189,7 @@ class _ChatPanelState extends State<ChatPanel> {
 
   Future<void> _toggleVoice() async {
     if (!_speechAvailable) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
           content: TX('Microphone not available on this device.'),
           backgroundColor: AppColors.primary));
       return;
@@ -4040,7 +4040,7 @@ class _MarketPanelState extends State<MarketPanel> {
     final volatility = _volatility[bestCrop] ?? 0;
     final steady = volatility < 3;
     final reasoning = momentum >= 0
-        ? '${bestCrop} shows the strongest 7-day momentum among tracked crops '
+        ? '$bestCrop shows the strongest 7-day momentum among tracked crops '
           '(${momentum.toStringAsFixed(1)}% over the week)'
           '${steady ? ', with a steady, low-volatility trend' : ', though with some day-to-day swing'}. '
           'Worth prioritising for your next planting or sale decision.'
@@ -4062,7 +4062,7 @@ class _MarketPanelState extends State<MarketPanel> {
               decoration: BoxDecoration(color: Colors.white.withOpacity(0.15), borderRadius: BorderRadius.circular(10)),
               child: const Icon(Icons.auto_awesome, color: Colors.white, size: 14)),
           const SizedBox(width: 8),
-          TX('RECOMMENDED NEXT CROP', style: TextStyle(
+          const TX('RECOMMENDED NEXT CROP', style: TextStyle(
               fontSize: 12, fontWeight: FontWeight.w900, color: Colors.white, letterSpacing: 1.1)),
         ]),
         const SizedBox(height: 14),
@@ -4100,9 +4100,9 @@ class _MarketPanelState extends State<MarketPanel> {
         boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.04), blurRadius: 8)],
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          const Icon(Icons.compare_arrows_rounded, size: 15, color: AppColors.primary),
-          const SizedBox(width: 6),
+        const Row(children: [
+          Icon(Icons.compare_arrows_rounded, size: 15, color: AppColors.primary),
+          SizedBox(width: 6),
           TX('COMPARE CROPS', style: TextStyle(
               fontSize: 13, fontWeight: FontWeight.w900, color: AppColors.textDark, letterSpacing: 0.8)),
         ]),
@@ -5345,7 +5345,7 @@ class _ScanPanelState extends State<ScanPanel>
                     ],
                     if (disease['remedy'] != null && disease['remedy'].toString() != 'N/A') ...[
                       const SizedBox(height: 10),
-                      TX('REMEDY', style: TextStyle(color: Colors.white38,
+                      const TX('REMEDY', style: TextStyle(color: Colors.white38,
                           fontWeight: FontWeight.w800, fontSize: 11, letterSpacing: 0.6)),
                       const SizedBox(height: 3),
                       TX(disease['remedy'].toString(),
@@ -5527,7 +5527,7 @@ class _ScanPanelState extends State<ScanPanel>
                         height: 1,
                       )),
                   const SizedBox(height: 6),
-                  TX('Fruits Detected',
+                  const TX('Fruits Detected',
                       style: TextStyle(color: Colors.white70,
                           fontWeight: FontWeight.w700, fontSize: 15)),
                 ]),
@@ -5704,7 +5704,7 @@ class _ScanPanelState extends State<ScanPanel>
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(color: accent.withOpacity(0.4)),
               ),
-              child: TX('CropO', style: TextStyle(color: accent,
+              child: const TX('CropO', style: TextStyle(color: accent,
                   fontWeight: FontWeight.w800, fontSize: 13)),
             ),
           ]),
@@ -5736,7 +5736,7 @@ class _ScanPanelState extends State<ScanPanel>
                           borderRadius: BorderRadius.circular(10),
                           border: Border.all(color: accent.withOpacity(0.5)),
                         ),
-                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        child: const Row(mainAxisSize: MainAxisSize.min, children: [
                           Icon(Icons.auto_awesome, color: Color(0xFFFF6F00), size: 12),
                           SizedBox(width: 5),
                           TX('ANNOTATED', style: TextStyle(
@@ -5947,7 +5947,7 @@ class _ScanPanelState extends State<ScanPanel>
                   blurRadius: 16, offset: const Offset(0, 6),
                 )],
               ),
-              child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              child: const Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                 Icon(Icons.camera_alt_outlined, color: Colors.white, size: 20),
                 SizedBox(width: 10),
                 TX('Scan Another Image',
@@ -6460,9 +6460,30 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
   String get _annotatedVideoEndpoint => '$_apiBase/$_resolvedSlug/video';
   String get _countVideoEndpoint => '$_apiBase/$_resolvedSlug/video';
   String get _frameEndpoint => _imageEndpoint;
-  static const Map<String, String> _ngrokHeader = {
-    'ngrok-skip-browser-warning': 'true'
-  };
+
+  // Server default is conf=0.35, which misses grape clusters on typical
+  // phone photos (same image: 6 at 0.35, 9 at 0.20). Grape uses the lower
+  // threshold; other fruits get a milder bump.
+  Uri _countUri(String endpoint) {
+    final uri = Uri.parse(endpoint);
+    if (uri.queryParameters.containsKey('conf')) return uri;
+    return uri.replace(queryParameters: {
+      ...uri.queryParameters,
+      'conf': _isGrape ? '0.2' : '0.25',
+    });
+  }
+  // Only an ngrok tunnel needs this header (it skips ngrok's interstitial
+  // page). The scanner now lives on api.crop-o.com, where it does nothing —
+  // but on Flutter WEB, any custom request header turns every upload into a
+  // CORS "preflighted" request that the server must explicitly allow. If it
+  // doesn't, Chrome blocks the call and the app reports "Unable to connect"
+  // even though the server is up. Phones don't enforce CORS, so it only ever
+  // fails in the browser. Sending it only to ngrok hosts removes that risk;
+  // a plain multipart upload needs no preflight.
+  static Map<String, String> get _ngrokHeader =>
+      _apiBase.contains('ngrok')
+          ? const {'ngrok-skip-browser-warning': 'true'}
+          : const {};
 
   // ── UI label adapters ─────────────────────────────────────────────────
   String get _unitSingular =>
@@ -6578,7 +6599,7 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
             child: const Icon(Icons.pie_chart_rounded, color: Color(0xFF7C3AED), size: 16),
           ),
           const SizedBox(width: 10),
-          TX('DETECTION BREAKDOWN', style: const TextStyle(
+          const TX('DETECTION BREAKDOWN', style: TextStyle(
               fontSize: 12.5, fontWeight: FontWeight.w900,
               color: Color(0xFF4B3B63), letterSpacing: 1.1)),
         ]),
@@ -6634,7 +6655,7 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
                 Container(width: 9, height: 9,
                     decoration: BoxDecoration(color: c, shape: BoxShape.circle)),
                 const SizedBox(width: 6),
-                TX('${e.key}', style: const TextStyle(
+                TX(e.key, style: const TextStyle(
                     fontSize: 12.5, fontWeight: FontWeight.w700, color: Color(0xFF4B3B63))),
                 const SizedBox(width: 5),
                 TX('${e.value}', style: TextStyle(
@@ -6687,7 +6708,7 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
             child: const Icon(Icons.bar_chart_rounded, color: Color(0xFF7C3AED), size: 16),
           ),
           const SizedBox(width: 10),
-          TX('YIELD OVERVIEW', style: const TextStyle(
+          const TX('YIELD OVERVIEW', style: TextStyle(
               fontSize: 12.5, fontWeight: FontWeight.w900,
               color: Color(0xFF4B3B63), letterSpacing: 1.1)),
         ]),
@@ -6822,7 +6843,7 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
           ),
           const SizedBox(width: 12),
           Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            TX('PLANT HEALTH', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w900,
+            const TX('PLANT HEALTH', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w900,
                 color: Color(0xFF4B3B63), letterSpacing: 1.1)),
             const SizedBox(height: 2),
             TX(_quality!, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w900, color: color)),
@@ -7057,10 +7078,39 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
     super.dispose();
   }
 
+  // Browser-only CORS guard: some image detectors live on external HF/Cloudflare
+  // hosts and fail immediately from localhost Chrome because the browser blocks
+  // the cross-origin request before the request even reaches the server. We
+  // surface a clear message instead of a raw "blocked by CORS policy" error.
+  String? _webCorsMessage(String endpoint) {
+    if (!kIsWeb) return null;
+    final uri = Uri.tryParse(endpoint);
+    if (uri == null) return null;
+    final host = uri.host.toLowerCase();
+    final isExternalHost = host.isNotEmpty &&
+        !host.contains('localhost') &&
+        !host.contains('127.0.0.1') &&
+        !host.endsWith('.local');
+    if (!isExternalHost) return null;
+    if (host.endsWith('.hf.space') ||
+        host.contains('huggingface') ||
+        host.contains('trycloudflare') ||
+        host.contains('ngrok') ||
+        host.contains('cloudflare')) {
+      return 'This browser request is blocked by CORS. Use the Android/iOS app or deploy a proxy backend with CORS enabled for $host.';
+    }
+    return null;
+  }
+
   // ── Health check — non-blocking, runs silently in background ──
   // We mark _apiReady = true immediately so the UI is never blocked.
   // The background ping just updates the status badge.
   Future<void> _checkApi() async {
+    final webCorsMessage = _webCorsMessage(_apiBase);
+    if (webCorsMessage != null && mounted) {
+      setState(() { _apiError = webCorsMessage; _apiReady = false; });
+      return;
+    }
     // Don't gate the UI — mark ready immediately so uploads work
     if (mounted) setState(() { _apiError = null; _apiReady = true; });
     try {
@@ -7090,7 +7140,12 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
     String endpoint, Uint8List bytes, String filename, String mime,
     {Duration timeout = const Duration(seconds: 120)}
   ) async {
-    final req = http.MultipartRequest('POST', Uri.parse(endpoint))
+    final webCorsMessage = _webCorsMessage(endpoint);
+    if (webCorsMessage != null) {
+      throw Exception(webCorsMessage);
+    }
+
+    final req = http.MultipartRequest('POST', _countUri(endpoint))
       ..headers.addAll(_ngrokHeader)
       ..files.add(http.MultipartFile.fromBytes(
         'file', bytes,
@@ -7105,7 +7160,10 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
       if (ct.startsWith('image/')) {
         // Binary annotated image — extract count from response headers
         int count = 0;
-        for (final key in ['x-count','x-fruit-count','x-total','x-detections']) {
+        for (final key in [
+          'x-count', 'x-fruit-count', 'x-total', 'x-detections',
+          'x-cluster-count', 'x-grape-count', 'x-total-count',
+        ]) {
           final v = streamed.headers[key];
           if (v != null) { count = int.tryParse(v) ?? 0; if (count > 0) break; }
         }
@@ -7115,21 +7173,40 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
           'annotated_image_bytes': bodyBytes,  // raw binary
         };
       }
-      // JSON response
-      final bodyStr = String.fromCharCodes(bodyBytes);
+      // JSON response — utf8, not Latin-1 fromCharCodes (that can scramble
+      // a payload and make jsonDecode fail, which used to look like count 0).
+      final bodyStr = utf8.decode(bodyBytes, allowMalformed: true);
       try {
-        return jsonDecode(bodyStr) as Map<String, dynamic>;
-      } catch (_) {
-        // Unexpected body — treat count as 0
+        final decoded = jsonDecode(bodyStr);
+        if (decoded is! Map) {
+          throw const FormatException('Detector response is not a JSON object');
+        }
+        // Scanner deployments have returned the same payload both at the
+        // top level and wrapped in `data`, `result`, or `prediction`. Merge
+        // the wrapper into the top level so count, detections, and image
+        // parsing all see one consistent response shape.
+        final result = Map<String, dynamic>.from(decoded);
+        for (final key in const ['data', 'result', 'prediction', 'output']) {
+          final nested = result[key];
+          if (nested is Map) {
+            final nestedMap = Map<String, dynamic>.from(nested);
+            for (final entry in nestedMap.entries) {
+              result.putIfAbsent(entry.key, () => entry.value);
+            }
+          }
+        }
+        debugPrint('[CROPO CAM] ${result['fruit']} total=${result['total']} counts=${result['counts']}');
+        return result;
+      } catch (e) {
+        debugPrint('[CROPO CAM] JSON parse failed: $e body=${bodyStr.substring(0, bodyStr.length < 200 ? bodyStr.length : 200)}');
         return {'count': 0, 'total': 0};
       }
     }
-    final bodyStr = String.fromCharCodes(bodyBytes);
+    final bodyStr = utf8.decode(bodyBytes, allowMalformed: true);
     if (_isModelNotActive(streamed.statusCode, bodyStr)) {
       // ── Specific fruit model not uploaded → fall back to fruits.pt ──────
       final fruitsEndpoint = _buildFruitsEndpoint(endpoint);
       if (fruitsEndpoint != endpoint) {
-        _showSnack('${_detector?.display ?? "Fruit"} model not ready — using generic fruits.pt');
         return _callApi(fruitsEndpoint, bytes, filename, mime, timeout: timeout);
       }
       _showModelNotTrained();
@@ -7228,32 +7305,40 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
   }
 
   int _extractCount(Map<String, dynamic> r) {
+    int? asCount(dynamic value) {
+      if (value is int) return value;
+      if (value is num) return value.toInt();
+      if (value is String) return int.tryParse(value.trim());
+      return null;
+    }
+
     // New API format: { "counts": {"Pomegranate": 2}, "total": 2 }
-    final total = r['total'];
-    if (total is int) return total;
-    if (total is num) return total.toInt();
+    for (final key in const [
+      'total', 'count', 'cluster_count', 'total_count', 'total_clusters',
+      'num_clusters', 'grape_count', 'max_count', 'detected_count',
+      'num_detections', 'n',
+    ]) {
+      final value = asCount(r[key]);
+      if (value != null && value > 0) return value;
+    }
 
     // counts map — sum all values
     final counts = r['counts'];
     if (counts is Map && counts.isNotEmpty) {
       int sum = 0;
       for (final v in counts.values) {
-        if (v is int) {
-          sum += v;
-        } else if (v is num) sum += v.toInt();
+        sum += asCount(v) ?? 0;
       }
       if (sum > 0) return sum;
     }
 
-    // Legacy numeric fields
-    for (final key in const [
-      'count', 'cluster_count', 'total_count', 'total_clusters',
-      'num_clusters', 'grape_count', 'max_count', 'detected_count',
-      'num_detections', 'n',
-    ]) {
-      final v = r[key];
-      if (v is int) return v;
-      if (v is num) return v.toInt();
+    // Class specific payloads appear in some Cloudflare/API deployments.
+    for (final key in const ['grape', 'grapes', 'fruit', 'fruits']) {
+      final nested = r[key];
+      if (nested is Map) {
+        final count = _extractCount(Map<String, dynamic>.from(nested));
+        if (count > 0) return count;
+      }
     }
     // Fall back to length of detections list
     final dets = r['detections'] ?? r['boxes'] ?? r['results'] ?? r['predictions'];
@@ -7485,10 +7570,10 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
         _showSnack('Found $_count ${_unitWord(_count)}');
       }
     } catch (e) {
-      final _emsg = e.toString().contains('TimeoutException')
+      final emsg = e.toString().contains('TimeoutException')
           ? 'Server warming up. Please try again in a moment.'
           : ApiService.friendlyError(e);
-      if (mounted) { _showErr(_emsg); setState(() => _mode = _GrapeMode.idle); }
+      if (mounted) { _showErr(emsg); setState(() => _mode = _GrapeMode.idle); }
     }
   }
 
@@ -7540,7 +7625,7 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
       String endpoint, Uint8List bytes, String filename, MediaType mimeType) async {
     for (int attempt = 1; attempt <= 3; attempt++) {
       try {
-        final r = http.MultipartRequest('POST', Uri.parse(endpoint))
+        final r = http.MultipartRequest('POST', _countUri(endpoint))
           ..headers.addAll(_ngrokHeader)
           ..files.add(http.MultipartFile.fromBytes(
               'file', bytes, filename: filename, contentType: mimeType));
@@ -7913,7 +7998,7 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
           borderRadius: BorderRadius.circular(24),
           border: Border.all(color: const Color(0xFF9333EA).withOpacity(0.35)),
         ),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
+        child: const Row(mainAxisSize: MainAxisSize.min, children: [
           Icon(Icons.camera_enhance_outlined, color: Color(0xFF7C3AED), size: 15),
           SizedBox(width: 6),
           TX('CROPO CAM',
@@ -7934,7 +8019,7 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
                 borderRadius: BorderRadius.circular(16),
                 border: Border.all(color: Colors.red.withOpacity(0.5)),
               ),
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
+              child: const Row(mainAxisSize: MainAxisSize.min, children: [
                 Icon(Icons.fiber_manual_record, color: Colors.red, size: 8),
                 SizedBox(width: 5),
                 TX('LIVE', style: TextStyle(color: Colors.red,
@@ -8026,10 +8111,7 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
     if (det == null) return;
     final apiKey = AppEnv.geminiApiKey;
     if (apiKey.isEmpty) {
-      // No key configured — the static reference table from _selectFruit
-      // is already in place as a fallback; just let the farmer know the
-      // quality read specifically isn't available without a key.
-      _showSnack('Add GEMINI_API_KEY for photo quality analysis — showing reference figures only.');
+      // Optional quality pass only. Counting already finished without Gemini.
       return;
     }
     try {
@@ -8065,7 +8147,6 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
       if (!mounted) return;
       if (resp.statusCode != 200) {
         debugPrint('[Gemini yield analysis] HTTP ${resp.statusCode}: ${resp.body}');
-        _showSnack('Quality analysis unavailable — showing reference figures only.');
         return;
       }
 
@@ -8334,7 +8415,7 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
                 color: Colors.red.withOpacity(0.85),
                 borderRadius: BorderRadius.circular(12),
               ),
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
+              child: const Row(mainAxisSize: MainAxisSize.min, children: [
                 Icon(Icons.fiber_manual_record, color: Colors.white, size: 10),
                 SizedBox(width: 5),
                 TX('REC', style: TextStyle(color: Colors.white,
@@ -8356,7 +8437,7 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
               boxShadow: [BoxShadow(color: Colors.red.withOpacity(0.5),
                   blurRadius: 16, offset: const Offset(0,4))],
             ),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
+            child: const Row(mainAxisSize: MainAxisSize.min, children: [
               Icon(Icons.stop_rounded, color: Colors.white, size: 22),
               SizedBox(width: 8),
               TX('Stop & Save', style: TextStyle(color: Colors.white,
@@ -8440,9 +8521,9 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
           Container(
             width: 130, height: 130,
             decoration: BoxDecoration(shape: BoxShape.circle,
-              gradient: RadialGradient(colors: [
-                const Color(0xFFEDE1FA),
-                const Color(0xFFF7F1FD),
+              gradient: const RadialGradient(colors: [
+                Color(0xFFEDE1FA),
+                Color(0xFFF7F1FD),
               ]),
               border: Border.all(color: const Color(0xFF9333EA).withOpacity(0.35), width: 2),
               boxShadow: [BoxShadow(
@@ -8479,7 +8560,7 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
             border: Border.all(color: Colors.green.withOpacity(0.4)),
           ),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
+            const Row(children: [
               Icon(Icons.check_circle_rounded, color: Colors.green, size: 16),
               SizedBox(width: 6),
               TX('Video saved locally', style: TextStyle(
@@ -8507,7 +8588,7 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
                   color: const Color(0xFF9333EA).withOpacity(0.4),
                   blurRadius: 12, offset: const Offset(0, 4))],
             ),
-            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            child: const Row(mainAxisAlignment: MainAxisAlignment.center, children: [
               Icon(Icons.cloud_upload_rounded, color: Colors.white, size: 20),
               SizedBox(width: 8),
               TX('Upload & Count Clusters',
@@ -8539,7 +8620,7 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
               TX('$_count', style: const TextStyle(
                   color: Colors.white, fontSize: 28,
                   fontWeight: FontWeight.w900, height: 1)),
-              TX('detected', style: TextStyle(
+              const TX('detected', style: TextStyle(
                   color: Colors.white70, fontSize: 13, fontWeight: FontWeight.w600)),
             ]),
           ]),
@@ -8653,7 +8734,7 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
             decoration: BoxDecoration(color: Colors.black54,
                 borderRadius: BorderRadius.circular(12)),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
+            child: const Row(mainAxisSize: MainAxisSize.min, children: [
               SizedBox(width: 10, height: 10,
                 child: CircularProgressIndicator(
                     color: Color(0xFFA855F7), strokeWidth: 2)),
@@ -8720,7 +8801,7 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
             color: const Color(0xFF9333EA).withOpacity(0.1),
             borderRadius: BorderRadius.circular(16),
             border: Border.all(color: const Color(0xFF9333EA).withOpacity(0.3))),
-          child: TX('Analyzing your image…',
+          child: const TX('Analyzing your image…',
               style: TextStyle(color: Color(0xFF7C3AED),
                   fontWeight: FontWeight.w700, fontSize: 13)),
         ),
@@ -8818,10 +8899,10 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
             border: Border.all(color: Colors.black.withOpacity(0.08), width: 1.5),
             boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.04),
                 blurRadius: 8, offset: const Offset(0, 3))]),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Icon(Icons.image_outlined, color: const Color(0xFF6B21A8), size: 26),
+          child: const Column(mainAxisSize: MainAxisSize.min, children: [
+            Icon(Icons.image_outlined, color: Color(0xFF6B21A8), size: 26),
             SizedBox(height: 4),
-            TX('Pick Image', style: const TextStyle(color: Color(0xFF4B3B63),
+            TX('Pick Image', style: TextStyle(color: Color(0xFF4B3B63),
                 fontWeight: FontWeight.w700, fontSize: 14)),
           ]),
         ),
@@ -8837,10 +8918,10 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
             border: Border.all(color: Colors.black.withOpacity(0.08), width: 1.5),
             boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.04),
                 blurRadius: 8, offset: const Offset(0, 3))]),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Icon(Icons.video_file_outlined, color: const Color(0xFF6B21A8), size: 26),
+          child: const Column(mainAxisSize: MainAxisSize.min, children: [
+            Icon(Icons.video_file_outlined, color: Color(0xFF6B21A8), size: 26),
             SizedBox(height: 4),
-            TX('Pick Video', style: const TextStyle(color: Color(0xFF4B3B63),
+            TX('Pick Video', style: TextStyle(color: Color(0xFF4B3B63),
                 fontWeight: FontWeight.w700, fontSize: 14)),
           ]),
         ),

@@ -72,7 +72,7 @@ class WaterBalanceApi {
     dev.log('► GET /water-remain-per-day  crop=${field.crop}  $startDate→$endDate  lat=$lat lon=$lon');
 
     final response = await http
-        .get(uri, headers: {'Accept': 'application/json'})
+        .get(uri, headers: AppEnv.jsonHeaders())
         .timeout(const Duration(seconds: 60));
 
     final body = response.body;

@@ -1,0 +1,13 @@
+# Allow Firebase *client* config only. Real server/API secrets must stay out of git.
+title = "CropO gitleaks"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Firebase client API keys shipped in Flutter/Android client config"
+paths = [
+  '''lib/firebase_options\.dart''',
+  '''lib/config/digitaltwin_firebase_options\.dart''',
+  '''android/app/google-services\.json''',
+]

@@ -37,7 +37,7 @@ Widget lockedChatSheet(BuildContext context, {required String featureLabel}) {
   const bgLight = Color(0xFFF0F6FF);
   const bgDark = Color(0xFF0D1B2A);
   const blue = Color(0xFF1565C0);
-  final requiredPlan = kFeatureRequiredPlan['ai_chatbot'] ?? 'basic';
+  final requiredPlan = paywallPlanCode(kFeatureRequiredPlan['ai_chatbot']);
   final theme = themeForPlan(requiredPlan);
   final planLabel = requiredPlan[0].toUpperCase() + requiredPlan.substring(1);
 
@@ -151,7 +151,7 @@ class LockedScreenOverlay extends StatelessWidget {
   Widget build(BuildContext context) {
     if (SubscriptionService.isFeatureActive(featureCode)) return child;
 
-    final requiredPlan = kFeatureRequiredPlan[featureCode] ?? 'basic';
+    final requiredPlan = paywallPlanCode(kFeatureRequiredPlan[featureCode]);
     final theme = themeForPlan(requiredPlan);
     final planLabel = requiredPlan[0].toUpperCase() + requiredPlan.substring(1);
 

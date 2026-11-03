@@ -5,9 +5,8 @@ import 'package:latlong2/latlong.dart';
 import '../constants/app_constants.dart';
 import '../constants/crop_data.dart';
 import '../services/api_service.dart';
-import '../services/analytics_service.dart';
-import '../services/analytics_business_events.dart';
 import '../widgets/common_widgets.dart';
+import '../widgets/crop_field_overlay.dart' show classifyCropFamily, CropFamily;
 import 'map_plot_screen.dart';
 
 import '../widgets/tx.dart';
@@ -35,6 +34,12 @@ class _AddPlotScreenState extends State<AddPlotScreen> {
 
   String _cropType = '', _cropVariety = '', _irrigation = irrigationTypes[0];
   DateTime _plantDate = DateTime.now();
+  // Grapes-only — anchor dates the stage calendar needs. Optional: a
+  // farmer adding a new vine may not have pruned yet, and these can
+  // always be filled in later.
+  DateTime? _foundationPruningDate;
+  DateTime? _fruitPruningDate;
+  bool get _isGrapes => classifyCropFamily(_cropType, _plotName.text) == CropFamily.grape;
   final _plotName = TextEditingController();
   // Soil type dropdown — values auto-fill sand/silt/clay
   String _soilType = 'Clay Loam'; // default
@@ -47,14 +52,6 @@ class _AddPlotScreenState extends State<AddPlotScreen> {
   // Crop spacing — farmer-entered, used for accurate animation
   double _rowSpacingM  = 0.0;  // metres between rows  (0 = use default)
   double _plantSpacingM = 0.0; // metres between plants (0 = use default)
-
-  @override
-  void initState() {
-    super.initState();
-    // Track add plot screen view and feature start
-    AnalyticsService.logScreenView(screenName: 'add_plot');
-    AnalyticsService.logFeatureStart(featureName: 'add_plot');
-  }
 
   @override
   void dispose() {
@@ -78,10 +75,48 @@ class _AddPlotScreenState extends State<AddPlotScreen> {
     if (d != null) setState(() => _plantDate = d);
   }
 
+  Future<void> _pickFoundationPruningDate() async {
+    final d = await showDatePicker(
+      context: context,
+      initialDate: _foundationPruningDate ?? DateTime.now(),
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2030),
+      builder: (ctx, child) => Theme(
+        data: Theme.of(ctx).copyWith(
+            colorScheme:
+                const ColorScheme.light(primary: AppColors.primary)),
+        child: child!,
+      ),
+    );
+    if (d != null) setState(() => _foundationPruningDate = d);
+  }
+
+  Future<void> _pickFruitPruningDate() async {
+    final d = await showDatePicker(
+      context: context,
+      initialDate: _fruitPruningDate ?? DateTime.now(),
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2030),
+      builder: (ctx, child) => Theme(
+        data: Theme.of(ctx).copyWith(
+            colorScheme:
+                const ColorScheme.light(primary: AppColors.primary)),
+        child: child!,
+      ),
+    );
+    if (d != null) setState(() => _fruitPruningDate = d);
+  }
+
   Future<void> _onMapDone(List<LatLng> polygon, String? locationLabel) async {
     setState(() { _loading = true; _error = null; });
 
     final dateStr = DateFormat('yyyy-MM-dd').format(_plantDate);
+    final foundationPruningStr = _foundationPruningDate != null
+        ? DateFormat('yyyy-MM-dd').format(_foundationPruningDate!)
+        : null;
+    final fruitPruningStr = _fruitPruningDate != null
+        ? DateFormat('yyyy-MM-dd').format(_fruitPruningDate!)
+        : null;
     // Prefer a farmer-entered name; otherwise build one from the crop AND
     // the resolved place name, so plots are actually identifiable later —
     // "Wheat — Hirdi, Samudrapur" instead of just "New Plot".
@@ -126,6 +161,8 @@ class _AddPlotScreenState extends State<AddPlotScreen> {
           cropType: _cropType.isNotEmpty ? _cropType : null,
           cropVariety: _cropVariety.isNotEmpty ? _cropVariety : null,
           plantationDate: dateStr,
+          foundationPruningDate: foundationPruningStr,
+          fruitPruningDate: fruitPruningStr,
           irrigationType: _irrigation,
         );
         serverPlotId = result['id']?.toString();
@@ -146,6 +183,8 @@ class _AddPlotScreenState extends State<AddPlotScreen> {
         'cropType':        _cropType,
         'cropVariety':     _cropVariety,
         'plantationDate':  dateStr,
+        'foundationPruningDate': foundationPruningStr,
+        'fruitPruningDate':      fruitPruningStr,
         'irrigationType':  _irrigation,
         'polygon':         polygon,
         'plot_id':         serverPlotId,
@@ -158,40 +197,12 @@ class _AddPlotScreenState extends State<AddPlotScreen> {
         'clayPct':         _soilPresets[_soilType]!['clay'],
         'location':        locationLabel,
       });
-
-      // ── Track analytics for successful plot addition ──
-      if (serverPlotId != null) {
-        await CropOBusinessAnalytics.logPlotAdded(
-          plotId: serverPlotId,
-          cropType: _cropType.isNotEmpty ? _cropType : 'undefined',
-          plotSizeAcres: areaMetrics?.acres ?? 0.0,
-          plantingMethod: _irrigation,
-        );
-
-        await AnalyticsService.logFeatureComplete(
-          featureName: 'add_plot',
-          durationMs: DateTime.now().difference(DateTime.now()).inMilliseconds, // This would need actual timing
-          result: {
-            'success': true,
-            'crop_type': _cropType,
-            'plot_size_acres': areaMetrics?.acres ?? 0.0,
-            'has_crop': _cropType.isNotEmpty,
-          },
-        );
-      }
     } catch (e) {
       setState(() {
         _loading = false;
         _error = ApiService.friendlyError(e);
         _showMap = false;
       });
-      
-      // Track plot addition error
-      await AnalyticsService.logFeatureError(
-        featureName: 'add_plot',
-        errorType: 'plot_creation_failed',
-        errorMessage: ApiService.friendlyError(e),
-      );
     }
   }
 
@@ -287,6 +298,10 @@ class _AddPlotScreenState extends State<AddPlotScreen> {
                   onSelected: (v) => setState(() {
                     _cropType = v;
                     _cropVariety = '';
+                    if (classifyCropFamily(v, _plotName.text) != CropFamily.grape) {
+                      _foundationPruningDate = null;
+                      _fruitPruningDate = null;
+                    }
                   }),
                   initial: _cropType,
                 ),
@@ -299,12 +314,12 @@ class _AddPlotScreenState extends State<AddPlotScreen> {
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: Row(children: [
-                      Icon(Icons.eco_outlined, size: 18, color: AppColors.primary),
+                      const Icon(Icons.eco_outlined, size: 18, color: AppColors.primary),
                       const SizedBox(width: 8),
                       Expanded(child: TX(
                           tr("No crop yet? We'll analyze your field's soil and "
                               'conditions and suggest what to plant.'),
-                          style: TextStyle(fontSize: 12.5, color: AppColors.primary))),
+                          style: const TextStyle(fontSize: 12.5, color: AppColors.primary))),
                     ]),
                   ),
                 ],
@@ -367,6 +382,58 @@ class _AddPlotScreenState extends State<AddPlotScreen> {
                   ),
                 ]),
                 const SizedBox(height: 20),
+
+                // ─── Pruning Dates (Grapes only) ──────────────────────
+                // The stage calendar needs these to anchor the CURRENT
+                // season — for an established vine, Plantation Date can
+                // be years stale, but a vineyard is re-pruned every year,
+                // so these two dates are what actually place the plot in
+                // its yearly growth cycle.
+                if (_isGrapes) ...[
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: AppColors.borderLight, width: 1.5),
+                    ),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Row(children: [
+                        const TX('🍇', style: TextStyle(fontSize: 18)),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: TX(tr('Pruning Dates'),
+                              style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w900,
+                                  color: AppColors.textDark,
+                                  letterSpacing: 0.5)),
+                        ),
+                      ]),
+                      const SizedBox(height: 4),
+                      TX(
+                        tr('Used to build this vineyard\'s growth-stage calendar. '
+                            'Leave blank if you haven\'t pruned yet — you can add these later.'),
+                        style: TextStyle(fontSize: 12, color: Colors.grey.shade500, height: 1.4),
+                      ),
+                      const SizedBox(height: 14),
+                      _PruningDateField(
+                        label: tr('Foundation Pruning Date'),
+                        date: _foundationPruningDate,
+                        onTap: _pickFoundationPruningDate,
+                        onClear: () => setState(() => _foundationPruningDate = null),
+                      ),
+                      const SizedBox(height: 12),
+                      _PruningDateField(
+                        label: tr('Fruit Pruning Date'),
+                        date: _fruitPruningDate,
+                        onTap: _pickFruitPruningDate,
+                        onClear: () => setState(() => _fruitPruningDate = null),
+                      ),
+                    ]),
+                  ),
+                  const SizedBox(height: 20),
+                ],
 
                 // ─── Irrigation ──────────────────────────────────────
                 IrrigationSelector(
@@ -487,6 +554,70 @@ class _AddPlotScreenState extends State<AddPlotScreen> {
         ]),
       ),
     );
+  }
+}
+
+// ── Single pruning-date picker row (Grapes only) ──────────────────────────
+// Compact date row: tap to pick, shows "Not set" when empty, and an "x" to
+// clear once a date is chosen — matches the app's optional-field pattern.
+
+class _PruningDateField extends StatelessWidget {
+  final String label;
+  final DateTime? date;
+  final VoidCallback onTap;
+  final VoidCallback onClear;
+
+  const _PruningDateField({
+    required this.label,
+    required this.date,
+    required this.onTap,
+    required this.onClear,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Padding(
+        padding: const EdgeInsets.only(left: 4, bottom: 6),
+        child: TX(label,
+            style: const TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w800,
+                color: AppColors.textLight,
+                letterSpacing: 0.8)),
+      ),
+      GestureDetector(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          decoration: BoxDecoration(
+            color: AppColors.background,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: AppColors.borderLight, width: 1.5),
+          ),
+          child: Row(children: [
+            Icon(Icons.calendar_today, size: 16,
+                color: date != null ? AppColors.primary : AppColors.textLight),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                date != null ? DateFormat('dd-MM-yyyy').format(date!) : tr('Not set'),
+                style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: date != null ? AppColors.textDark : Colors.grey.shade400),
+              ),
+            ),
+            if (date != null)
+              GestureDetector(
+                onTap: onClear,
+                child: Icon(Icons.close_rounded, size: 16, color: Colors.grey.shade400),
+              )
+            else
+              const Icon(Icons.chevron_right, color: AppColors.textLight, size: 18),
+          ]),
+        ),
+      ),
+    ]);
   }
 }
 

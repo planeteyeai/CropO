@@ -147,21 +147,26 @@ class PlotApiPrefetch {
     }
 
     // Light endpoints only — pixel-status is 60–120s and freezes the app.
+    await _ignore(WeatherService.fetchByCoords(lat, lng));
+    // Moved to run right after weather (2nd, was 6th) — this specifically
+    // feeds the Irrigation card's water balance chart, and Irrigation is
+    // one of the first things a farmer taps after opening the app. Being
+    // 6th in a strictly sequential chain meant a farmer moving fast
+    // could easily beat this prefetch call to the punch, landing on a
+    // cold fetch (the full ~30s GEE wait) even though prefetch was
+    // technically running — this is the actual data source behind the
+    // Water Balance candle chart (_WaterBalanceDetailWidget), a
+    // DIFFERENT class from WaterRemainApi below despite the similar
+    // name (that one feeds a different, older display).
+    await _ignore(WaterBalanceApi.fetch(field));
     await _ignore(SoilMoistureApi.fetch(plotName));
     await _ignore(EtComputeApi.fetch(plotName));
     await _ignore(WaterRemainApi.fetchLiters(plotName: plotName));
-    await _ignore(WeatherService.fetchByCoords(lat, lng));
     await _ignore(SoilParamApi.fetchNpk(
       plotName: plotName,
       plantationDate: plantationForApi,
       endDate: today,
     ));
-    // The actual data source behind the Water Balance candle chart
-    // (_WaterBalanceDetailWidget) — a DIFFERENT class from WaterRemainApi
-    // above despite the similar name (that one feeds a different, older
-    // display). This one previously had no caching or prefetch warm-up
-    // at all, so the chart hit the network cold every single time.
-    await _ignore(WaterBalanceApi.fetch(field));
     // Today's Plan already checks its own cache before regenerating, but
     // that only helps on the SECOND visit in a session — without this,
     // the first tap each session still waits on a live Gemini call.

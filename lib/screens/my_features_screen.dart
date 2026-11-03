@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../constants/app_constants.dart' show AppColors;
 import '../services/subscription_service.dart';
+import '../widgets/subscription/farm_report_checkout.dart';
 import '../widgets/tx.dart';
 import 'paywall_screen.dart';
 
@@ -68,7 +69,7 @@ class MyFeaturesScreen extends StatelessWidget {
           const TX('✓ ACTIVE', style: TextStyle(
               fontSize: 12, fontWeight: FontWeight.w900, color: AppColors.primary, letterSpacing: 1.2)),
           const SizedBox(height: 10),
-          ...active.map((f) => _featureTile(f, active: true)),
+          ...active.map((f) => _featureTile(context, f, active: true)),
           const SizedBox(height: 12),
           const Divider(),
           const SizedBox(height: 12),
@@ -78,7 +79,7 @@ class MyFeaturesScreen extends StatelessWidget {
           const TX('🔒 LOCKED', style: TextStyle(
               fontSize: 12, fontWeight: FontWeight.w900, color: AppColors.textLight, letterSpacing: 1.2)),
           const SizedBox(height: 10),
-          ...locked.map((f) => _featureTile(f, active: false)),
+          ...locked.map((f) => _featureTile(context, f, active: false)),
           const SizedBox(height: 16),
           SizedBox(
             width: double.infinity,
@@ -99,8 +100,11 @@ class MyFeaturesScreen extends StatelessWidget {
     );
   }
 
-  Widget _featureTile(String featureCode, {required bool active}) {
-    return Container(
+  Widget _featureTile(BuildContext context, String featureCode, {required bool active}) {
+    final isReport = featureCode == 'farm_report' || featureCode == 'farm_report_limited';
+    return GestureDetector(
+      onTap: isReport ? () => startFarmReportFlow(context) : null,
+      child: Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       decoration: BoxDecoration(
@@ -119,6 +123,7 @@ class MyFeaturesScreen extends StatelessWidget {
         Icon(active ? Icons.check_circle_rounded : Icons.lock_outline_rounded,
             size: 18, color: active ? AppColors.primary : Colors.grey.shade400),
       ]),
+    ),
     );
   }
 

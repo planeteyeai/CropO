@@ -226,7 +226,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
               : Column(children: [
                   Expanded(
                     child: _messages.isEmpty
-                        ? Center(
+                        ? const Center(
                             child: TX('No messages yet — say hello 👋',
                                 style: TextStyle(
                                     color: Colors.black45, fontSize: 14)))

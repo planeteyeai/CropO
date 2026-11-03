@@ -177,6 +177,11 @@ class BatchVerification {
 
   final List<TransactionLogEntry> transactionLog;
 
+  /// New, additive — the richer shipment-specific view (dated timeline,
+  /// per-event sync status, journey direction). Null for a response from
+  /// before this field existed, or if the backend didn't include it.
+  final ShipmentTrackingInfo? shipmentTracking;
+
   final String? farmerName;
   final String? village;
   final String? district;
@@ -209,6 +214,7 @@ class BatchVerification {
     required this.transportRecords,
     required this.rackBookingRecords,
     required this.transactionLog,
+    this.shipmentTracking,
     this.farmerName,
     this.village,
     this.district,
@@ -258,6 +264,9 @@ class BatchVerification {
       transactionLog: ((txLog['entries'] as List?) ?? [])
           .map((e) => TransactionLogEntry.fromJson(e as Map<String, dynamic>))
           .toList(),
+      shipmentTracking: j['shipment_tracking'] is Map
+          ? ShipmentTrackingInfo.fromJson(Map<String, dynamic>.from(j['shipment_tracking'] as Map))
+          : null,
       farmerName: farmer['name']?.toString(),
       village: location['village']?.toString(),
       district: location['district']?.toString(),
@@ -273,6 +282,162 @@ class BatchVerification {
       pricePerKg: (batchData['price_per_kg'] as num?)?.toDouble(),
     );
   }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+//  SHIPMENT TRACKING  —  the `shipment_tracking` block added to both
+//  verify-batch (public) and tracking (farmer JWT) responses by the new
+//  Shipment Workflow. Parsed additively onto BatchVerification below —
+//  every existing field on BatchVerification is untouched, this is purely
+//  new data riding alongside it in the same response.
+// ═══════════════════════════════════════════════════════════════════════════
+
+DateTime? _unixSecondsToDateTime(dynamic v) {
+  if (v == null) return null;
+  final seconds = v is num ? v.toInt() : int.tryParse(v.toString());
+  if (seconds == null) return null;
+  return DateTime.fromMillisecondsSinceEpoch(seconds * 1000);
+}
+
+/// One checkpoint in `shipment_tracking.timeline` — a real, dated step the
+/// courier-style stepper can show instead of just "reached / not reached".
+class ShipmentTimelineEntry {
+  final int index;
+  final int statusCode;
+  final String status;
+  final DateTime? occurredAt; // the real-world moment this happened
+  final DateTime? recordedAt; // when it was saved to the backend
+  final bool payloadVerified;
+
+  const ShipmentTimelineEntry({
+    required this.index,
+    required this.statusCode,
+    required this.status,
+    this.occurredAt,
+    this.recordedAt,
+    required this.payloadVerified,
+  });
+
+  factory ShipmentTimelineEntry.fromJson(Map<String, dynamic> j) => ShipmentTimelineEntry(
+        index: (j['index'] as num?)?.toInt() ?? 0,
+        statusCode: (j['status_code'] as num?)?.toInt() ?? 0,
+        status: j['status']?.toString() ?? '',
+        occurredAt: _unixSecondsToDateTime(j['occurred_at']),
+        recordedAt: _unixSecondsToDateTime(j['recorded_at']),
+        payloadVerified: j['payload_verified'] == true,
+      );
+}
+
+/// One entry in `shipment_tracking.events` — the physical event itself
+/// (pickup / warehouse arrival / retail release), with its own sync state
+/// and raw details (vehicle number, wallet, temperature, etc. — these vary
+/// per event_type, so kept as a raw map rather than one rigid shape).
+class ShipmentEventEntry {
+  final String eventType;
+  final String status; // blockchain sync status for this event: pending/synced/failed
+  final int resultingStatusCode;
+  final String journeyDirection; // e.g. "to_warehouse" | "to_buyer"
+  final String? txHash;
+  final Map<String, dynamic> eventData;
+
+  const ShipmentEventEntry({
+    required this.eventType,
+    required this.status,
+    required this.resultingStatusCode,
+    required this.journeyDirection,
+    this.txHash,
+    required this.eventData,
+  });
+
+  /// Best-effort Polygonscan link built client-side, since events[] (unlike
+  /// the older transaction_log) only gives a bare tx_hash, no ready-made
+  /// explorer_url. Assumes Polygon mainnet — flip to amoy.polygonscan.com
+  /// if this deployment is actually still on testnet.
+  String? get explorerUrl =>
+      (txHash != null && txHash!.isNotEmpty) ? 'https://polygonscan.com/tx/$txHash' : null;
+
+  factory ShipmentEventEntry.fromJson(Map<String, dynamic> j) => ShipmentEventEntry(
+        eventType: j['event_type']?.toString() ?? '',
+        status: j['status']?.toString() ?? '',
+        resultingStatusCode: (j['resulting_status_code'] as num?)?.toInt() ?? 0,
+        journeyDirection: j['journey_direction']?.toString() ?? '',
+        txHash: j['tx_hash']?.toString(),
+        eventData: (j['event_data'] as Map?)?.cast<String, dynamic>() ?? {},
+      );
+}
+
+/// `shipment_tracking.verification_status` — six possible values per spec.
+enum ShipmentVerificationStatus {
+  verified, pending, failed, mismatch, noPhysicalEvents, unavailable, missingOnChain, unknown;
+
+  static ShipmentVerificationStatus fromString(String s) {
+    switch (s) {
+      case 'verified': return ShipmentVerificationStatus.verified;
+      case 'pending': return ShipmentVerificationStatus.pending;
+      case 'failed': return ShipmentVerificationStatus.failed;
+      case 'mismatch': return ShipmentVerificationStatus.mismatch;
+      case 'no_physical_events': return ShipmentVerificationStatus.noPhysicalEvents;
+      case 'unavailable': return ShipmentVerificationStatus.unavailable;
+      case 'missing_on_chain': return ShipmentVerificationStatus.missingOnChain;
+      default: return ShipmentVerificationStatus.unknown;
+    }
+  }
+
+  String get label {
+    switch (this) {
+      case ShipmentVerificationStatus.verified: return 'Verified';
+      case ShipmentVerificationStatus.pending: return 'Verification pending';
+      case ShipmentVerificationStatus.failed: return 'Verification failed';
+      case ShipmentVerificationStatus.mismatch: return 'Data mismatch';
+      case ShipmentVerificationStatus.noPhysicalEvents: return 'No shipment events yet';
+      case ShipmentVerificationStatus.unavailable: return 'Tracking unavailable';
+      case ShipmentVerificationStatus.missingOnChain: return 'Missing on-chain record';
+      case ShipmentVerificationStatus.unknown: return 'Unknown';
+    }
+  }
+}
+
+class ShipmentTrackingInfo {
+  final bool available;
+  final int capabilityVersion;
+  final ShipmentVerificationStatus verificationStatus;
+  final bool? verified; // true | false | null
+  final int currentStatusCode;
+  final String currentStatus;
+  final List<ShipmentTimelineEntry> timeline;
+  final List<ShipmentEventEntry> events;
+  final List<String> readErrors;
+
+  const ShipmentTrackingInfo({
+    required this.available,
+    required this.capabilityVersion,
+    required this.verificationStatus,
+    this.verified,
+    required this.currentStatusCode,
+    required this.currentStatus,
+    required this.timeline,
+    required this.events,
+    required this.readErrors,
+  });
+
+  factory ShipmentTrackingInfo.fromJson(Map<String, dynamic> j) => ShipmentTrackingInfo(
+        available: j['available'] == true,
+        capabilityVersion: (j['capability_version'] as num?)?.toInt() ?? 0,
+        verificationStatus:
+            ShipmentVerificationStatus.fromString(j['verification_status']?.toString() ?? ''),
+        verified: j['verified'] is bool ? j['verified'] as bool : null,
+        currentStatusCode: (j['current_status_code'] as num?)?.toInt() ?? 0,
+        currentStatus: j['current_status']?.toString() ?? '',
+        timeline: ((j['timeline'] as List?) ?? [])
+            .whereType<Map>()
+            .map((e) => ShipmentTimelineEntry.fromJson(Map<String, dynamic>.from(e)))
+            .toList(),
+        events: ((j['events'] as List?) ?? [])
+            .whereType<Map>()
+            .map((e) => ShipmentEventEntry.fromJson(Map<String, dynamic>.from(e)))
+            .toList(),
+        readErrors: ((j['read_errors'] as List?) ?? []).map((e) => e.toString()).toList(),
+      );
 }
 
 class BlockchainApiException implements Exception {

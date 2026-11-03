@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../constants/app_constants.dart';
 import '../services/notification_center_service.dart';
 import '../services/notification_api_service.dart';
+import 'day_diary_screen.dart';
 
 import '../widgets/tx.dart';
 // ═══════════════════════════════════════════════════════════════════════════
@@ -111,8 +112,24 @@ class _NotificationCenterScreenState extends State<NotificationCenterScreen> {
     ]),
   ));
 
+  void _openDiary(AppNotification n) {
+    final parsed = DateTime.tryParse(n.diaryDate ?? '');
+    final now = DateTime.now();
+    final date = parsed != null
+        ? DateTime(parsed.year, parsed.month, parsed.day)
+        : DateTime(now.year, now.month, now.day);
+    Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => DayDiaryScreen(
+        date: date,
+        highlightEntryId: n.diaryEntryId,
+      ),
+    ));
+  }
+
   Widget _buildTile(AppNotification n) {
-    return Container(
+    return GestureDetector(
+      onTap: n.opensDiary ? () => _openDiary(n) : null,
+      child: Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -138,6 +155,7 @@ class _NotificationCenterScreenState extends State<NotificationCenterScreen> {
           TX(n.body, style: TextStyle(fontSize: 13.5, color: Colors.grey.shade600, height: 1.4)),
         ])),
       ]),
+    ),
     );
   }
 
@@ -151,6 +169,7 @@ class _NotificationCenterScreenState extends State<NotificationCenterScreen> {
       case AppNotificationType.youtubeVideo:      return const Color(0xFFC62828);
       case AppNotificationType.dailyMorning:      return const Color(0xFFF9A825);
       case AppNotificationType.dailyNight:        return const Color(0xFF3949AB);
+      case AppNotificationType.diary:             return const Color(0xFF2E7D32);
       case AppNotificationType.other:             return const Color(0xFF616161);
     }
   }
@@ -239,7 +258,7 @@ class _PreferencesSheetState extends State<_PreferencesSheet> {
         TX(label, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800)),
         TX(desc, style: TextStyle(fontSize: 12.5, color: Colors.grey.shade500)),
       ])),
-      Switch(value: value, onChanged: onChanged, activeColor: AppColors.primary),
+      Switch(value: value, onChanged: onChanged, activeThumbColor: AppColors.primary),
     ]);
   }
 }

@@ -3,8 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import '../constants/app_constants.dart';
 import '../config/app_env.dart';
-import '../services/analytics_service.dart';
-import '../services/analytics_business_events.dart';
 import '../services/subscription_service.dart';
 import 'paywall_screen.dart';
 
@@ -43,10 +41,6 @@ class _ChatbotScreenState extends State<ChatbotScreen>
   @override
   void initState() {
     super.initState();
-    // Track chatbot screen view
-    AnalyticsService.logScreenView(screenName: 'chatbot');
-    AnalyticsService.logFeatureOpen(featureName: 'ai_chatbot');
-    
     _typingCtrl = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 600))
       ..repeat(reverse: true);
@@ -78,15 +72,6 @@ class _ChatbotScreenState extends State<ChatbotScreen>
     if (text.trim().isEmpty) return;
     _inputCtrl.clear();
 
-    // Track chat interaction start
-    AnalyticsService.logFeatureStart(
-      featureName: 'ai_chat_message',
-      context: {
-        'message_length': text.trim().length,
-        'crop_type': widget.field.crop,
-      },
-    );
-
     // Quota gate — checked against the subscriptions backend before this
     // touches the real chat AI at all. That endpoint doesn't return the
     // actual conversational reply (its own docs show a stub response) —
@@ -96,13 +81,6 @@ class _ChatbotScreenState extends State<ChatbotScreen>
       await SubscriptionService.checkChatQuota(text.trim());
     } on ChatQuotaExceededException catch (e) {
       _showQuotaExceededSheet(e);
-      
-      // Track quota exceeded
-      AnalyticsService.logFeatureError(
-        featureName: 'ai_chat_message',
-        errorType: 'quota_exceeded',
-        errorMessage: 'Chat quota exceeded',
-      );
       return;
     } on SubscriptionApiException catch (e) {
       // Feature locked entirely (e.g. still on Free, which has no
@@ -111,15 +89,9 @@ class _ChatbotScreenState extends State<ChatbotScreen>
       if (e.statusCode == 403) {
         if (mounted) {
           await Navigator.of(context).push(MaterialPageRoute(
-              builder: (_) => PaywallScreen(requiredPlan: e.requiredPlan, featureLabel: 'AI Chatbot')));
+              builder: (_) => PaywallScreen(
+                  requiredPlan: paywallPlanCode(e.requiredPlan), featureLabel: 'AI Chatbot')));
         }
-        
-        // Track paywall hit
-        AnalyticsService.logFeatureError(
-          featureName: 'ai_chat_message',
-          errorType: 'subscription_required',
-          errorMessage: 'Chatbot requires subscription',
-        );
         return;
       }
       // Quota-check call itself failed for some other reason (network,
@@ -195,37 +167,11 @@ class _ChatbotScreenState extends State<ChatbotScreen>
             dataSources: sources,
           ));
         });
-        
-        // Track successful chat interaction
-        AnalyticsService.logFeatureComplete(
-          featureName: 'ai_chat_message',
-          durationMs: DateTime.now().difference(DateTime.now()).inMilliseconds, // Would need actual timing
-          result: {
-            'success': true,
-            'response_length': reply.length,
-            'has_sources': sources.isNotEmpty,
-            'crop_type': widget.field.crop,
-          },
-        );
       } else {
         _addErrorMessage();
-        
-        // Track API error
-        AnalyticsService.logFeatureError(
-          featureName: 'ai_chat_message',
-          errorType: 'api_error',
-          errorMessage: 'HTTP ${resp.statusCode}',
-        );
       }
     } catch (e) {
       _addErrorMessage();
-      
-      // Track network/parsing error
-      AnalyticsService.logFeatureError(
-        featureName: 'ai_chat_message',
-        errorType: 'network_error',
-        errorMessage: e.toString(),
-      );
     }
     _scrollToBottom();
   }
@@ -267,8 +213,7 @@ class _ChatbotScreenState extends State<ChatbotScreen>
                 style: const TextStyle(fontSize: 12, color: AppColors.textLight)),
           ],
           const SizedBox(height: 20),
-          if (e.upgradeHintPlan != null)
-            SizedBox(
+          SizedBox(
               width: double.infinity,
               child: ElevatedButton(
                 style: ElevatedButton.styleFrom(
@@ -279,9 +224,10 @@ class _ChatbotScreenState extends State<ChatbotScreen>
                 onPressed: () {
                   Navigator.of(sheetContext).pop();
                   Navigator.of(context).push(MaterialPageRoute(
-                      builder: (_) => PaywallScreen(requiredPlan: e.upgradeHintPlan, featureLabel: 'AI Chatbot')));
+                      builder: (_) => const PaywallScreen(
+                          requiredPlan: 'premium', featureLabel: 'AI Chatbot')));
                 },
-                child: TX('${tr("Upgrade to")} ${e.upgradeHintPlan![0].toUpperCase()}${e.upgradeHintPlan!.substring(1)}',
+                child: TX('${tr("Upgrade to")} Premium',
                     style: const TextStyle(fontWeight: FontWeight.w800)),
               ),
             ),
@@ -456,7 +402,7 @@ class _ChatbotScreenState extends State<ChatbotScreen>
                       color: AppColors.textDark),
                   decoration: InputDecoration(
                     hintText: tr('Ask in English, हिंदी, मराठी or ಕನ್ನಡ...'),
-                    hintStyle: TextStyle(
+                    hintStyle: const TextStyle(
                         color: AppColors.textLight, fontSize: 14),
                     border: InputBorder.none,
                     isDense: true,

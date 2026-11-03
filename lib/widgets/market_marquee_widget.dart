@@ -9,6 +9,7 @@ import '../services/api_response_cache.dart';
 import '../services/api_service.dart';
 import '../services/diary_service.dart';
 import '../services/subscription_service.dart';
+import '../services/weather_service.dart';
 
 import 'tx.dart';
 // ── Data model ────────────────────────────────────────────────────────────────
@@ -270,24 +271,33 @@ class TickerWeatherService {
     final cacheKey = 'ticker_weather:${lat.toStringAsFixed(2)},${lon.toStringAsFixed(2)}';
     return ApiResponseCache.getOrFetch(cacheKey, () async {
       try {
+        // Current temperature + wind come from the same authoritative split
+        // used everywhere else in CropO: CropO for temperature, OpenWeather
+        // for wind/conditions. Open-Meteo is retained only for the rain
+        // outlook in this ticker.
+        final weather = await WeatherService.fetchByCoords(lat, lon);
+        if (weather == null) return null;
+
         final uri = Uri.parse(
           'https://api.open-meteo.com/v1/forecast'
           '?latitude=$lat&longitude=$lon'
-          '&hourly=temperature_2m,precipitation_probability,wind_speed_10m,wind_direction_10m'
+          '&hourly=precipitation_probability'
           '&forecast_days=2&timezone=auto',
         );
         final r = await http.get(uri).timeout(const Duration(seconds: 10));
-        if (r.statusCode != 200) return null;
+        if (r.statusCode != 200) {
+          return TickerWeatherInfo(
+          tempC: weather.tempC,
+          rainOutlook: 'Rain outlook unavailable',
+          rainSoon: false,
+          windLabel: '${(weather.windSpeedMs * 3.6).round()} km/h ${_compass(weather.windDeg)}',
+        );
+        }
+
         final j = jsonDecode(r.body) as Map<String, dynamic>;
         final times = (j['hourly']['time'] as List).cast<String>();
-        final temps = (j['hourly']['temperature_2m'] as List)
-            .map((e) => (e as num).toDouble()).toList();
         final rains = (j['hourly']['precipitation_probability'] as List)
             .map((e) => (e as num).toInt()).toList();
-        final windSpeeds = (j['hourly']['wind_speed_10m'] as List)
-            .map((e) => (e as num).toDouble()).toList();
-        final windDirs = (j['hourly']['wind_direction_10m'] as List)
-            .map((e) => (e as num).toDouble()).toList();
 
         final now = DateTime.now();
         int startIdx = 0;
@@ -298,12 +308,15 @@ class TickerWeatherService {
             break;
           }
         }
-        if (startIdx >= temps.length) return null;
+        if (startIdx >= rains.length) {
+          return TickerWeatherInfo(
+          tempC: weather.tempC,
+          rainOutlook: 'No rain expected next 12h',
+          rainSoon: false,
+          windLabel: '${(weather.windSpeedMs * 3.6).round()} km/h ${_compass(weather.windDeg)}',
+        );
+        }
 
-        // Scan forward up to 12h for the next hour with a meaningfully high
-        // rain probability, rather than just echoing the current hour's
-        // number — that's what makes this an "outlook" (in 2h) not just a
-        // restatement of right-now conditions.
         String rainOutlook = 'No rain expected next 12h';
         bool rainSoon = false;
         for (int h = 0; h < 12 && startIdx + h < rains.length; h++) {
@@ -315,10 +328,10 @@ class TickerWeatherService {
         }
 
         return TickerWeatherInfo(
-          tempC: temps[startIdx],
+          tempC: weather.tempC,
           rainOutlook: rainOutlook,
           rainSoon: rainSoon,
-          windLabel: '${windSpeeds[startIdx].round()} km/h ${_compass(windDirs[startIdx])}',
+          windLabel: '${(weather.windSpeedMs * 3.6).round()} km/h ${_compass(weather.windDeg)}',
         );
       } catch (_) {
         return null;

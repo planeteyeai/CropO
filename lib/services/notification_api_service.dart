@@ -27,8 +27,10 @@ class NotificationApiService {
 
   static Map<String, String> get _headers => {
         'Content-Type': 'application/json',
-        if (ApiService.accessToken != null)
-          'Authorization': 'Bearer ${ApiService.accessToken}',
+        'Accept': 'application/json',
+        ...AppEnv.farmerApiAuthHeaders(farmerJwt: ApiService.accessToken),
+        if (_base.contains('ngrok-free.dev') || _base.contains('ngrok.io'))
+          'ngrok-skip-browser-warning': 'true',
       };
 
   // ── 2.1 Register device token ─────────────────────────────────────────
@@ -36,6 +38,7 @@ class NotificationApiService {
     String fcmToken, {
     String platform = 'android',
   }) async {
+    if ((ApiService.accessToken ?? '').isEmpty || fcmToken.isEmpty) return false;
     try {
       final r = await http
           .post(
@@ -47,7 +50,7 @@ class NotificationApiService {
             body: jsonEncode({'token': fcmToken, 'device_type': platform}),
           )
           .timeout(const Duration(seconds: 15));
-      return r.statusCode == 200 || r.statusCode == 201;
+      return r.statusCode == 200 || r.statusCode == 201 || r.statusCode == 204;
     } catch (_) {
       return false;
     }
@@ -55,6 +58,7 @@ class NotificationApiService {
 
   // ── 2.2 Remove device token ────────────────────────────────────────────
   static Future<bool> removeDeviceToken(String fcmToken) async {
+    if ((ApiService.accessToken ?? '').isEmpty || fcmToken.isEmpty) return false;
     try {
       final r = await http
           .delete(
@@ -63,7 +67,7 @@ class NotificationApiService {
             body: jsonEncode({'token': fcmToken}),
           )
           .timeout(const Duration(seconds: 15));
-      return r.statusCode == 200;
+      return r.statusCode == 200 || r.statusCode == 204;
     } catch (_) {
       return false;
     }
@@ -130,12 +134,17 @@ class NotificationApiService {
       final r = await http.get(uri, headers: _headers)
           .timeout(const Duration(seconds: 15));
       if (r.statusCode != 200) return [];
-      final body = jsonDecode(r.body) as Map<String, dynamic>;
-      if (body['success'] != true) return [];
-      final data = body['data'] as List? ?? [];
+      final decoded = jsonDecode(r.body);
+      List data = const [];
+      if (decoded is List) {
+        data = decoded;
+      } else if (decoded is Map) {
+        final inner = decoded['data'] ?? decoded['results'];
+        if (inner is List) data = inner;
+      }
       return data
-          .whereType<Map<String, dynamic>>()
-          .map(BackendNotification.fromJson)
+          .whereType<Map>()
+          .map((e) => BackendNotification.fromJson(Map<String, dynamic>.from(e)))
           .toList();
     } catch (_) {
       return [];
@@ -145,11 +154,21 @@ class NotificationApiService {
   // ── 2.6 Mark one notification as read ──────────────────────────────────
   static Future<bool> markRead(int id) async {
     try {
+      final patched = await http
+          .patch(
+            Uri.parse('$_base/api/notifications/$id/'),
+            headers: _headers,
+            body: jsonEncode({'is_read': true}),
+          )
+          .timeout(const Duration(seconds: 15));
+      if (patched.statusCode == 200 || patched.statusCode == 204) return true;
+    } catch (_) {}
+    try {
       final r = await http
           .post(Uri.parse('$_base/api/notifications/$id/read/'),
               headers: _headers)
           .timeout(const Duration(seconds: 15));
-      return r.statusCode == 200;
+      return r.statusCode == 200 || r.statusCode == 204;
     } catch (_) {
       return false;
     }
@@ -195,10 +214,13 @@ class BackendNotification {
   final int id;
   final String title;
   final String body;
-  final String type; // e.g. 'daily_morning', 'daily_night'
+  final String type; // e.g. 'daily_morning', 'daily_night', 'diary'
   final Map<String, dynamic> data;
   final bool isRead;
   final DateTime createdAt;
+  final String screen;
+  final String? diaryEntryId;
+  final String? date;
 
   const BackendNotification({
     required this.id,
@@ -208,17 +230,35 @@ class BackendNotification {
     required this.data,
     required this.isRead,
     required this.createdAt,
+    this.screen = '',
+    this.diaryEntryId,
+    this.date,
   });
 
-  factory BackendNotification.fromJson(Map<String, dynamic> j) =>
-      BackendNotification(
-        id: (j['id'] as num?)?.toInt() ?? 0,
-        title: j['title']?.toString() ?? '',
-        body: j['body']?.toString() ?? '',
-        type: j['type']?.toString() ?? '',
-        data: (j['data'] as Map?)?.cast<String, dynamic>() ?? const {},
-        isRead: j['is_read'] as bool? ?? false,
-        createdAt: DateTime.tryParse(j['created_at']?.toString() ?? '') ??
-            DateTime.now(),
-      );
+  bool get isDiary =>
+      screen == 'diary' || type == 'diary' || (diaryEntryId != null && diaryEntryId!.isNotEmpty);
+
+  factory BackendNotification.fromJson(Map<String, dynamic> j) {
+    final data = (j['data'] as Map?)?.cast<String, dynamic>() ?? const <String, dynamic>{};
+    String? pick(String key) {
+      final top = j[key]?.toString();
+      if (top != null && top.isNotEmpty) return top;
+      final nested = data[key]?.toString();
+      if (nested != null && nested.isNotEmpty) return nested;
+      return null;
+    }
+    return BackendNotification(
+      id: (j['id'] as num?)?.toInt() ?? 0,
+      title: j['title']?.toString() ?? '',
+      body: j['body']?.toString() ?? '',
+      type: j['type']?.toString() ?? '',
+      data: data,
+      isRead: j['is_read'] as bool? ?? false,
+      createdAt: DateTime.tryParse(j['created_at']?.toString() ?? '') ??
+          DateTime.now(),
+      screen: pick('screen') ?? '',
+      diaryEntryId: pick('diary_entry_id'),
+      date: pick('date'),
+    );
+  }
 }

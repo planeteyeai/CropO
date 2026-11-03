@@ -3,8 +3,6 @@ import '../constants/app_strings.dart';
 import 'package:intl/intl.dart';
 import 'package:latlong2/latlong.dart';
 import '../constants/app_constants.dart';
-import '../services/analytics_service.dart';
-import '../services/analytics_business_events.dart';
 import '../constants/crop_data.dart';
 import '../services/api_service.dart';
 import '../widgets/common_widgets.dart';
@@ -56,14 +54,6 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   // Face enroll state — shown after registration succeeds
   final bool _showFaceEnroll  = false;
   Map<String, dynamic>? _pendingCompleteData; // held until face step done/skipped
-
-  @override
-  void initState() {
-    super.initState();
-    // Track registration screen view
-    AnalyticsService.logScreenView(screenName: 'registration');
-    AnalyticsService.logFeatureStart(featureName: 'user_registration');
-  }
 
   @override
   void dispose() {
@@ -161,62 +151,12 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
             response['field_id']?.toString(),
       };
 
-      // ── Track analytics for successful user signup ──
-      if (farmerId != null) {
-        await AnalyticsService.logSignUp(
-          method: 'email',
-          userId: farmerId.toString(),
-          state: _state.text.trim(),
-          district: _district.text.trim(),
-          village: _village.text.trim(),
-          userType: 'farmer',
-          farmSize: areaLabel,
-        );
-
-        await AnalyticsService.logProfileComplete(userType: 'farmer');
-
-        await CropOBusinessAnalytics.logFarmSetup(
-          farmId: farmerId.toString(),
-          farmSizeAcres: areaMetrics?.acres ?? 0.0,
-          soilType: _soilType,
-          cropTypes: [_cropType],
-        );
-
-        if (serverPlotId != null) {
-          await CropOBusinessAnalytics.logPlotAdded(
-            plotId: serverPlotId,
-            cropType: _cropType,
-            plotSizeAcres: areaMetrics?.acres ?? 0.0,
-            plantingMethod: _irrigation,
-          );
-        }
-
-        await AnalyticsService.logFeatureComplete(
-          featureName: 'user_registration',
-          durationMs: 0,
-          result: {
-            'success': true,
-            'crop_type': _cropType,
-            'state': _state.text.trim(),
-            'district': _district.text.trim(),
-            'village': _village.text.trim(),
-          },
-        );
-      }
-
       // ── Step 3: Proceed directly to dashboard — skip face enroll at registration
       // User can register face later from Profile Settings.
       setState(() { _loading = false; _showMap = false; });
       widget.onComplete(completeData);
     } catch (e) {
       setState(() { _loading = false; _error = ApiService.friendlyError(e); _showMap = false; });
-      
-      // Track registration error
-      await AnalyticsService.logFeatureError(
-        featureName: 'user_registration',
-        errorType: 'registration_failed',
-        errorMessage: ApiService.friendlyError(e),
-      );
     }
   }
 
@@ -299,11 +239,39 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
     }
 
     if (_showMap) {
-      return MapPlotScreen(
-        title: 'Draw Your First Plot',
-        onComplete: _loading ? (_, __) {} : _onMapDone,
-        onBack: () => setState(() => _showMap = false),
-      );
+      // The map screen itself has no concept of "submitting" — without
+      // this overlay, the farmer draws their plot, taps done, and then
+      // sees nothing at all for however long registerFarmer() + addPlot()
+      // take (now up to ~105s combined on a slow/cold backend). A long
+      // silent wait like that reads as a frozen app even when the request
+      // is genuinely still in flight and will succeed.
+      return Stack(children: [
+        MapPlotScreen(
+          title: 'Draw Your First Plot',
+          onComplete: _loading ? (_, __) {} : _onMapDone,
+          onBack: () => setState(() => _showMap = false),
+        ),
+        if (_loading)
+          Positioned.fill(
+            child: Container(
+              color: Colors.black.withOpacity(0.55),
+              child: Center(
+                child: Container(
+                  margin: const EdgeInsets.symmetric(horizontal: 36),
+                  padding: const EdgeInsets.all(24),
+                  decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    const CircularProgressIndicator(color: AppColors.primary),
+                    const SizedBox(height: 16),
+                    TX(tr('Creating your account and farm profile…'),
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+                  ]),
+                ),
+              ),
+            ),
+          ),
+      ]);
     }
 
     return Scaffold(
@@ -330,7 +298,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
             ],
 
             // ─── Photo (optional) ────────────────────────────────────────
-            TX('PROFILE PHOTO', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w900,
+            const TX('PROFILE PHOTO', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900,
                 color: AppColors.textLight, letterSpacing: 1.5)),
             const SizedBox(height: 8),
             Row(children: [
