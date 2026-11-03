@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 import 'dart:ui' show Color;
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:http/http.dart' as http;
@@ -254,6 +255,181 @@ class SubscriptionOrder {
   );
 }
 
+/// Promotional offer returned by the public `/api/offers/` endpoint.
+/// Required fields are always parsed; optional promo fields (dates, grant,
+/// image, share_text, share_url) must not crash when absent.
+class SubscriptionOffer {
+  final String id;
+  final String title;
+  final String description;
+  final String offerType;
+  final int? trialDays;
+  final bool isActive;
+  final DateTime? startsAt;
+  final DateTime? endsAt;
+  final int? grantDays;
+  final String? grantPlanCode;
+  final String? imageMime;
+  final String? imageBase64;
+  final String? imageUrl;
+  final String? imagePosterMime;
+  final String? imagePosterUrl;
+  final String? shareText;
+  final String? shareUrl;
+
+  const SubscriptionOffer({
+    required this.id,
+    required this.title,
+    required this.description,
+    required this.offerType,
+    required this.trialDays,
+    required this.isActive,
+    this.startsAt,
+    this.endsAt,
+    this.grantDays,
+    this.grantPlanCode,
+    this.imageMime,
+    this.imageBase64,
+    this.imageUrl,
+    this.imagePosterMime,
+    this.imagePosterUrl,
+    this.shareText,
+    this.shareUrl,
+  });
+
+  factory SubscriptionOffer.fromJson(Map<String, dynamic> json) {
+    String? optString(String key) {
+      final value = json[key];
+      if (value == null) return null;
+      final text = value.toString().trim();
+      return text.isEmpty ? null : text;
+    }
+
+    int? optInt(String key) {
+      final value = json[key];
+      if (value is num) return value.toInt();
+      if (value is String) return int.tryParse(value.trim());
+      return null;
+    }
+
+    DateTime? optDate(String key) {
+      final raw = optString(key);
+      if (raw == null) return null;
+      return DateTime.tryParse(raw);
+    }
+
+    return SubscriptionOffer(
+      id: json['id']?.toString() ?? '',
+      title: json['title']?.toString() ?? '',
+      description: json['description']?.toString() ?? '',
+      offerType: json['offer_type']?.toString() ?? '',
+      trialDays: optInt('trial_days'),
+      isActive: json['is_active'] == true,
+      startsAt: optDate('starts_at'),
+      endsAt: optDate('ends_at'),
+      grantDays: optInt('grant_days'),
+      grantPlanCode: optString('grant_plan_code'),
+      imageMime: optString('image_mime'),
+      imageBase64: optString('image_base64'),
+      imageUrl: optString('image_url'),
+      imagePosterMime: optString('image_poster_mime'),
+      imagePosterUrl: optString('image_poster_url'),
+      shareText: optString('share_text'),
+      shareUrl: optString('share_url'),
+    );
+  }
+
+  /// WhatsApp body. Backend `share_text` is the only promo copy.
+  /// Fallback is title + description — never duration, dates, or festival sentences.
+  String get whatsAppShareText {
+    final share = shareText?.trim() ?? '';
+    if (share.isNotEmpty) return share;
+    return [title, description]
+        .where((s) => s.trim().isNotEmpty)
+        .join('\n');
+  }
+
+  int? get durationDays => grantDays ?? trialDays;
+
+  /// Promo grant card from GET /api/offers/ (e.g. id 100001 / grant_days 365).
+  /// The plain 3-day trial row has no grant — Redeem is only on this card.
+  /// Never use DateTime.now() here; if the API stops returning the row, the
+  /// Offers screen simply omits it.
+  bool get isPromoRedeemable {
+    if (id == '100001') return true;
+    if (grantDays != null && grantDays! > 0) return true;
+    if (trialDays != null && trialDays! >= 365) return true;
+    if (grantPlanCode != null && grantPlanCode!.isNotEmpty) return true;
+    return false;
+  }
+
+  bool get hasOfferImage =>
+      decodedImageBytes != null ||
+      resolvedPosterUrl != null ||
+      resolvedImageUrl != null;
+
+  /// Optional still from `image_poster_url` when inline / main GIF is absent.
+  String? get resolvedPosterUrl => _absoluteOfferUrl(imagePosterUrl);
+
+  /// Absolute URL for `image_url` (same GIF as base64 when both are set).
+  /// Always the Django host, never the Chrome proxy on 127.0.0.1:8006.
+  String? get resolvedImageUrl => _absoluteOfferUrl(imageUrl);
+
+  String? _absoluteOfferUrl(String? raw) {
+    final value = raw?.trim() ?? '';
+    if (value.isEmpty) return null;
+    final String url;
+    if (value.startsWith('http://') || value.startsWith('https://')) {
+      url = value;
+    } else {
+      final base = AppEnv.directApiBaseUrl;
+      url = value.startsWith('/') ? '$base$value' : '$base/$value';
+    }
+    return AppEnv.offerImageUrl(url);
+  }
+
+  /// Duration copy derived only from the numeric day count the API sent.
+  String? get durationLabel {
+    final days = durationDays;
+    if (days == null || days <= 0) return null;
+    if (days % 365 == 0) {
+      final years = days ~/ 365;
+      return years == 1 ? '1 year' : '$years years';
+    }
+    return days == 1 ? '1 day' : '$days days';
+  }
+
+  /// Validity window in IST, only when both timestamps are present.
+  String? get validityLabel {
+    if (startsAt == null || endsAt == null) return null;
+    return '${formatOfferIstDate(startsAt!)} – ${formatOfferIstDate(endsAt!)}';
+  }
+
+  /// Decode optional `image_base64`. May be animated GIF (`R0lGOD…` /
+  /// `image/gif`) or a still JPEG — do not branch on title or assume JPEG.
+  Uint8List? get decodedImageBytes {
+    final raw = imageBase64;
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      var payload = raw.trim();
+      const marker = 'base64,';
+      final markerAt = payload.indexOf(marker);
+      if (markerAt != -1) payload = payload.substring(markerAt + marker.length);
+      payload = payload.replaceAll(RegExp(r'\s+'), '');
+      if (payload.isEmpty) return null;
+      return Uint8List.fromList(base64Decode(payload));
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
+String formatOfferIstDate(DateTime value) {
+  final ist = value.toUtc().add(const Duration(hours: 5, minutes: 30));
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  return '${ist.day} ${months[ist.month - 1]} ${ist.year}';
+}
+
 /// Thrown for any non-2xx response from a subscription endpoint, carrying
 /// the backend's own `message` (or `detail`, or `error`) so callers can
 /// show it directly rather than a generic "something went wrong".
@@ -293,10 +469,74 @@ class SubscriptionService {
 
   static String get _base => '${AppEnv.apiBaseUrl}/api/subscriptions';
 
+  static List<SubscriptionOffer>? cachedOffers;
+  static List<SubscriptionPlan>? cachedPlans;
+  static Future<List<SubscriptionOffer>>? _offersInFlight;
+  static Future<List<SubscriptionPlan>>? _plansInFlight;
+  static Future<({ActivePlanStatus plan, Map<String, String> features})>? _meInFlight;
+
+  /// Public offer list. Contract is a raw JSON array; wrapped `{data|results|offers}`
+  /// envelopes are accepted so older backends still work. Order is API order.
+  /// Availability is whatever the backend returns — the client never hides a
+  /// card with a local calendar check.
+  ///
+  /// Repeat visits reuse [cachedOffers] so the Offers screen does not wait
+  /// on ngrok again. Pass [force] on pull-to-refresh.
+  static Future<List<SubscriptionOffer>> fetchOffers({bool force = false}) async {
+    if (!force && cachedOffers != null) return cachedOffers!;
+    if (_offersInFlight != null) return _offersInFlight!;
+    final pending = _loadOffersFromNetwork();
+    _offersInFlight = pending;
+    try {
+      return await pending;
+    } finally {
+      if (identical(_offersInFlight, pending)) _offersInFlight = null;
+    }
+  }
+
+  static Future<List<SubscriptionOffer>> _loadOffersFromNetwork() async {
+    final resp = await http.get(
+      Uri.parse('${AppEnv.apiBaseUrl}/api/offers/'),
+      headers: _publicHeaders,
+    );
+    dynamic decoded;
+    try { decoded = jsonDecode(resp.body); } catch (_) { decoded = null; }
+    final rows = _offerListFrom(decoded);
+    if (resp.statusCode == 200 && rows != null) {
+      final list = rows
+          .whereType<Map>()
+          .map((item) => SubscriptionOffer.fromJson(Map<String, dynamic>.from(item)))
+          .toList();
+      cachedOffers = list;
+      return list;
+    }
+    throw SubscriptionApiException('Could not load offers.', statusCode: resp.statusCode);
+  }
+
+  static List<dynamic>? _offerListFrom(dynamic decoded) {
+    if (decoded is List) return decoded;
+    if (decoded is Map) {
+      final inner = decoded['data'] ?? decoded['results'] ?? decoded['offers'];
+      if (inner is List) return inner;
+    }
+    return null;
+  }
+
+  static Map<String, String> get _publicHeaders => {
+    'Accept': 'application/json',
+    ...AppEnv.farmerApiAuthHeaders(),
+    if (AppEnv.apiBaseUrl.contains('ngrok-free.dev') ||
+        AppEnv.apiBaseUrl.contains('ngrok.io'))
+      'ngrok-skip-browser-warning': 'true',
+  };
+
   static Map<String, String> get _authHeaders => {
     'Content-Type': 'application/json',
     'Accept': 'application/json',
-    if (ApiService.accessToken != null) 'Authorization': 'Bearer ${ApiService.accessToken}',
+    ...AppEnv.farmerApiAuthHeaders(farmerJwt: ApiService.accessToken),
+    if (AppEnv.apiBaseUrl.contains('ngrok-free.dev') ||
+        AppEnv.apiBaseUrl.contains('ngrok.io'))
+      'ngrok-skip-browser-warning': 'true',
   };
 
   // ── In-memory cache — populated by fetchMe(), read synchronously by
@@ -309,53 +549,108 @@ class SubscriptionService {
   static ChatUsage? cachedChatUsage;
   static ReportUsage? cachedReportUsage;
 
-  // Always free, client-side — regardless of whatever the backend's
-  // /me/ response says for these specific codes. measurement and
-  // visualization_3d are guaranteed free by the backend's own contract
-  // already; the 4 satellite layers and nutrient_uptake are NOT
-  // guaranteed by the backend, so this list overrides them client-side.
-  // nutrient_uptake is here TEMPORARILY, explicitly for testing the new
-  // Visual Soil Health Check feature (which lives on that same locked
-  // screen) — remove this one entry once testing is done, unless the
-  // actual product decision is to keep NPK free permanently too.
+  /// Set when Redeem hits 401 so login can return the farmer to Offers.
+  /// Never used to auto-call start-trial — they still tap Redeem.
+  static bool openOffersAfterLogin = false;
+  static void Function()? requestLoginForOffers;
+
+  /// Always-free screens from the payment guide. Everything else is
+  /// driven by GET /me/ `features` (plus trial / Premium shortcuts).
   static const Set<String> _alwaysFreeFeatureCodes = {
-    'layer_growth', 'layer_water', 'layer_pest', 'layer_soil',
-    'nutrient_uptake', // TEMP — testing only, see note above
+    'measurement',
+    'visualization_3d',
   };
 
-  /// True only when the cache says so — unknown/uncached features are
-  /// treated as locked (the safe default), not silently allowed through.
+  /// True when GET /me/ says this farmer already has full access.
+  /// Trial window OR an active Premium plan — never inferred from dates.
+  static bool get hasFullAccess {
+    if (cachedTrial?.isTrialActive == true) return true;
+    final plan = cachedPlan;
+    return plan != null && plan.code == 'premium' && plan.status == 'active';
+  }
+
   static bool isFeatureActive(String featureCode) =>
       _alwaysFreeFeatureCodes.contains(featureCode) ||
-      cachedFeatures?[featureCode] == 'active';
+      hasFullAccess || cachedFeatures?[featureCode] == 'active';
+
+  static void clearSessionCache() {
+    cachedFeatures = null;
+    cachedPlan = null;
+    cachedTrial = null;
+    cachedChatUsage = null;
+    cachedReportUsage = null;
+    _meInFlight = null;
+  }
 
   // ── 1) GET /plans/ — no auth ──────────────────────────────────────
-  static Future<List<SubscriptionPlan>> fetchPlans() async {
+  static Future<List<SubscriptionPlan>> fetchPlans({bool force = false}) async {
+    if (!force && cachedPlans != null) return cachedPlans!;
+    if (_plansInFlight != null) return _plansInFlight!;
+    final pending = _loadPlansFromNetwork();
+    _plansInFlight = pending;
+    try {
+      return await pending;
+    } finally {
+      if (identical(_plansInFlight, pending)) _plansInFlight = null;
+    }
+  }
+
+  static Future<List<SubscriptionPlan>> _loadPlansFromNetwork() async {
     final resp = await http.get(Uri.parse('$_base/plans/'),
-        headers: {'Accept': 'application/json'});
+        headers: _publicHeaders);
     final body = _safeJson(resp.body);
     if (resp.statusCode == 200 && body['success'] == true) {
-      final list = (body['plans'] as List?) ?? [];
-      return list.map((p) => SubscriptionPlan.fromJson(p as Map<String, dynamic>)).toList();
+      final list = ((body['plans'] as List?) ?? [])
+          .map((p) => SubscriptionPlan.fromJson(p as Map<String, dynamic>))
+          .toList();
+      cachedPlans = list;
+      return list;
     }
     throw SubscriptionApiException(
         body['message']?.toString() ?? 'Could not load plans.', statusCode: resp.statusCode);
   }
 
   // ── 2) GET /me/ — auth required ───────────────────────────────────
-  static Future<({ActivePlanStatus plan, Map<String, String> features})> fetchMe() async {
+  static Future<({ActivePlanStatus plan, Map<String, String> features})> fetchMe({bool force = false}) async {
+    if (!force && cachedPlan != null) {
+      return (plan: cachedPlan!, features: cachedFeatures ?? <String, String>{});
+    }
+    if (_meInFlight != null) return _meInFlight!;
+    final pending = _loadMeFromNetwork();
+    _meInFlight = pending;
+    try {
+      return await pending;
+    } finally {
+      if (identical(_meInFlight, pending)) _meInFlight = null;
+    }
+  }
+
+  static Future<({ActivePlanStatus plan, Map<String, String> features})> _loadMeFromNetwork() async {
     final resp = await http.get(Uri.parse('$_base/me/'), headers: _authHeaders);
     final body = _safeJson(resp.body);
-    if (resp.statusCode == 200 && body['success'] == true) {
-      final plan = ActivePlanStatus.fromJson(body['plan'] as Map<String, dynamic>? ?? {});
-      final featuresRaw = body['features'] as Map<String, dynamic>? ?? {};
-      final features = featuresRaw.map((k, v) => MapEntry(k, v.toString()));
+    if (resp.statusCode == 200 && (body['success'] == true || body['plan'] is Map)) {
+      final planRaw = body['plan'];
+      final plan = ActivePlanStatus.fromJson(
+        planRaw is Map ? Map<String, dynamic>.from(planRaw) : <String, dynamic>{},
+      );
+      final featuresRaw = body['features'];
+      final features = featuresRaw is Map
+          ? Map<String, dynamic>.from(featuresRaw).map((k, v) => MapEntry(k.toString(), v.toString()))
+          : <String, String>{};
       cachedPlan = plan;
       cachedFeatures = features;
-      cachedTrial = TrialStatus.fromJson(body['trial'] as Map<String, dynamic>?);
-      final usage = body['usage'] as Map<String, dynamic>?;
-      cachedChatUsage = ChatUsage.fromJson(usage?['chat'] as Map<String, dynamic>?);
-      cachedReportUsage = ReportUsage.fromJson(usage?['farm_report'] as Map<String, dynamic>?);
+      final trialRaw = body['trial'];
+      cachedTrial = TrialStatus.fromJson(
+        trialRaw is Map ? Map<String, dynamic>.from(trialRaw) : null,
+      );
+      final usageRaw = body['usage'];
+      final usage = usageRaw is Map ? Map<String, dynamic>.from(usageRaw) : null;
+      cachedChatUsage = ChatUsage.fromJson(
+        usage?['chat'] is Map ? Map<String, dynamic>.from(usage!['chat'] as Map) : null,
+      );
+      cachedReportUsage = ReportUsage.fromJson(
+        usage?['farm_report'] is Map ? Map<String, dynamic>.from(usage!['farm_report'] as Map) : null,
+      );
       return (plan: plan, features: features);
     }
     if (resp.statusCode == 401) {
@@ -380,8 +675,10 @@ class SubscriptionService {
   /// longer active (window passed), and this specific expiry timestamp
   /// hasn't already triggered the popup.
   static Future<bool> shouldShowTrialExpiryNotice() async {
+    if (hasFullAccess) return false;
     final trial = cachedTrial;
     if (trial == null || !trial.trialUsed || trial.isTrialActive) return false;
+    if (trial.showPlans != true) return false;
     final expiresAt = trial.trialExpiresAt;
     if (expiresAt == null || DateTime.now().isBefore(expiresAt)) return false;
     try {
@@ -437,11 +734,53 @@ class SubscriptionService {
     }
   }
 
+  // ── Promo Redeem — POST /api/subscription/start-trial/ ────────────
+  // Login/register must NOT call this. The 1-year grant is applied only
+  // when the farmer taps Redeem on a promo card. Empty JSON body.
+  static Future<void> startPromoTrial() async {
+    if (ApiService.accessToken == null || ApiService.accessToken!.isEmpty) {
+      throw const SubscriptionApiException(
+        'Please log in to redeem this offer.', statusCode: 401);
+    }
+    final url = '${AppEnv.apiBaseUrl}/api/subscription/start-trial/';
+    debugPrint('[SubscriptionService] POST $url');
+    final resp = await http.post(Uri.parse(url), headers: _authHeaders, body: '{}');
+    debugPrint('[SubscriptionService] start-trial ${resp.statusCode}: ${resp.body}');
+    final body = _safeJson(resp.body);
+    if (resp.statusCode == 201) return;
+    final msg = body['error']?.toString() ??
+        body['message']?.toString() ??
+        body['detail']?.toString();
+    if (resp.statusCode == 409) {
+      throw SubscriptionApiException(
+        (msg != null && msg.isNotEmpty)
+            ? msg
+            : 'This offer is already active on this account.',
+        statusCode: 409,
+      );
+    }
+    if (resp.statusCode == 401) {
+      throw const SubscriptionApiException(
+        'Please log in to redeem this offer.', statusCode: 401);
+    }
+    throw SubscriptionApiException(
+      (msg != null && msg.isNotEmpty) ? msg : 'Could not redeem this offer.',
+      statusCode: resp.statusCode,
+    );
+  }
+
   // ── 3) POST /create-order/ — auth required ────────────────────────
+  /// The only purchasable plan is Premium. Do not send free/trial/basic/standard.
   static Future<SubscriptionOrder> createOrder({
-    required String planCode, // 'basic' | 'standard' | 'premium'
+    required String planCode,
     required String billing,  // 'monthly' | 'annual'
   }) async {
+    if (planCode != 'premium') {
+      throw const SubscriptionApiException('Invalid plan_code. Use premium.');
+    }
+    if (billing != 'monthly' && billing != 'annual') {
+      throw const SubscriptionApiException('Invalid billing. Use monthly or annual.');
+    }
     final url = '$_base/create-order/';
     debugPrint('[SubscriptionService] POST $url  body={plan_code: $planCode, billing: $billing}');
     final resp = await http.post(Uri.parse(url),
@@ -449,8 +788,13 @@ class SubscriptionService {
         body: jsonEncode({'plan_code': planCode, 'billing': billing}));
     debugPrint('[SubscriptionService] create-order response ${resp.statusCode}: ${resp.body}');
     final body = _safeJson(resp.body);
-    if (resp.statusCode == 201 && body['success'] == true) {
-      return SubscriptionOrder.fromJson(body['order'] as Map<String, dynamic>);
+    final orderRaw = body['order'];
+    if (resp.statusCode == 201 && orderRaw is Map) {
+      return SubscriptionOrder.fromJson(Map<String, dynamic>.from(orderRaw));
+    }
+    if (resp.statusCode == 401) {
+      throw const SubscriptionApiException(
+          'Session expired — please log in again.', statusCode: 401);
     }
     throw SubscriptionApiException(
         body['message']?.toString() ?? 'Could not start payment. Try again.',
@@ -549,15 +893,27 @@ class SubscriptionService {
         headers: _authHeaders, body: jsonEncode({'range_months': rangeMonths}));
     final body = _safeJson(resp.body);
     if (resp.statusCode == 200 && body['success'] == true) {
-      final usage = body['usage'] as Map<String, dynamic>?;
-      if (usage != null) cachedReportUsage = ReportUsage.fromJson({...usage, 'pay_per_use_available': false, 'price_paise': 0});
-      return body['report'] as Map<String, dynamic>? ?? {};
+      final usage = body['usage'];
+      if (usage is Map) {
+        cachedReportUsage = ReportUsage.fromJson(Map<String, dynamic>.from(usage));
+      }
+      final report = body['report'];
+      return report is Map ? Map<String, dynamic>.from(report) : <String, dynamic>{};
     }
     if (resp.statusCode == 402) {
       throw ReportQuotaExceededException(
         payPerUseAvailable: body['pay_per_use_available'] == true,
         pricePaise: (body['price_paise'] as num?)?.toInt() ?? 0,
         periodResetsAt: DateTime.tryParse(body['period_resets_at']?.toString() ?? ''),
+      );
+    }
+    if (resp.statusCode == 403) {
+      throw SubscriptionApiException(
+        body['message']?.toString() ??
+            body['error']?.toString() ??
+            'Pay for Premium to use this feature.',
+        statusCode: 403,
+        requiredPlan: body['required_plan']?.toString() ?? 'premium',
       );
     }
     throw SubscriptionApiException(
@@ -600,7 +956,12 @@ class SubscriptionService {
         }));
     final body = _safeJson(resp.body);
     if (resp.statusCode == 200 && body['success'] == true) {
-      return body['report'] as Map<String, dynamic>? ?? {};
+      final usage = body['usage'];
+      if (usage is Map) {
+        cachedReportUsage = ReportUsage.fromJson(Map<String, dynamic>.from(usage));
+      }
+      final report = body['report'];
+      return report is Map ? Map<String, dynamic>.from(report) : <String, dynamic>{};
     }
     throw SubscriptionApiException(
         body['message']?.toString() ?? 'Payment verification failed.', statusCode: resp.statusCode);
@@ -640,7 +1001,9 @@ class SubscriptionService {
   static Map<String, dynamic> _safeJson(String body) {
     try {
       final decoded = jsonDecode(body);
-      return decoded is Map<String, dynamic> ? decoded : {};
+      if (decoded is Map<String, dynamic>) return decoded;
+      if (decoded is Map) return Map<String, dynamic>.from(decoded);
+      return {};
     } catch (_) {
       return {};
     }
@@ -658,39 +1021,32 @@ const Map<String, String> kFeatureRequiredPlan = {
   'todays_plan': 'free',
   'place_mark': 'free',
   'farm_report_limited': 'free',
-  'measurement': 'free',        // always free per the backend spec — no plan gates this
-  'visualization_3d': 'free',   // always free per the backend spec — no plan gates this
-  'farm_report': 'basic',
-  'irrigation': 'basic',
-  'path_travel': 'basic',
-  'field_score': 'basic',
-  'market_price_delayed': 'basic',
-  'ai_chatbot': 'basic',        // moved from Standard — Basic now gets 10 msgs/day
-  'pest_disease': 'standard',
-  'nutrient_uptake': 'standard',
-  'market_storage': 'standard',
-  'market_price_live': 'standard',
+  'measurement': 'free',
+  'visualization_3d': 'free',
+  'market_price_delayed': 'free',
+  'market_price_live': 'free',
+  'market_storage': 'free',
+  'farm_report': 'premium',
+  'irrigation': 'premium',
+  'path_travel': 'premium',
+  'field_score': 'premium',
+  'pest_disease': 'premium',
+  'ai_chatbot': 'premium',
+  'nutrient_uptake': 'premium',
   'ai_scanner': 'premium',
   'fruit_counter': 'premium',
   'plant_level_intelligence': 'premium',
-  // All 4 satellite layers moved to Free per direct instruction — no
-  // longer Premium-gated.
-  'layer_growth': 'free',
-  'layer_water': 'free',
-  'layer_pest': 'free',
-  'layer_soil': 'free',
-  // Client-side only — blockchain tracking is never present in the
-  // backend's /me/ features map at all, so isFeatureActive() for this
-  // code always evaluates to locked. This entry exists purely so the
-  // upgrade-prompt UI knows to suggest Premium, not for any live
-  // unlock check.
+  'layer_growth': 'premium',
+  'layer_water': 'premium',
+  'layer_pest': 'premium',
+  'layer_soil': 'premium',
   'blockchain_tracking': 'premium',
-  // Weather forecast tabs — hourly and the extended monthly view are
-  // Premium-only; the weekly (day-by-day) tab is available from Basic
-  // up, per direct instruction ("daily, weekly for basic user").
   'weather_hourly': 'premium',
   'weather_monthly': 'premium',
 };
+
+/// Paid checkout is Premium only. Retired codes never go to create-order.
+String paywallPlanCode(String? _) => 'premium';
 
 /// Plan tier order, lowest to highest — used to answer "is plan A at
 /// least as good as plan B" (e.g. deciding whether a feature the
@@ -731,6 +1087,7 @@ const Map<String, ({String emoji, String label, String description})> kFeatureDi
   'layer_water':               (emoji: '💧', label: 'Water Layer', description: 'Pixel-by-pixel water status map across your entire field.'),
   'layer_pest':                (emoji: '🐛', label: 'Pest Layer', description: 'Pixel-by-pixel pest risk map across your entire field.'),
   'layer_soil':                (emoji: '🟤', label: 'Soil Layer', description: 'Pixel-by-pixel soil condition map across your entire field.'),
+  'blockchain_tracking':       (emoji: '🔗', label: 'Blockchain Tracking', description: 'Tamper-proof batch history your buyers can independently check.'),
 };
 
 String featureEmoji(String code) => kFeatureDisplay[code]?.emoji ?? '✨';

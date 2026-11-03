@@ -8,8 +8,6 @@ import '../constants/app_constants.dart' show SoilData;
 import '../config/app_env.dart';
 import '../models/soil_models.dart';
 import '../services/soil_param_api.dart';
-import '../services/analytics_service.dart';
-import '../services/analytics_business_events.dart';
 import '../services/weather_service.dart';
 import '../services/fertilizer_advisor.dart';
 import 'insights_screen.dart' show TimedLayerPreview;
@@ -97,8 +95,6 @@ class _SoilDashboardScreenState extends State<SoilDashboardScreen> {
   @override
   void initState() {
     super.initState();
-    AnalyticsService.logScreenView(screenName: 'soil_dashboard');
-    AnalyticsService.logFeatureOpen(featureName: 'soil_analysis');
     _fetchAll();
   }
 
@@ -477,7 +473,7 @@ class _SoilDashboardScreenState extends State<SoilDashboardScreen> {
                   child: const Icon(Icons.info_outline_rounded, size: 13, color: Color(0xFF94A3B8)),
                 ),
               ]),
-              TX('Satellite estimate', style: const TextStyle(fontSize: 9, color: Color(0xFF94A3B8), fontWeight: FontWeight.w600)),
+              const TX('Satellite estimate', style: TextStyle(fontSize: 9, color: Color(0xFF94A3B8), fontWeight: FontWeight.w600)),
               Text('${tr('Target: ')}${metric.optimalMin.toStringAsFixed(metric.unit == '' ? 1 : 0)}-${metric.optimalMax.toStringAsFixed(metric.unit == '' ? 1 : 0)} ${metric.unit}',
                   style: const TextStyle(fontSize: 10, color: Color(0xFF64748B))),
             ]),
@@ -614,10 +610,10 @@ class _SoilDashboardScreenState extends State<SoilDashboardScreen> {
       decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14),
           border: Border.all(color: const Color(0xFFE2E8F0))),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          const Icon(Icons.camera_alt_rounded, color: Color(0xFF047857), size: 18),
-          const SizedBox(width: 8),
-          const TX('VISUAL SOIL HEALTH CHECK', style: TextStyle(
+        const Row(children: [
+          Icon(Icons.camera_alt_rounded, color: Color(0xFF047857), size: 18),
+          SizedBox(width: 8),
+          TX('VISUAL SOIL HEALTH CHECK', style: TextStyle(
               fontSize: 12, fontWeight: FontWeight.w800, letterSpacing: 1.0, color: Color(0xFF64748B))),
         ]),
         const SizedBox(height: 4),
@@ -696,9 +692,9 @@ class _SoilDashboardScreenState extends State<SoilDashboardScreen> {
           child: TX('$score', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: scoreColor)),
         ),
         const SizedBox(width: 12),
-        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const TX('Visual Health Score', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Color(0xFF0F172A))),
-          const TX('Based on visible colour, texture & structure only', style: TextStyle(fontSize: 10.5, color: Color(0xFF94A3B8))),
+        const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          TX('Visual Health Score', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: Color(0xFF0F172A))),
+          TX('Based on visible colour, texture & structure only', style: TextStyle(fontSize: 10.5, color: Color(0xFF94A3B8))),
         ])),
       ]),
       const SizedBox(height: 14),
@@ -741,10 +737,10 @@ class _SoilDashboardScreenState extends State<SoilDashboardScreen> {
         border: Border.all(color: const Color(0xFFE2E8F0)),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Row(children: [
-          const Icon(Icons.eco_rounded, size: 16, color: Color(0xFF2E7D32)),
-          const SizedBox(width: 6),
-          const TX('FERTILIZER RECOMMENDATIONS', style: TextStyle(
+        const Row(children: [
+          Icon(Icons.eco_rounded, size: 16, color: Color(0xFF2E7D32)),
+          SizedBox(width: 6),
+          TX('FERTILIZER RECOMMENDATIONS', style: TextStyle(
               fontSize: 12, fontWeight: FontWeight.w800, letterSpacing: 1.0,
               color: Color(0xFF2E7D32))),
         ]),
@@ -770,7 +766,7 @@ class _SoilDashboardScreenState extends State<SoilDashboardScreen> {
             child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Container(
                 width: 36, height: 36,
-                decoration: BoxDecoration(color: const Color(0xFFE8F5E9), shape: BoxShape.circle),
+                decoration: const BoxDecoration(color: Color(0xFFE8F5E9), shape: BoxShape.circle),
                 child: Center(child: TX(r.product == 'Urea' ? '🔋' : r.product == 'DAP' ? '💎' : '⚡',
                     style: const TextStyle(fontSize: 16))),
               ),
@@ -796,7 +792,7 @@ class _SoilDashboardScreenState extends State<SoilDashboardScreen> {
                         fontSize: 12, fontWeight: FontWeight.w800, color: Color(0xFF8A6D00))),
                   ),
                   const SizedBox(width: 6),
-                  Flexible(child: TX(r.perBagLabel, style: TextStyle(
+                  Flexible(child: TX(r.perBagLabel, style: const TextStyle(
                       fontSize: 11, color: Colors.black45))),
                 ]),
               ])),

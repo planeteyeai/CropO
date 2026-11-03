@@ -442,6 +442,14 @@ class _MapPlotScreenState extends State<MapPlotScreen>
   // clear visual confirmation this is the exact spot, before they've
   // tapped a single boundary point.
   LatLng? _searchResultPin;
+
+  // Live/current GPS point used as the origin for the dotted navigation
+  // guide to a pinned field location. Keep this separate from the map
+  // centre so selecting a searched location does not overwrite the
+  // farmer's actual GPS position.
+  LatLng? _currentGpsLocation;
+  double? _pinDistanceMeters;
+
   List<_PlaceResult> _suggestions = [];
   Timer? _debounce;
   /// True while a pasted Google Maps link is being resolved (parsed
@@ -538,6 +546,57 @@ class _MapPlotScreenState extends State<MapPlotScreen>
     });
   }
 
+  Future<void> _setSearchResultPin(LatLng loc, {String? label}) async {
+    // Refresh GPS at the moment the pin is selected so the guide starts
+    // from the farmer's current position rather than an older map centre.
+    await _refreshCurrentGps();
+    if (!mounted) return;
+
+    final distance = _currentGpsLocation == null
+        ? null
+        : Geolocator.distanceBetween(
+            _currentGpsLocation!.latitude,
+            _currentGpsLocation!.longitude,
+            loc.latitude,
+            loc.longitude,
+          );
+
+    setState(() {
+      _searchResultPin = loc;
+      _pinDistanceMeters = distance;
+      _selectedLocationLabel = label;
+    });
+  }
+
+  Future<void> _refreshCurrentGps() async {
+    try {
+      if (!await Geolocator.isLocationServiceEnabled()) return;
+      var perm = await Geolocator.checkPermission();
+      if (perm == LocationPermission.denied) {
+        perm = await Geolocator.requestPermission();
+      }
+      if (perm == LocationPermission.denied ||
+          perm == LocationPermission.deniedForever) {
+        return;
+      }
+
+      final pos = await _bestEffortFix(window: const Duration(seconds: 2));
+      if (!mounted) return;
+      setState(() {
+        _currentGpsLocation = LatLng(pos.latitude, pos.longitude);
+        _gpsCenter = _currentGpsLocation!;
+      });
+    } catch (_) {
+      // The map continues to work even if a fresh GPS fix is unavailable.
+    }
+  }
+
+  String _formatDistance(double meters) {
+    if (meters < 1000) return '${meters.round()} m';
+    if (meters < 10000) return '${(meters / 1000).toStringAsFixed(2)} km';
+    return '${(meters / 1000).toStringAsFixed(1)} km';
+  }
+
   Future<void> _resolveMapsLink(String query) async {
     final loc = await _GoogleMapsLinkParser.resolve(query);
     if (!mounted) return;
@@ -545,7 +604,7 @@ class _MapPlotScreenState extends State<MapPlotScreen>
     if (loc == null) {
       setState(() => _resolvingLink = false);
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: TX("Couldn't read a location from that link. Most reliable: "
+        content: const TX("Couldn't read a location from that link. Most reliable: "
             'in Google Maps, long-press the spot to drop a pin, then copy '
             'the "lat, lng" numbers shown on its card and paste those here '
             'directly — or paste the full (not shortened) Google Maps link.'),
@@ -561,22 +620,22 @@ class _MapPlotScreenState extends State<MapPlotScreen>
     // fallback already used when a plot is drawn without a place search.
     final label = await _NominatimService.reverse(loc.latitude, loc.longitude);
     if (!mounted) return;
+    await _setSearchResultPin(loc, label: label);
+    if (!mounted) return;
     setState(() {
       _resolvingLink = false;
       _searchActive = false;
-      _selectedLocationLabel = label;
-      _searchResultPin = loc;
       _searchCtrl.text = label ?? tr('Pinned from link');
     });
     _searchFocus.unfocus();
   }
 
-  void _selectPlace(_PlaceResult place) {
+  Future<void> _selectPlace(_PlaceResult place) async {
     final loc = LatLng(place.lat, place.lng);
     _mapCtrl.move(loc, 16);
+    await _setSearchResultPin(loc, label: place.shortName);
+    if (!mounted) return;
     _searchCtrl.text = place.shortName;
-    _selectedLocationLabel = place.shortName;
-    _searchResultPin = loc;
     _searchFocus.unfocus();
     setState(() {
       _searchActive = false;
@@ -627,7 +686,14 @@ class _MapPlotScreenState extends State<MapPlotScreen>
       final loc = LatLng(pos.latitude, pos.longitude);
       setState(() {
         _gpsCenter = loc;
+        _currentGpsLocation = loc;
         _locating = false;
+        if (_searchResultPin != null) {
+          _pinDistanceMeters = Geolocator.distanceBetween(
+            loc.latitude, loc.longitude,
+            _searchResultPin!.latitude, _searchResultPin!.longitude,
+          );
+        }
       });
       _mapCtrl.move(loc, 18);
     } catch (_) {
@@ -1249,11 +1315,41 @@ class _MapPlotScreenState extends State<MapPlotScreen>
                   isDotted: true,
                 ),
               ]),
+
+            // Navigation guide: a separate dotted line from the farmer's
+            // latest GPS position to the selected/search pin. This is a
+            // straight-line field guide, not a road-routing service.
+            if (_currentGpsLocation != null && _searchResultPin != null)
+              PolylineLayer(polylines: [
+                Polyline(
+                  points: [_currentGpsLocation!, _searchResultPin!],
+                  color: const Color(0xFF1565C0),
+                  strokeWidth: 4,
+                  isDotted: true,
+                ),
+              ]),
+
             MarkerLayer(
               markers: [
                 // Search-result pin — drawn first so the polygon's own
                 // vertex markers layer on top of it if they end up at
                 // the same spot, rather than hiding behind it.
+                if (_currentGpsLocation != null)
+                  Marker(
+                    point: _currentGpsLocation!,
+                    width: 34, height: 34,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: const Color(0xFF1565C0),
+                        border: Border.all(color: Colors.white, width: 3),
+                        boxShadow: const [
+                          BoxShadow(color: Colors.black38, blurRadius: 7),
+                        ],
+                      ),
+                      child: const Icon(Icons.my_location, color: Colors.white, size: 17),
+                    ),
+                  ),
                 if (_searchResultPin != null)
                   Marker(
                     point: _searchResultPin!,
@@ -1390,6 +1486,44 @@ class _MapPlotScreenState extends State<MapPlotScreen>
             ),
           ),
         ),
+
+        // Distance to the selected field pin. The value is calculated
+        // with Geolocator.distanceBetween() from the latest GPS fix.
+        if (_pinDistanceMeters != null && _searchResultPin != null && !_searchActive)
+          Positioned(
+            top: topPad + 150,
+            left: 0,
+            right: 0,
+            child: IgnorePointer(
+              child: Center(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withOpacity(0.94),
+                    borderRadius: BorderRadius.circular(22),
+                    boxShadow: const [
+                      BoxShadow(color: Colors.black26, blurRadius: 12, offset: Offset(0, 3)),
+                    ],
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.directions_walk_rounded, color: Color(0xFF1565C0), size: 19),
+                      const SizedBox(width: 7),
+                      Text(
+                        '${_formatDistance(_pinDistanceMeters!)} to pinned point',
+                        style: const TextStyle(
+                          color: Color(0xFF123A63),
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
 
         // GPS spinner
         if (_locating)

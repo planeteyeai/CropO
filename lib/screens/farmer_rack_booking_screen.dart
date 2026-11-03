@@ -1,11 +1,7 @@
-import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
-import '../config/app_env.dart';
 import '../services/api_service.dart';
-import '../services/analytics_service.dart';
-import '../services/analytics_business_events.dart';
 import '../utils/vehicle_helpers.dart';
+import '../widgets/crop_batch_dropdown.dart';
 
 import '../widgets/tx.dart';
 // ═══════════════════════════════════════════════════════════════════════════
@@ -30,8 +26,6 @@ class _FarmerRackBookingScreenState extends State<FarmerRackBookingScreen>
   @override
   void initState() {
     super.initState();
-    AnalyticsService.logScreenView(screenName: 'farmer_rack_booking');
-    AnalyticsService.logFeatureOpen(featureName: 'warehouse_booking');
     _tabCtrl = TabController(length: 2, vsync: this);
     _loadNotifCount();
   }
@@ -184,11 +178,12 @@ class _AvailableRacksTabState extends State<_AvailableRacksTab> {
 
   void _showBookingDialog(BuildContext context, Map<String,dynamic> rack) {
     final noteCtrl = TextEditingController();
+    String? selectedBatchId;
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => Padding(
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setSheetState) => Padding(
         padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
         child: Container(
           decoration: const BoxDecoration(
@@ -214,6 +209,12 @@ class _AvailableRacksTabState extends State<_AvailableRacksTab> {
               ])),
             ]),
             const SizedBox(height: 20),
+            CropBatchDropdown(
+              value: selectedBatchId,
+              onChanged: (value) =>
+                  setSheetState(() => selectedBatchId = value),
+            ),
+            const SizedBox(height: 12),
             const TX('Your Note (optional)',
                 style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
             const SizedBox(height: 8),
@@ -235,10 +236,16 @@ class _AvailableRacksTabState extends State<_AvailableRacksTab> {
                     padding: const EdgeInsets.symmetric(vertical: 14),
                     shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(14))),
-                onPressed: () async {
-                  Navigator.pop(context);
-                  await _submitBooking(rack, noteCtrl.text.trim());
-                },
+                onPressed: selectedBatchId == null
+                    ? null
+                    : () async {
+                        Navigator.pop(ctx);
+                        await _submitBooking(
+                          rack,
+                          noteCtrl.text.trim(),
+                          selectedBatchId!,
+                        );
+                      },
                 child: const TX('Submit Booking Request',
                     style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900)),
               ),
@@ -246,15 +253,17 @@ class _AvailableRacksTabState extends State<_AvailableRacksTab> {
             const SizedBox(height: 8),
           ]),
         ),
-      ),
+      )),
     );
   }
 
-  Future<void> _submitBooking(Map<String,dynamic> rack, String note) async {
+  Future<void> _submitBooking(
+      Map<String,dynamic> rack, String note, String batchId) async {
     try {
       final res = await ApiService.createRackBooking(
         rackId:     rack['id'] as int,
         farmerNote: note,
+        batchId: batchId,
       );
       if (!mounted) return;
       final success = res['success'] == true;
@@ -405,6 +414,7 @@ class _AvailableVehiclesTabState extends State<_AvailableVehiclesTab> {
         startTime: result['from']!,
         endTime: result['to']!,
         farmerNote: result['note'] ?? '',
+        batchId: result['batch_id']!,
       );
       if (!mounted) return;
       _toast('Booking request sent!');
@@ -531,6 +541,7 @@ class _VehicleBookingFormSheetState extends State<_VehicleBookingFormSheet> {
   TimeOfDay _from = const TimeOfDay(hour: 10, minute: 0);
   TimeOfDay _to = const TimeOfDay(hour: 12, minute: 0);
   final _noteCtrl = TextEditingController();
+  String? _batchId;
 
   @override
   void initState() {
@@ -587,6 +598,11 @@ class _VehicleBookingFormSheetState extends State<_VehicleBookingFormSheet> {
           if (p != null) setState(() => _to = p);
         }),
         const SizedBox(height: 4),
+        CropBatchDropdown(
+          value: _batchId,
+          onChanged: (value) => setState(() => _batchId = value),
+        ),
+        const SizedBox(height: 10),
         TextField(controller: _noteCtrl, maxLines: 2,
           decoration: InputDecoration(
             labelText: tr('Note (optional)'),
@@ -594,9 +610,10 @@ class _VehicleBookingFormSheetState extends State<_VehicleBookingFormSheet> {
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)))),
         const SizedBox(height: 16),
         SizedBox(width: double.infinity, child: ElevatedButton(
-          onPressed: () => Navigator.pop(context, {
+          onPressed: _batchId == null ? null : () => Navigator.pop(context, {
             'date': _d(_date), 'from': _t(_from), 'to': _t(_to),
             'note': _noteCtrl.text.trim(),
+            'batch_id': _batchId!,
           }),
           style: ElevatedButton.styleFrom(backgroundColor: _green,
             foregroundColor: Colors.white,

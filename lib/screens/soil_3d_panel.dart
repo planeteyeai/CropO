@@ -464,8 +464,8 @@ class _Soil3DPainter extends CustomPainter {
     }
     faces.sort((a, b) => b.key.compareTo(a.key));
 
-    final soilLight = const Color(0xFF8D6E63);
-    final soilDark = const Color(0xFF4E342E);
+    const soilLight = Color(0xFF8D6E63);
+    const soilDark = Color(0xFF4E342E);
     for (final f in faces) {
       final i = f.value;
       final j = (i + 1) % n;

@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'diary_api_service.dart';
+
 // ═══════════════════════════════════════════════════════════════════════════
 //  FARM DIARY — automatic, timestamped log of everything that happens on
 //  this farmer's account: sensor readings, path recordings, language
@@ -161,9 +163,13 @@ extension DiaryCategoryX on DiaryCategory {
 
   String get storageKey => name;
 
-  static DiaryCategory fromStorageKey(String key) =>
-      DiaryCategory.values.firstWhere((c) => c.name == key,
-          orElse: () => DiaryCategory.other);
+  static DiaryCategory fromStorageKey(String key) {
+    final k = key.trim();
+    return DiaryCategory.values.firstWhere(
+      (c) => c.name == k || c.name.toLowerCase() == k.toLowerCase(),
+      orElse: () => DiaryCategory.other,
+    );
+  }
 }
 
 class DiaryEntry {
@@ -176,6 +182,8 @@ class DiaryEntry {
   final String? unit;   // unit for value, e.g. "ml/acre"
   final bool manual;    // true if the farmer typed/edited this entry themselves
   final String? plot;   // plotNameForAnalysis this entry belongs to, if scoped to one field
+  final bool remind;
+  final String status; // planned | done | cancelled
 
   const DiaryEntry({
     required this.id,
@@ -187,7 +195,16 @@ class DiaryEntry {
     this.unit,
     this.manual = false,
     this.plot,
+    this.remind = false,
+    this.status = 'done',
   });
+
+  /// Server rows use UUID ids; local auto-logs use epoch micros.
+  bool get isServerBacked => id.contains('-');
+
+  /// UI hint only — never used to hide rows from the day list.
+  bool get showsPlannedReminder =>
+      status == 'planned' && timestamp.isAfter(DateTime.now());
 
   /// Value + unit combined for display, e.g. "250 ml/acre". Empty if no value set.
   String get valueLabel {
@@ -206,6 +223,8 @@ class DiaryEntry {
     String? unit,
     bool? manual,
     String? plot,
+    bool? remind,
+    String? status,
   }) => DiaryEntry(
     id: id,
     timestamp: timestamp ?? this.timestamp,
@@ -216,6 +235,8 @@ class DiaryEntry {
     unit: unit ?? this.unit,
     manual: manual ?? this.manual,
     plot: plot ?? this.plot,
+    remind: remind ?? this.remind,
+    status: status ?? this.status,
   );
 
   Map<String, dynamic> toJson() => {
@@ -228,19 +249,33 @@ class DiaryEntry {
     if (unit != null) 'unit': unit,
     'manual': manual,
     if (plot != null) 'plot': plot,
+    'remind': remind,
+    'status': status,
   };
 
-  factory DiaryEntry.fromJson(Map<String, dynamic> j) => DiaryEntry(
-    id: j['id'] as String,
-    timestamp: DateTime.parse(j['timestamp'] as String),
-    category: DiaryCategoryX.fromStorageKey(j['category'] as String? ?? 'other'),
-    title: j['title'] as String? ?? '',
-    detail: j['detail'] as String? ?? '',
-    value: j['value'] as num?,
-    unit: j['unit'] as String?,
-    manual: j['manual'] as bool? ?? false,
-    plot: j['plot'] as String?,
-  );
+  factory DiaryEntry.fromJson(Map<String, dynamic> j) {
+    num? parseValue(dynamic raw) {
+      if (raw is num) return raw;
+      if (raw is String) return num.tryParse(raw.trim());
+      return null;
+    }
+
+    final tsRaw = j['timestamp']?.toString() ?? '';
+    final parsed = DateTime.tryParse(tsRaw) ?? DateTime.now();
+    return DiaryEntry(
+      id: j['id']?.toString() ?? '',
+      timestamp: parsed.isUtc ? parsed.toLocal() : parsed,
+      category: DiaryCategoryX.fromStorageKey(j['category'] as String? ?? 'other'),
+      title: j['title'] as String? ?? '',
+      detail: j['detail'] as String? ?? '',
+      value: parseValue(j['value']),
+      unit: j['unit'] as String?,
+      manual: j['manual'] as bool? ?? false,
+      plot: j['plot'] as String?,
+      remind: j['remind'] as bool? ?? false,
+      status: j['status']?.toString() ?? 'done',
+    );
+  }
 
   String get formattedTime {
     final h = timestamp.hour % 12 == 0 ? 12 : timestamp.hour % 12;
@@ -318,12 +353,8 @@ class DiaryService {
     await log(category: category, title: title, detail: detail, value: value, unit: unit);
   }
 
-  /// Farmer manually adds an entry from the diary calendar (e.g. "sprayed
-  /// pesticide, 250 ml/acre") for a specific date/time they choose.
-  /// Returns the created entry — callers that need to reference this exact
-  /// entry afterwards (e.g. to schedule a reminder notification against
-  /// it) should use the id on the returned entry rather than generating
-  /// their own, since this method mints the real id internally.
+  /// Farmer adds an entry. Future times POST to the server (source of truth
+  /// for reminders). Local cache is only an offline fallback for past logs.
   static Future<DiaryEntry> addManualEntry({
     required DateTime timestamp,
     required DiaryCategory category,
@@ -333,42 +364,119 @@ class DiaryService {
     String? unit,
     String? plot,
   }) async {
-    final prefs = await SharedPreferences.getInstance();
-    final existing = await getEntries();
-    final entry = DiaryEntry(
-      id: '${DateTime.now().microsecondsSinceEpoch}',
-      timestamp: timestamp,
-      category: category,
-      title: title,
-      detail: detail,
-      value: value,
-      unit: unit,
-      manual: true,
-      plot: plot,
-    );
-    final updated = [entry, ...existing]
-      ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
-    final json = updated.take(_maxEntries).map((e) => jsonEncode(e.toJson())).toList();
-    await prefs.setStringList(_kDiary, json);
-    return entry;
+    final isFuture = timestamp.isAfter(DateTime.now());
+    try {
+      final created = await DiaryApiService.create(
+        timestamp: timestamp,
+        category: category,
+        title: title,
+        detail: detail,
+        value: value,
+        unit: unit,
+        plot: plot,
+        manual: true,
+      );
+      await _upsertLocal(created);
+      return created;
+    } catch (e) {
+      if (isFuture) rethrow;
+      final entry = DiaryEntry(
+        id: '${DateTime.now().microsecondsSinceEpoch}',
+        timestamp: timestamp,
+        category: category,
+        title: title,
+        detail: detail,
+        value: value,
+        unit: unit,
+        manual: true,
+        plot: plot,
+        remind: false,
+        status: 'done',
+      );
+      await _upsertLocal(entry);
+      return entry;
+    }
   }
 
   /// Farmer edits an existing entry (any field). Used by the diary calendar's
   /// edit sheet — every diary entry is editable.
   static Future<void> updateEntry(DiaryEntry updated) async {
-    final prefs = await SharedPreferences.getInstance();
-    final existing = await getEntries();
-    final replaced = existing.map((e) => e.id == updated.id ? updated : e).toList()
-      ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
-    final json = replaced.map((e) => jsonEncode(e.toJson())).toList();
-    await prefs.setStringList(_kDiary, json);
+    if (updated.isServerBacked) {
+      final patched = await DiaryApiService.patch(updated.id, {
+        'timestamp': DiaryApiService.timestampIst(updated.timestamp),
+        'category': updated.category.storageKey,
+        'title': updated.title,
+        'detail': updated.detail,
+        'value': updated.value,
+        'unit': updated.unit,
+        if (updated.plot != null) 'plot': updated.plot,
+      });
+      await _upsertLocal(patched);
+      return;
+    }
+    await _upsertLocal(updated);
   }
 
   static Future<void> deleteEntry(String id) async {
+    if (id.contains('-')) {
+      await DiaryApiService.delete(id);
+    }
     final prefs = await SharedPreferences.getInstance();
     final existing = await getEntries();
     final remaining = existing.where((e) => e.id != id).toList();
     final json = remaining.map((e) => jsonEncode(e.toJson())).toList();
+    await prefs.setStringList(_kDiary, json);
+  }
+
+  static Future<void> _upsertLocal(DiaryEntry entry) async {
+    final prefs = await SharedPreferences.getInstance();
+    final existing = await getEntries();
+    final updated = [entry, ...existing.where((e) => e.id != entry.id)]
+      ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
+    final json = updated.take(_maxEntries).map((e) => jsonEncode(e.toJson())).toList();
+    await prefs.setStringList(_kDiary, json);
+  }
+
+  /// Uploads leftover local-only manual rows so planned reminders exist on
+  /// the server after this app update (old installs stored them on-device).
+  static Future<void> _promoteUnsyncedManuals(List<DiaryEntry> localOnly) async {
+    for (final e in localOnly) {
+      try {
+        final created = await DiaryApiService.create(
+          timestamp: e.timestamp,
+          category: e.category,
+          title: e.title,
+          detail: e.detail,
+          value: e.value,
+          unit: e.unit,
+          plot: e.plot,
+          manual: true,
+        );
+        final prefs = await SharedPreferences.getInstance();
+        final existing = await getEntries();
+        final updated = [created, ...existing.where((row) => row.id != e.id && row.id != created.id)]
+          ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
+        await prefs.setStringList(
+          _kDiary,
+          updated.take(_maxEntries).map((row) => jsonEncode(row.toJson())).toList(),
+        );
+      } catch (_) {}
+    }
+  }
+
+  static Future<void> _mergeRemote(List<DiaryEntry> remote) async {
+    if (remote.isEmpty) return;
+    final prefs = await SharedPreferences.getInstance();
+    final existing = await getEntries();
+    final byId = <String, DiaryEntry>{
+      for (final e in existing) e.id: e,
+    };
+    for (final e in remote) {
+      byId[e.id] = e;
+    }
+    final merged = byId.values.toList()
+      ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
+    final json = merged.take(_maxEntries).map((e) => jsonEncode(e.toJson())).toList();
     await prefs.setStringList(_kDiary, json);
   }
 
@@ -398,15 +506,39 @@ class DiaryService {
       a.year == b.year && a.month == b.month && a.day == b.day;
 
   /// Diary-visible entries for one calendar day, oldest first (reads like a log).
+  /// Server list is the source of truth; local auto-logs are merged in.
+  /// Do not drop future planned rows with DateTime.now().
   static Future<List<DiaryEntry>> getEntriesForDay(DateTime day) async {
-    final all = await getDiaryVisibleEntries();
-    final matches = all.where((e) => _isSameDay(e.timestamp, day)).toList()
-      ..sort((a, b) => a.timestamp.compareTo(b.timestamp));
+    List<DiaryEntry> remote = const [];
+    try {
+      remote = await DiaryApiService.fetchByDate(day);
+      await _mergeRemote(remote);
+    } catch (_) {
+      remote = const [];
+    }
+    final local = await getDiaryVisibleEntries();
+    final unsynced = local.where((e) =>
+        _isSameDay(e.timestamp, day) && !e.isServerBacked && e.manual).toList();
+    await _promoteUnsyncedManuals(unsynced);
+    final refreshed = await getDiaryVisibleEntries();
+    final byId = <String, DiaryEntry>{
+      for (final e in remote.where((e) => !excludedFromDiary.contains(e.category))) e.id: e,
+      for (final e in refreshed.where((e) => _isSameDay(e.timestamp, day))) e.id: e,
+    };
+    final matches = byId.values.toList()
+      ..sort((a, b) {
+        final t = a.timestamp.compareTo(b.timestamp);
+        return t != 0 ? t : a.id.compareTo(b.id);
+      });
     return matches;
   }
 
   /// Diary-visible entries within [start, end] inclusive, oldest first.
   static Future<List<DiaryEntry>> getEntriesInRange(DateTime start, DateTime end) async {
+    try {
+      final remote = await DiaryApiService.fetchRange(start, end);
+      await _mergeRemote(remote);
+    } catch (_) {}
     final all = await getDiaryVisibleEntries();
     final s = DateTime(start.year, start.month, start.day);
     final e = DateTime(end.year, end.month, end.day, 23, 59, 59);
@@ -419,6 +551,12 @@ class DiaryService {
   /// Set of day-numbers (1-31) that have at least one diary-visible entry in
   /// the given month — used to draw the dot markers on the calendar grid.
   static Future<Map<int, Set<DiaryCategory>>> categoriesByDayInMonth(DateTime month) async {
+    final start = DateTime(month.year, month.month, 1);
+    final end = DateTime(month.year, month.month + 1, 0);
+    try {
+      final remote = await DiaryApiService.fetchRange(start, end);
+      await _mergeRemote(remote);
+    } catch (_) {}
     final all = await getDiaryVisibleEntries();
     final result = <int, Set<DiaryCategory>>{};
     for (final e in all) {

@@ -84,7 +84,7 @@ class SoilParamApi {
           .replace(queryParameters: query);
 
       final r = await http
-          .post(uri, headers: const {'accept': 'application/json'})
+          .post(uri, headers: AppEnv.jsonHeaders(npkBaseUrl))
           .timeout(const Duration(seconds: 45));
 
       if (r.statusCode != 200) {
@@ -132,7 +132,7 @@ class SoilParamApi {
       ).replace(queryParameters: query);
 
       final r = await http
-          .post(uri, headers: const {'accept': 'application/json'})
+          .post(uri, headers: AppEnv.jsonHeaders(baseUrl))
           .timeout(const Duration(seconds: 45));
 
       if (r.statusCode != 200) {

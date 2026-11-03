@@ -171,20 +171,6 @@ class _LiveWeatherFlipBadgeState extends State<LiveWeatherFlipBadge>
     }
   }
 
-  String _conditionText(WeatherCondition c) {
-    switch (c) {
-      case WeatherCondition.clearDay:          return 'Sunny';
-      case WeatherCondition.clearNight:        return 'Clear';
-      case WeatherCondition.partlyCloudyDay:   return 'Partly Cloudy';
-      case WeatherCondition.partlyCloudyNight: return 'Partly Cloudy';
-      case WeatherCondition.cloudy:            return 'Cloudy';
-      case WeatherCondition.rain:              return 'Rainy';
-      case WeatherCondition.thunderstorm:      return 'Thunderstorm';
-      case WeatherCondition.snow:              return 'Snow';
-      case WeatherCondition.foggy:             return 'Foggy';
-    }
-  }
-
   Widget _pill({required Widget child, required Color bg}) {
     return AnimatedContainer(
       duration: const Duration(milliseconds: 280),
@@ -315,15 +301,15 @@ class _WalkingManMarkerState extends State<WalkingManMarker>
               width: 48, height: 48,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: const Color(0xFF29B6F6).withOpacity(0.12),
+                color: const Color(0xFF29B6F6).withValues(alpha: 0.12),
                 border: Border.all(
-                  color: const Color(0xFF29B6F6).withOpacity(0.35),
+                  color: const Color(0xFF29B6F6).withValues(alpha: 0.35),
                   width: 1.5,
                 ),
                 boxShadow: [
                   BoxShadow(
                     color: const Color(0xFF29B6F6)
-                        .withOpacity(0.25 * _pulse.value),
+                        .withValues(alpha: 0.25 * _pulse.value),
                     blurRadius: 12,
                     spreadRadius: 2,
                   ),
@@ -386,14 +372,14 @@ class _ArrowPainter extends CustomPainter {
       ..close();
 
     canvas.drawPath(fillPath, Paint()
-      ..color = Colors.white.withOpacity(0.90 * pulse)
+      ..color = Colors.white.withValues(alpha: 0.90 * pulse)
       ..style = PaintingStyle.fill);
 
     // ── Outline stroke ────────────────────────────────────────────────
     // Drawn as two triangles with a shared tip — left half and right half —
     // leaving the centre of the arrow hollow (matches reference image).
     final strokePaint = Paint()
-      ..color = const Color(0xFF1565C0).withOpacity(0.95)
+      ..color = const Color(0xFF1565C0).withValues(alpha: 0.95)
       ..strokeWidth = 1.8 * sc
       ..strokeJoin = StrokeJoin.round
       ..strokeCap  = StrokeCap.round

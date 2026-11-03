@@ -5,7 +5,6 @@ import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:speech_to_text/speech_to_text.dart' as stt;
-import '../services/analytics_service.dart';
 
 import '../config/app_env.dart';
 import '../constants/app_constants.dart';
@@ -48,10 +47,6 @@ class _AiRecommendationCentreState extends State<AiRecommendationCentre>
   @override
   void initState() {
     super.initState();
-    // Track AI recommendation center screen
-    AnalyticsService.logScreenView(screenName: 'ai_recommendation_center');
-    AnalyticsService.logFeatureOpen(featureName: 'ai_recommendations');
-    
     _tabs = TabController(length: 3, vsync: this);
   }
 
@@ -658,9 +653,9 @@ class _ChatTabState extends State<_ChatTab> {
                 style: const TextStyle(fontSize: 14, color: Colors.white),
                 decoration: InputDecoration(
                   hintText: tr('Ask anything about your field...'),
-                  hintStyle: TextStyle(color: Colors.white30, fontSize: 14),
+                  hintStyle: const TextStyle(color: Colors.white30, fontSize: 14),
                   border: InputBorder.none,
-                  contentPadding: EdgeInsets.symmetric(
+                  contentPadding: const EdgeInsets.symmetric(
                       horizontal: 14, vertical: 10),
                 ),
                 onSubmitted: _send,

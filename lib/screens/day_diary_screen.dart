@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import '../constants/app_constants.dart';
 import '../services/diary_service.dart';
 import '../services/diary_pdf_service.dart';
-import '../services/notification_service.dart';
 
 import '../widgets/tx.dart';
 // ═══════════════════════════════════════════════════════════════════════════
@@ -16,7 +15,14 @@ import '../widgets/tx.dart';
 
 class DayDiaryScreen extends StatefulWidget {
   final DateTime date;
-  const DayDiaryScreen({super.key, required this.date});
+  final String? plot;
+  final String? highlightEntryId;
+  const DayDiaryScreen({
+    super.key,
+    required this.date,
+    this.plot,
+    this.highlightEntryId,
+  });
 
   @override
   State<DayDiaryScreen> createState() => _DayDiaryScreenState();
@@ -32,6 +38,8 @@ class _DayDiaryScreenState extends State<DayDiaryScreen> {
   List<DiaryEntry> _entries = [];
   bool _loading = true;
   bool _exporting = false;
+  bool _saving = false;
+  final _highlightKey = GlobalKey();
 
   @override
   void initState() {
@@ -44,6 +52,20 @@ class _DayDiaryScreenState extends State<DayDiaryScreen> {
     final entries = await DiaryService.getEntriesForDay(widget.date);
     if (!mounted) return;
     setState(() { _entries = entries; _loading = false; });
+    final highlight = widget.highlightEntryId;
+    if (highlight != null && highlight.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final ctx = _highlightKey.currentContext;
+        if (ctx != null) {
+          Scrollable.ensureVisible(ctx, alignment: 0.2, duration: const Duration(milliseconds: 300));
+        }
+      });
+    }
+  }
+
+  void _toast(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
   }
 
   String get _dateLabel {
@@ -62,51 +84,39 @@ class _DayDiaryScreenState extends State<DayDiaryScreen> {
       builder: (_) => _EntryFormSheet(date: widget.date, existing: existing),
     );
     if (result == null) return;
-
-    if (result.delete && existing != null) {
-      await DiaryService.deleteEntry(existing.id);
-      await NotificationService.instance.cancelDiaryReminder(existing.id);
-    } else if (existing != null) {
-      await DiaryService.updateEntry(existing.copyWith(
-        timestamp: result.timestamp,
-        category: result.category,
-        title: result.title,
-        detail: result.detail,
-        value: result.value,
-        clearValue: result.value == null,
-        unit: result.unit,
-        manual: true,
-      ));
-      // The old scheduled time (if any) is no longer valid once the entry
-      // is edited — cancel it, then reschedule fresh against the new time
-      // if that new time is still in the future.
-      await NotificationService.instance.cancelDiaryReminder(existing.id);
-      await _maybeScheduleReminder(existing.id, result);
-    } else {
-      final created = await DiaryService.addManualEntry(
-        timestamp: result.timestamp,
-        category: result.category,
-        title: result.title,
-        detail: result.detail,
-        value: result.value,
-        unit: result.unit,
-      );
-      await _maybeScheduleReminder(created.id, result);
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      if (result.delete && existing != null) {
+        await DiaryService.deleteEntry(existing.id);
+      } else if (existing != null) {
+        await DiaryService.updateEntry(existing.copyWith(
+          timestamp: result.timestamp,
+          category: result.category,
+          title: result.title,
+          detail: result.detail,
+          value: result.value,
+          clearValue: result.value == null,
+          unit: result.unit,
+          manual: true,
+        ));
+      } else {
+        await DiaryService.addManualEntry(
+          timestamp: result.timestamp,
+          category: result.category,
+          title: result.title,
+          detail: result.detail,
+          value: result.value,
+          unit: result.unit,
+          plot: widget.plot,
+        );
+      }
+      await _load();
+    } catch (e) {
+      _toast(e.toString().replaceFirst('DiaryApiException: ', ''));
+    } finally {
+      if (mounted) setState(() => _saving = false);
     }
-    _load();
-  }
-
-  /// Schedules a local reminder if this entry's time is still ahead of
-  /// now — past-dated diary entries (the normal case, logging something
-  /// that already happened) never get a reminder at all.
-  Future<void> _maybeScheduleReminder(String entryId, _EntryFormResult result) async {
-    if (!result.timestamp.isAfter(DateTime.now())) return;
-    await NotificationService.instance.scheduleDiaryReminder(
-      entryId: entryId,
-      when: result.timestamp,
-      title: '${result.category.emoji} ${tr("Reminder")}',
-      body: result.title,
-    );
   }
 
   Future<void> _confirmDelete(DiaryEntry e) async {
@@ -126,8 +136,12 @@ class _DayDiaryScreenState extends State<DayDiaryScreen> {
       ),
     );
     if (ok == true) {
-      await DiaryService.deleteEntry(e.id);
-      _load();
+      try {
+        await DiaryService.deleteEntry(e.id);
+        _load();
+      } catch (err) {
+        _toast(err.toString().replaceFirst('DiaryApiException: ', ''));
+      }
     }
   }
 
@@ -197,7 +211,15 @@ class _DayDiaryScreenState extends State<DayDiaryScreen> {
                   : ListView.builder(
                       padding: const EdgeInsets.fromLTRB(16, 16, 16, 100),
                       itemCount: _entries.length,
-                      itemBuilder: (_, i) => _buildEntryCard(_entries[i]),
+                      itemBuilder: (_, i) {
+                        final e = _entries[i];
+                        final highlight = widget.highlightEntryId != null &&
+                            widget.highlightEntryId == e.id;
+                        return KeyedSubtree(
+                          key: highlight ? _highlightKey : ValueKey(e.id),
+                          child: _buildEntryCard(e, highlight: highlight),
+                        );
+                      },
                     ),
         ),
       ])),
@@ -255,13 +277,14 @@ class _DayDiaryScreenState extends State<DayDiaryScreen> {
     ]),
   ));
 
-  Widget _buildEntryCard(DiaryEntry e) {
+  Widget _buildEntryCard(DiaryEntry e, {bool highlight = false}) {
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(18),
+        border: highlight ? Border.all(color: _green, width: 2) : null,
         boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.03), blurRadius: 10, offset: const Offset(0, 3))],
       ),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -296,6 +319,15 @@ class _DayDiaryScreenState extends State<DayDiaryScreen> {
               child: TX(e.valueLabel, style: TextStyle(
                   fontSize: 12.5, fontWeight: FontWeight.w800, color: e.category.color)),
             ),
+          ],
+          if (e.showsPlannedReminder) ...[
+            const SizedBox(height: 8),
+            Row(children: [
+              Icon(Icons.notifications_active_outlined, size: 14, color: _green.withOpacity(0.85)),
+              const SizedBox(width: 6),
+              Expanded(child: TX("You'll get a reminder in the app at this time.",
+                  style: TextStyle(fontSize: 12, color: _green.withOpacity(0.9)))),
+            ]),
           ],
           const SizedBox(height: 10),
           Row(children: [

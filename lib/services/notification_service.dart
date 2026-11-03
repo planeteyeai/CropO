@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:ui' show Color;
 
@@ -5,13 +6,9 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart' show kIsWeb, defaultTargetPlatform, TargetPlatform;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
-import 'package:timezone/timezone.dart' as tz;
-import 'package:timezone/data/latest_all.dart' as tz_data;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../firebase_options.dart';
 import 'notification_api_service.dart';
-import 'streak_service.dart';
-import 'analytics_service.dart';
 
 // ═══════════════════════════════════════════════════════════════════════════
 //  Background FCM handler — MUST be a top-level (or static) function per
@@ -26,9 +23,9 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {}
 
 // ═══════════════════════════════════════════════════════════════════════════
 //  NOTIFICATION SERVICE
-//  Uses flutter_local_notifications for locally-triggered reminders, and
-//  (optionally) Firebase Cloud Messaging for backend-driven daily push —
-//  see notifications/API.txt. FCM setup is entirely best-effort: every
+//  Receives backend-driven FCM pushes. The app does not schedule or generate
+//  business notifications; foreground FCM messages are displayed verbatim.
+//  FCM setup is entirely best-effort: every
 //  call in this file is wrapped so that if no Firebase project has been
 //  configured yet (no google-services.json / GoogleService-Info.plist),
 //  it fails silently and the rest of the app — including the REST-only
@@ -40,15 +37,43 @@ class NotificationService {
   NotificationService._();
   static final NotificationService instance = NotificationService._();
 
+  /// Opens Offers when an FCM payload has `screen=offers`. Never redeems.
+  static void Function()? _onOpenOffers;
+  static set onOpenOffers(void Function()? cb) {
+    _onOpenOffers = cb;
+    if (cb != null && instance._pendingOpenOffers) {
+      instance._pendingOpenOffers = false;
+      cb();
+    }
+  }
+  static void Function()? get onOpenOffers => _onOpenOffers;
+
+  /// Opens Farm Diary for `date` / `diary_entry_id` when `screen=diary`.
+  static void Function(DateTime date, String? entryId)? _onOpenDiary;
+  static set onOpenDiary(void Function(DateTime date, String? entryId)? cb) {
+    _onOpenDiary = cb;
+    final pending = instance._pendingDiaryDate;
+    if (cb != null && pending != null) {
+      instance._pendingDiaryDate = null;
+      final entryId = instance._pendingDiaryEntryId;
+      instance._pendingDiaryEntryId = null;
+      cb(pending, entryId);
+    }
+  }
+  static void Function(DateTime date, String? entryId)? get onOpenDiary => _onOpenDiary;
+
+  /// In-app banner while the app is in the foreground (no system tray popup).
+  static void Function(String title, String body, DateTime date, String? entryId)? onForegroundDiary;
+
   final _plugin = FlutterLocalNotificationsPlugin();
   bool _initialized = false;
   bool _fcmInitialized = false;
+  bool _fcmListenersInitialized = false;
+  bool _fcmSessionEnabled = false;
+  StreamSubscription<String>? _tokenRefreshSubscription;
+  StreamSubscription<RemoteMessage>? _foregroundMessageSubscription;
 
-  static const _chFarm   = 'cropeye_farm';
-  static const _chStreak = 'cropeye_streak';
-  static const _chAlert  = 'cropeye_alerts';
-  static const _chRemote = 'cropeye_remote';
-  static const _chDiary  = 'cropeye_diary_reminders';
+  static const _chRemote = 'cropeye_farm_alerts';
 
   static const _kFcmTokenKey = 'fcm_device_token';
 
@@ -58,48 +83,100 @@ class NotificationService {
 
     const android = AndroidInitializationSettings('@mipmap/ic_stat_cropo');
     const ios = DarwinInitializationSettings(
-      requestAlertPermission: true,
-      requestBadgePermission: true,
-      requestSoundPermission: true,
+      requestAlertPermission: false,
+      requestBadgePermission: false,
+      requestSoundPermission: false,
     );
-    await _plugin.initialize(const InitializationSettings(android: android, iOS: ios));
-
-    // Timezone database — needed for zonedSchedule() below, which is how
-    // a diary reminder (e.g. "irrigate at 5pm") actually fires at that
-    // wall-clock time. Cheap and safe to call every init(); the package
-    // itself no-ops on a repeat call with the same data. Hardcoded to
-    // IST rather than device-detected — this app's whole audience is
-    // Indian farmers, and detecting the local zone would need a new
-    // plugin dependency for a fixed-in-practice value.
-    tz_data.initializeTimeZones();
-    try {
-      tz.setLocalLocation(tz.getLocation('Asia/Kolkata'));
-    } catch (_) {
-      // Timezone data didn't include this location for some reason —
-      // fall back to whatever tz's own default is rather than crashing
-      // init(); reminders would then fire relative to UTC instead.
-    }
+    await _plugin.initialize(
+      const InitializationSettings(android: android, iOS: ios),
+      onDidReceiveNotificationResponse: (response) {
+        instance._openFromPayload(_payloadMap(response.payload));
+      },
+    );
 
     final androidImpl = _plugin.resolvePlatformSpecificImplementation<
         AndroidFlutterLocalNotificationsPlugin>();
-    await androidImpl?.requestNotificationsPermission();
     await androidImpl?.createNotificationChannel(const AndroidNotificationChannel(
-        _chFarm, 'Farm Reminders', importance: Importance.high));
-    await androidImpl?.createNotificationChannel(const AndroidNotificationChannel(
-        _chStreak, 'Streak Reminders', importance: Importance.high));
-    await androidImpl?.createNotificationChannel(const AndroidNotificationChannel(
-        _chAlert, 'Farm Alerts', importance: Importance.max));
-    await androidImpl?.createNotificationChannel(const AndroidNotificationChannel(
-        _chRemote, 'Farm Updates', importance: Importance.high));
-    await androidImpl?.createNotificationChannel(const AndroidNotificationChannel(
-        _chDiary, 'Diary Reminders', importance: Importance.high));
+        _chRemote, 'Farm Alerts', importance: Importance.high));
 
     _initialized = true;
+    unawaited(_listenForNotificationOpens());
   }
+
+  Future<void> _listenForNotificationOpens() async {
+    try {
+      FirebaseMessaging.onMessageOpenedApp.listen((message) {
+        _openFromPayload(message.data);
+      });
+      final initial = await FirebaseMessaging.instance.getInitialMessage();
+      if (initial != null) _openFromPayload(initial.data);
+      final launch = await _plugin.getNotificationAppLaunchDetails();
+      if (launch?.didNotificationLaunchApp == true) {
+        _openFromPayload(_payloadMap(launch!.notificationResponse?.payload));
+      }
+    } catch (_) {}
+  }
+
+  Map<String, dynamic> _payloadMap(String? raw) {
+    if (raw == null || raw.isEmpty) return const {};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) return Map<String, dynamic>.from(decoded);
+    } catch (_) {}
+    if (raw == 'offers') return const {'screen': 'offers'};
+    return const {};
+  }
+
+  void _openFromPayload(Map<String, dynamic> data) {
+    final screen = data['screen']?.toString() ?? '';
+    final type = data['type']?.toString() ?? '';
+    if (screen == 'diary' || type == 'diary') {
+      _openDiaryIfRequested(data);
+      return;
+    }
+    _openOffersIfRequested(data);
+  }
+
+  void _openOffersIfRequested(Map<String, dynamic> data) {
+    // Do not auto-redeem. The farmer must tap Redeem on Offers.
+    // Do not treat screen=offers as diary.
+    if (data['screen']?.toString() != 'offers') return;
+    final open = onOpenOffers;
+    if (open != null) {
+      open();
+    } else {
+      _pendingOpenOffers = true;
+    }
+  }
+
+  void _openDiaryIfRequested(Map<String, dynamic> data) {
+    final date = _parseDiaryDate(data['date']?.toString());
+    final entryId = data['diary_entry_id']?.toString();
+    final open = onOpenDiary;
+    if (open != null) {
+      open(date, (entryId == null || entryId.isEmpty) ? null : entryId);
+    } else {
+      _pendingDiaryDate = date;
+      _pendingDiaryEntryId = (entryId == null || entryId.isEmpty) ? null : entryId;
+    }
+  }
+
+  DateTime _parseDiaryDate(String? raw) {
+    final parsed = DateTime.tryParse(raw ?? '');
+    if (parsed != null) return DateTime(parsed.year, parsed.month, parsed.day);
+    final now = DateTime.now();
+    return DateTime(now.year, now.month, now.day);
+  }
+
+  bool _pendingOpenOffers = false;
+  DateTime? _pendingDiaryDate;
+  String? _pendingDiaryEntryId;
+  final Set<int> _seenInboxIds = {};
+  bool _inboxSeeded = false;
 
   // ── FCM: call once after a successful login ─────────────────────────────
   // Requests permission, grabs the device's FCM token, registers it with
-  // the backend (POST /api/notifications/device-token/), listens for
+  // the backend (POST /api/farmers/fcm-token/), listens for
   // foreground pushes (shown via flutter_local_notifications, since FCM
   // itself only auto-displays in background/killed states), and listens
   // for token refresh so the backend always has the current one.
@@ -109,9 +186,15 @@ class NotificationService {
   // denied, or the backend call failed. The REST inbox/preferences flow
   // doesn't depend on this succeeding at all.
   Future<bool> initFcmAndRegister() async {
-    if (kIsWeb || _fcmInitialized) return false;
+    if (kIsWeb) return false;
+    if (_fcmInitialized) return true;
+    if (defaultTargetPlatform != TargetPlatform.android &&
+        defaultTargetPlatform != TargetPlatform.iOS) return false;
     try {
-      await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+      if (Firebase.apps.isEmpty) {
+        await Firebase.initializeApp(
+            options: DefaultFirebaseOptions.currentPlatform);
+      }
     } catch (_) {
       // No google-services.json / GoogleService-Info.plist yet, or
       // Firebase project not configured — FCM push simply won't be
@@ -122,6 +205,9 @@ class NotificationService {
 
     try {
       final messaging = FirebaseMessaging.instance;
+      FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
+      await init();
+      _installFcmListeners(messaging);
       final settings = await messaging.requestPermission(
         alert: true, badge: true, sound: true,
       );
@@ -131,9 +217,7 @@ class NotificationService {
 
       final token = await messaging.getToken();
       if (token == null) return false;
-
-      await init(); // ensure local-notifications channels exist for foreground display
-      FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
+      _fcmSessionEnabled = true;
 
       final ok = await NotificationApiService.registerDeviceToken(
         token, platform: _platformString(),
@@ -142,33 +226,6 @@ class NotificationService {
         final prefs = await SharedPreferences.getInstance();
         await prefs.setString(_kFcmTokenKey, token);
       }
-
-      // Re-register whenever the OS rotates the token — the backend must
-      // always have the current one or pushes silently stop arriving.
-      messaging.onTokenRefresh.listen((newToken) async {
-        final refreshedOk = await NotificationApiService.registerDeviceToken(
-          newToken, platform: _platformString(),
-        );
-        if (refreshedOk) {
-          final prefs = await SharedPreferences.getInstance();
-          await prefs.setString(_kFcmTokenKey, newToken);
-        }
-      });
-
-      // Foreground: FCM doesn't auto-show a tray notification while the
-      // app is open, so surface it ourselves via the same local-
-      // notifications channel other reminders already use.
-      FirebaseMessaging.onMessage.listen((message) {
-        final n = message.notification;
-        if (n == null) return;
-        // Track notification received
-        AnalyticsService.logNotificationReceive(
-          notificationType: message.data['type']?.toString() ?? 'push',
-          campaignId: message.data['campaign_id']?.toString() ?? '',
-        );
-        _show(5001, _chRemote, 'Farm Updates',
-            n.title ?? 'CropO', n.body ?? '');
-      });
 
       _fcmInitialized = ok;
       return ok;
@@ -180,9 +237,12 @@ class NotificationService {
   // ── FCM: call on logout ──────────────────────────────────────────────────
   Future<void> removeFcmRegistration() async {
     if (kIsWeb) return;
+    // deleteToken may trigger a rotation event; don't re-register during logout.
+    _fcmSessionEnabled = false;
     try {
       final prefs = await SharedPreferences.getInstance();
-      final token = prefs.getString(_kFcmTokenKey);
+      final token = prefs.getString(_kFcmTokenKey) ??
+          await FirebaseMessaging.instance.getToken();
       if (token != null) {
         await NotificationApiService.removeDeviceToken(token);
         await prefs.remove(_kFcmTokenKey);
@@ -193,6 +253,69 @@ class NotificationService {
       // the backend until it's overwritten by the next login elsewhere.
     }
     _fcmInitialized = false;
+  }
+
+  void _installFcmListeners(FirebaseMessaging messaging) {
+    if (_fcmListenersInitialized) return;
+    _fcmListenersInitialized = true;
+
+    _tokenRefreshSubscription = messaging.onTokenRefresh.listen((newToken) async {
+      if (!_fcmSessionEnabled) return;
+      final registered = await NotificationApiService.registerDeviceToken(
+        newToken, platform: _platformString(),
+      );
+      if (registered) {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(_kFcmTokenKey, newToken);
+      }
+    });
+
+    _foregroundMessageSubscription = FirebaseMessaging.onMessage.listen((message) {
+      final data = message.data;
+      final title = message.notification?.title ??
+          data['title']?.toString() ?? data['notification_title']?.toString();
+      final body = message.notification?.body ??
+          data['body']?.toString() ?? data['notification_body']?.toString();
+      final screen = data['screen']?.toString() ?? '';
+      final type = data['type']?.toString() ?? '';
+      final isDiary = screen == 'diary' || type == 'diary';
+      if (isDiary) {
+        final date = _parseDiaryDate(data['date']?.toString());
+        final entryId = data['diary_entry_id']?.toString();
+        onForegroundDiary?.call(
+          title ?? '',
+          body ?? '',
+          date,
+          (entryId == null || entryId.isEmpty) ? null : entryId,
+        );
+        return;
+      }
+      if ((title == null || title.isEmpty) && (body == null || body.isEmpty)) return;
+      unawaited(_show(
+        5001, _chRemote, 'Farm Alerts', title ?? '', body ?? '',
+        payload: jsonEncode(data),
+      ));
+    });
+  }
+
+  /// Poll GET /api/notifications/ while the app is open. New diary inbox
+  /// rows become an in-app banner — never a system tray popup.
+  Future<void> pollDiaryInbox() async {
+    try {
+      final items = await NotificationApiService.getInbox(page: 1, pageSize: 20);
+      if (!_inboxSeeded) {
+        _seenInboxIds.addAll(items.map((n) => n.id));
+        _inboxSeeded = true;
+        return;
+      }
+      for (final n in items) {
+        if (_seenInboxIds.contains(n.id)) continue;
+        _seenInboxIds.add(n.id);
+        if (n.isRead || !n.isDiary) continue;
+        final date = _parseDiaryDate(n.date);
+        onForegroundDiary?.call(n.title, n.body, date, n.diaryEntryId);
+      }
+    } catch (_) {}
   }
 
   String _platformString() {
@@ -208,74 +331,8 @@ class NotificationService {
     await _plugin.cancelAll();
   }
 
-  // Called on app open — shows reminder if not opened today
-  Future<void> scheduleStreakReminder() async {
-    if (kIsWeb) return;
-    await init();
-    final message = await StreakService.instance.reminderMessage();
-    if (message == null) return;
-    final streak = StreakService.instance.currentStreak;
-    await _show(1001, _chStreak, 'Streak Reminders',
-        '${StreakService.streakEmoji(streak)} CropEye Streak', message);
-  }
-
-  // Show push notifications for critical/high alerts
-  Future<void> showAlertNotifications(List<Map<String, dynamic>> alerts) async {
-    if (kIsWeb) return;
-    await init();
-    if (alerts.isEmpty) return;
-    final critical = alerts.where((a) => a['severity'] == 'critical').length;
-    final high     = alerts.where((a) => a['severity'] == 'high').length;
-    if (critical + high == 0) return;
-    final top = alerts.firstWhere(
-        (a) => a['severity'] == 'critical' || a['severity'] == 'high',
-        orElse: () => alerts.first);
-    await _show(2001, _chAlert, 'Farm Alerts',
-        '${_emoji(top['type'] as String? ?? '')} ${top['title'] ?? 'Farm Alert'}',
-        critical > 0
-            ? '$critical critical alert${critical > 1 ? "s" : ""} need immediate attention'
-            : '${top['message'] ?? 'Check your farm now'}');
-  }
-
-  // Show farm reminder (called on app open if morning time)
-  Future<void> showDailyFarmReminder() async {
-    if (kIsWeb) return;
-    await init();
-    final prefs = await SharedPreferences.getInstance();
-    final fields = prefs.getStringList('_fieldNames') ?? [];
-    final name = fields.isNotEmpty ? fields.first : 'your field';
-    await _show(3001, _chFarm, 'Farm Reminders',
-        '🌾 Good morning! Farm check time',
-        'Check $name — soil moisture, pest risk and market prices updated.');
-  }
-
-  // Show streak warning if not opened today (called on app open)
-  Future<void> showStreakReminderBackground() async {
-    if (kIsWeb) return;
-    await init();
-    final prefs   = await SharedPreferences.getInstance();
-    final lastStr = prefs.getString('last_open_date') ?? '';
-    final today   = DateTime.now().toIso8601String().substring(0, 10);
-    if (lastStr == today) return;
-    final streak = prefs.getInt('current_streak') ?? 0;
-    await _show(4001, _chStreak, 'Streak Reminders',
-        '${StreakService.streakEmoji(streak)} Your $streak-day streak is at risk!',
-        'Open CropEye before midnight to keep your farming streak alive.');
-  }
-
-  Future<void> showCachedAlertSummary() async {
-    if (kIsWeb) return;
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString('alerts_cache_json');
-    if (raw == null) return;
-    try {
-      final list = (jsonDecode(raw) as List).cast<Map<String, dynamic>>();
-      await showAlertNotifications(list);
-    } catch (_) {}
-  }
-
   Future<void> _show(int id, String chId, String chName,
-      String title, String body) async {
+      String title, String body, {String? payload}) async {
     if (kIsWeb) return;
     try {
       await _plugin.show(id, title, body,
@@ -292,84 +349,9 @@ class NotificationService {
                 styleInformation: BigTextStyleInformation(body)),
             iOS: const DarwinNotificationDetails(
                 presentAlert: true, presentBadge: true, presentSound: true),
-          ));
+          ),
+          payload: payload);
     } catch (_) {}
   }
 
-  String _emoji(String type) {
-    switch (type) {
-      case 'pest': return '🐛';
-      case 'water': return '💧';
-      case 'soil': return '🟤';
-      case 'growth': return '🌱';
-      case 'weather': return '⛅';
-      case 'harvest': return '🌾';
-      default: return '⚠️';
-    }
-  }
-
-  /// Deterministic 32-bit notification ID from a diary entry's numeric
-  /// string id (entry ids are DateTime.now().microsecondsSinceEpoch as a
-  /// string) — flutter_local_notifications requires IDs to fit in a
-  /// signed 32-bit int, and the raw microsecond timestamp is far larger
-  /// than that. Same entry id always maps to the same notification id,
-  /// so scheduling and later cancelling always agree on which one to touch.
-  int _diaryNotificationId(String entryId) {
-    final n = int.tryParse(entryId) ?? entryId.hashCode;
-    return n % 2147483647;
-  }
-
-  /// Schedules a local reminder for a future-dated diary entry (e.g. "8am
-  /// tomorrow: irrigate the eastern block"). Delivery is best-effort/
-  /// approximate (AndroidScheduleMode.inexactAllowWhileIdle) rather than
-  /// to-the-second exact — that avoids needing Android 12+'s special
-  /// SCHEDULE_EXACT_ALARM permission, and a farming reminder being a few
-  /// minutes off doesn't meaningfully matter the way, say, an alarm clock
-  /// would. Silently does nothing if the time given has already passed.
-  Future<void> scheduleDiaryReminder({
-    required String entryId,
-    required DateTime when,
-    required String title,
-    required String body,
-  }) async {
-    if (kIsWeb) return;
-    if (!when.isAfter(DateTime.now())) return;
-    await init();
-    try {
-      final scheduled = tz.TZDateTime.from(when, tz.local);
-      await _plugin.zonedSchedule(
-        _diaryNotificationId(entryId),
-        title,
-        body,
-        scheduled,
-        NotificationDetails(
-          android: AndroidNotificationDetails(_chDiary, 'Diary Reminders',
-              importance: Importance.high, priority: Priority.high,
-              icon: '@mipmap/ic_stat_cropo',
-              largeIcon: const DrawableResourceAndroidBitmap('ic_stat_cropo_large'),
-              color: const Color(0xFF2E7D32),
-              styleInformation: BigTextStyleInformation(body)),
-          iOS: const DarwinNotificationDetails(
-              presentAlert: true, presentBadge: true, presentSound: true),
-        ),
-        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-        uiLocalNotificationDateInterpretation:
-            UILocalNotificationDateInterpretation.absoluteTime,
-      );
-    } catch (_) {
-      // Scheduling failed (e.g. permission revoked, platform quirk) —
-      // the diary entry itself is still saved either way; only the
-      // reminder notification is best-effort.
-    }
-  }
-
-  /// Cancels a previously scheduled diary reminder — called when that
-  /// entry is edited to a different time, moved to the past, or deleted,
-  /// so a stale reminder never fires for something that no longer applies.
-  Future<void> cancelDiaryReminder(String entryId) async {
-    if (kIsWeb) return;
-    try {
-      await _plugin.cancel(_diaryNotificationId(entryId));
-    } catch (_) {}
-  }
 }

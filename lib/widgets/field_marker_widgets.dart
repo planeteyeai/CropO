@@ -15,52 +15,29 @@ class FieldMarkerPin extends StatefulWidget {
   State<FieldMarkerPin> createState() => _FieldMarkerPinState();
 }
 
-class _FieldMarkerPinState extends State<FieldMarkerPin>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _ctrl;
-  late final Animation<double> _bounce;
-
-  @override
-  void initState() {
-    super.initState();
-    _ctrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 1400))
-      ..repeat(reverse: true);
-    _bounce = Tween<double>(begin: 0.0, end: -5.0)
-        .animate(CurvedAnimation(parent: _ctrl, curve: Curves.easeInOut));
-  }
-
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
-  }
-
+class _FieldMarkerPinState extends State<FieldMarkerPin> {
   @override
   Widget build(BuildContext context) {
     final info = fieldMarkerTypeInfo[widget.type]!;
     return GestureDetector(
       onTap: widget.onTap,
-      child: AnimatedBuilder(
-        animation: _bounce,
-        builder: (_, __) => Transform.translate(
-          offset: Offset(0, _bounce.value),
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Container(
-              width: 50, height: 50,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: info.color,
-                border: Border.all(color: Colors.white, width: 3),
-                boxShadow: [BoxShadow(color: info.color.withOpacity(0.5),
-                    blurRadius: 10, spreadRadius: 1.5)],
-              ),
-              child: Icon(info.icon, color: Colors.white, size: 26),
-            ),
-            // Small pin "tip" beneath the circle, pointing at the exact spot
-            CustomPaint(size: const Size(14, 8), painter: _PinTipPainter(info.color)),
-          ]),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        Container(
+          width: 38, height: 38,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: info.color,
+            border: Border.all(color: Colors.white, width: 2.2),
+            boxShadow: [BoxShadow(color: info.color.withOpacity(0.5),
+                blurRadius: 7, spreadRadius: 1)],
+          ),
+          child: Icon(info.icon, color: Colors.white, size: 20),
         ),
-      ),
+        // The bottom tip is the exact geographic anchor. No translation or
+        // bounce is applied, so zooming/panning never makes the mark appear
+        // to leave the place where the farmer dropped it.
+        CustomPaint(size: const Size(11, 8), painter: _PinTipPainter(info.color)),
+      ]),
     );
   }
 }

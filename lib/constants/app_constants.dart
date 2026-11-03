@@ -195,6 +195,13 @@ class FieldModel {
   final bool hasCrop;
   final String? cropVariety;
   final String? plantationDate;
+  /// Grapes-specific season-anchor dates (null for every other crop).
+  /// For an established vine, `plantationDate` can be years stale, but
+  /// the stage calendar needs to anchor to the most recent pruning —
+  /// these are what the /grapes_stages API actually needs for an
+  /// accurate "current stage", not just plantationDate.
+  final String? foundationPruningDate;
+  final String? fruitPruningDate;
   final String? irrigationType;
   final String area;
   final String stage;
@@ -219,6 +226,8 @@ class FieldModel {
     this.hasCrop = true,
     this.cropVariety,
     this.plantationDate,
+    this.foundationPruningDate,
+    this.fruitPruningDate,
     this.irrigationType,
     required this.area,
     required this.stage,
@@ -246,6 +255,8 @@ class FieldModel {
     hasCrop: hasCrop,
     cropVariety: cropVariety,
     plantationDate: plantationDate,
+    foundationPruningDate: foundationPruningDate,
+    fruitPruningDate: fruitPruningDate,
     irrigationType: irrigationType,
     area: area,
     stage: stage,
@@ -265,6 +276,8 @@ class FieldModel {
     hasCrop: hasCrop,
     cropVariety: cropVariety,
     plantationDate: plantationDate,
+    foundationPruningDate: foundationPruningDate,
+    fruitPruningDate: fruitPruningDate,
     irrigationType: irrigationType,
     area: area,
     stage: stage,
@@ -273,6 +286,75 @@ class FieldModel {
     plantSpacingM: plantSpacingM,
     location: location,
   );
+}
+
+/// Crop fields parsed out of one raw plot JSON map (same shape as returned
+/// by GET /api/farmers/plots/ — a `crops` array, or a flat/legacy shape).
+/// Pulled out as its own parser (same extraction logic main.dart's
+/// `_plotToField` uses) so any screen that needs the CURRENT backend
+/// values for a plot's crop — not whatever a possibly-stale local
+/// FieldModel happens to be holding — can re-parse a fresh plot fetch
+/// without duplicating this logic.
+class CropDetailsFromPlot {
+  final String crop;
+  final String? cropVariety;
+  final String? plantationDate;
+  final String? foundationPruningDate;
+  final String? fruitPruningDate;
+  final String? irrigationType;
+
+  const CropDetailsFromPlot({
+    required this.crop,
+    this.cropVariety,
+    this.plantationDate,
+    this.foundationPruningDate,
+    this.fruitPruningDate,
+    this.irrigationType,
+  });
+
+  static CropDetailsFromPlot parse(Map<String, dynamic> p) {
+    Map<String, dynamic>? cropDetails = p['crop_details'] as Map<String, dynamic>?;
+
+    if (cropDetails == null && p['crops'] is List) {
+      final cropsList = p['crops'] as List;
+      if (cropsList.isNotEmpty) {
+        final firstCrop = cropsList.first as Map<String, dynamic>;
+        cropDetails = {
+          'crop_type':       firstCrop['crop_type_name'] ?? firstCrop['crop_type'],
+          'crop_variety':    firstCrop['crop_variety_name'] ?? firstCrop['crop_variety'],
+          'plantation_date': firstCrop['plantation_date'],
+          'foundation_pruning_date': firstCrop['foundation_pruning_date'],
+          'fruit_pruning_date':      firstCrop['fruit_pruning_date'],
+          'irrigation_type': firstCrop['irrigation_type_name'] ?? firstCrop['irrigation_type'],
+        };
+      }
+    }
+
+    final rawCropType = cropDetails?['crop_type_name'] ??
+        cropDetails?['crop_type'] ??
+        p['crop_type_name'] ??
+        p['crop_type'] ??
+        p['crop'];
+
+    return CropDetailsFromPlot(
+      crop: (rawCropType ?? '').toString(),
+      cropVariety: (cropDetails?['crop_variety_name'] ??
+              cropDetails?['crop_variety'] ??
+              p['crop_variety_name'] ??
+              p['crop_variety'] ??
+              p['variety'])
+          ?.toString(),
+      plantationDate: (cropDetails?['plantation_date'] ?? p['plantation_date'])?.toString(),
+      foundationPruningDate:
+          (cropDetails?['foundation_pruning_date'] ?? p['foundation_pruning_date'])?.toString(),
+      fruitPruningDate:
+          (cropDetails?['fruit_pruning_date'] ?? p['fruit_pruning_date'])?.toString(),
+      irrigationType: (cropDetails?['irrigation_type_name'] ??
+              cropDetails?['irrigation_type'] ??
+              p['irrigation_type'])
+          ?.toString(),
+    );
+  }
 }
 
 class AlertModel {

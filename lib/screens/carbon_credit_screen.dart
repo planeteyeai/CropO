@@ -3,8 +3,6 @@ import '../constants/app_constants.dart' show AppColors, FieldModel;
 import '../services/carbon_credit_service.dart';
 import '../services/diary_service.dart';
 import '../services/fertilizer_advisor.dart';
-import '../services/analytics_service.dart';
-import '../services/analytics_business_events.dart';
 import '../widgets/crop_field_overlay.dart' show classifyCropFamily, CropFamily;
 import '../widgets/tx.dart';
 
@@ -39,8 +37,6 @@ class _CarbonCreditScreenState extends State<CarbonCreditScreen> {
   @override
   void initState() {
     super.initState();
-    AnalyticsService.logScreenView(screenName: 'carbon_credit');
-    AnalyticsService.logFeatureOpen(featureName: 'carbon_credits');
     _isRice = classifyCropFamily(widget.field.crop, widget.field.name) == CropFamily.rice;
     _areaHectares = FertilizerAdvisor.parseAreaHectares(
         widget.field.area.isNotEmpty ? widget.field.area : '1 Ac');
@@ -111,11 +107,9 @@ class _CarbonCreditScreenState extends State<CarbonCreditScreen> {
               style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.textDark)),
           const SizedBox(height: 8),
           TX(
-            "This calculator is modelled on water-saving irrigation (AWD) for rice, since that's "
-            "the practice with a well-established methane-reduction methodology. "
-            + (widget.field.crop.isEmpty
+            "This calculator is modelled on water-saving irrigation (AWD) for rice, since that's the practice with a well-established methane-reduction methodology. ${widget.field.crop.isEmpty
                 ? "This field doesn't have a crop set yet, so an estimate here wouldn't be meaningful."
-                : "'${widget.field.crop}' isn't recognised as rice, so an estimate here wouldn't be meaningful yet."),
+                : "'${widget.field.crop}' isn't recognised as rice, so an estimate here wouldn't be meaningful yet."}",
             textAlign: TextAlign.center,
             style: const TextStyle(fontSize: 13, color: AppColors.textLight, height: 1.4),
           ),
@@ -209,11 +203,11 @@ class _CarbonCreditScreenState extends State<CarbonCreditScreen> {
       ],
 
       const SizedBox(height: 20),
-      TX(
+      const TX(
         'Estimate only — not a certified carbon credit calculation. Real issuance requires '
         'third-party verification (e.g. Verra, Gold Standard) under a registered project, and '
         'actual carbon prices vary by buyer and market conditions.',
-        style: const TextStyle(fontSize: 11, color: AppColors.textLight, height: 1.4),
+        style: TextStyle(fontSize: 11, color: AppColors.textLight, height: 1.4),
       ),
     ]);
   }

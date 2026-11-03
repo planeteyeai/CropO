@@ -3,8 +3,6 @@ import 'package:latlong2/latlong.dart';
 import '../constants/app_constants.dart';
 import 'map_plot_screen.dart';
 import '../widgets/tx.dart';
-import '../services/analytics_service.dart';
-import '../services/analytics_business_events.dart';
 
 // ═══════════════════════════════════════════════════════════════════════════
 //  EDIT PLOT SCREEN
@@ -69,10 +67,6 @@ class _EditPlotScreenState extends State<EditPlotScreen> {
   @override
   void initState() {
     super.initState();
-    // Track edit plot screen view
-    AnalyticsService.logScreenView(screenName: 'edit_plot');
-    AnalyticsService.logFeatureOpen(featureName: 'edit_plot');
-    
     _nameCtrl = TextEditingController(text: widget.field.name);
     _rowSpacingCtrl = TextEditingController(
         text: widget.field.rowSpacingM > 0 ? widget.field.rowSpacingM.toString() : '');

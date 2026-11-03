@@ -1112,7 +1112,10 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
     if (_soilLoading) {
       return Container(
         height: 260,
-        margin: const EdgeInsets.symmetric(horizontal: 16),
+        // No extra horizontal margin here — the enclosing SliverPadding
+        // already gives this list 16px of side inset, same as the Field
+        // Analysis cards above. An extra margin on top of that made this
+        // card visibly narrower than everything else on the screen.
         decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(24),
             boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.06), blurRadius: 16, offset: const Offset(0, 5))]),
         child: const Center(child: CircularProgressIndicator(strokeWidth: 2.5, color: Color(0xFF0288D1))),
@@ -1120,8 +1123,7 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
     }
 
     return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 16),
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+      padding: const EdgeInsets.fromLTRB(12, 16, 12, 12),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(24),
@@ -2710,7 +2712,7 @@ class _WeatherPainter extends CustomPainter {
       final rayPaint = Paint()..color = const Color(0xFFFFF176).withOpacity(sunOpacity * 0.6)..strokeWidth = 2..strokeCap = StrokeCap.round..style = PaintingStyle.stroke;
       for (var i = 0; i < 8; i++) {
         final angle = i * pi / 4 + wave * pi * 0.5;
-        final inner = sunR + 4;
+        const inner = sunR + 4;
         final outer = sunR + 12 + sin(wave * pi * 2 + i) * 3;
         canvas.drawLine(
           Offset(sunX + cos(angle) * inner, sunY + sin(angle) * inner),
@@ -2846,16 +2848,24 @@ class _WeatherTempChartState extends State<_WeatherTempChart>
     }
   }
 
-  String _rainEmoji(double pct) => pct >= 60 ? '🌧️' : pct >= 30 ? '⛅' : '☀️';
+  bool _isNightHour(String time) {
+    try {
+      final hour = DateTime.parse(time).toLocal().hour;
+      return hour < 6 || hour >= 19;
+    } catch (_) {
+      return false;
+    }
+  }
 
-  Color _weatherCardColor(double rainPct) {
+  Color _weatherCardColor(double rainPct, {bool night = false}) {
     if (rainPct >= 60) return const Color(0xFF5C7DB5); // rainy — blue
-    if (rainPct >= 30) return const Color(0xFFB0BEC5); // cloudy — grey-blue
+    if (rainPct >= 30) return night ? const Color(0xFF37474F) : const Color(0xFFB0BEC5);
+    if (night) return const Color(0xFF1B2A4A);         // clear night
     return const Color(0xFFFFF9E6);                    // sunny — warm white
   }
 
-  Color _weatherCardTextColor(double rainPct) {
-    if (rainPct >= 30) return Colors.white;
+  Color _weatherCardTextColor(double rainPct, {bool night = false}) {
+    if (night || rainPct >= 30) return Colors.white;
     return const Color(0xFF1A1A1A);
   }
   String _hourLabel(String t) {
@@ -3186,12 +3196,13 @@ class _WeatherTempChartState extends State<_WeatherTempChart>
         itemCount: hourly.length,
         itemBuilder: (_, i) {
           final h = hourly[i];
+          final night = _isNightHour(h.time);
           return Container(
             width: 62,
             margin: const EdgeInsets.only(right: 8),
             padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
             decoration: BoxDecoration(
-              color: _weatherCardColor(h.rainPct.toDouble()),
+              color: _weatherCardColor(h.rainPct.toDouble(), night: night),
               borderRadius: BorderRadius.circular(16),
               boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.08),
                   blurRadius: 6)],
@@ -3199,13 +3210,17 @@ class _WeatherTempChartState extends State<_WeatherTempChart>
             child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
               TX(_hourLabel(h.time),
                   style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700,
-                      color: _weatherCardTextColor(h.rainPct.toDouble()))),
+                      color: _weatherCardTextColor(h.rainPct.toDouble(), night: night))),
               const SizedBox(height: 6),
-              _WeatherAnimIcon(rainPct: h.rainPct.toDouble(), tempC: h.tempC.toDouble()),
+              _WeatherAnimIcon(
+                rainPct: h.rainPct.toDouble(),
+                tempC: h.tempC.toDouble(),
+                isNight: night,
+              ),
               const SizedBox(height: 4),
               TX('${h.tempC.round()}°',
                   style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800,
-                      color: _weatherCardTextColor(h.rainPct.toDouble()))),
+                      color: _weatherCardTextColor(h.rainPct.toDouble(), night: night))),
             ]),
           );
         },
@@ -3498,7 +3513,12 @@ class _WaterBalanceDetailWidget extends StatefulWidget {
 class _WaterBalanceDetailWidgetState extends State<_WaterBalanceDetailWidget> {
   int _selDay = -1;
   bool _showHourly = true; // toggle between hourly and daily view
-  int _waterRange = 2; // 0 = day, 1 = week, 2 = month — for the main chart above
+  int _waterRange = 0; // 0 = day, 1 = week, 2 = month — open the water balance in the hourly Day view
+  // Tapping a bar shows that day's numbers in the stat cards above —
+  // this reverts back to today's numbers 20 seconds after the last tap,
+  // so a farmer who taps a historical bar doesn't end up permanently
+  // looking at an old day's figures without realizing it.
+  Timer? _selDayResetTimer;
 
   // Low/Moderate/High/Excessive status color, based on where a value sits
   // within this dataset's own range. Deficit (below zero) is always Low —
@@ -3548,6 +3568,25 @@ class _WaterBalanceDetailWidgetState extends State<_WaterBalanceDetailWidget> {
     if (widget.result != null && _selDay == -1) {
       _selDay = (widget.result!.timeSeries.length - 1).clamp(0, 999);
     }
+  }
+
+  @override
+  void dispose() {
+    _selDayResetTimer?.cancel();
+    super.dispose();
+  }
+
+  /// Called wherever a bar tap sets _selDay to a historical day — starts
+  /// (or restarts, if already running) a 20-second countdown back to
+  /// today's day index. Restarting on every tap means the 20 seconds is
+  /// always measured from the LAST tap, not the first.
+  void _selectDayWithAutoReset(int day, int todayIndex) {
+    _selDayResetTimer?.cancel();
+    setState(() => _selDay = day);
+    if (day == todayIndex) return; // already today — nothing to revert from
+    _selDayResetTimer = Timer(const Duration(seconds: 20), () {
+      if (mounted) setState(() => _selDay = todayIndex);
+    });
   }
 
   Color _ndmiColor(double v) => v <= -0.3 ? const Color(0xFF2FC0D3)
@@ -3612,13 +3651,13 @@ class _WaterBalanceDetailWidgetState extends State<_WaterBalanceDetailWidget> {
         padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(18),
           boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.06), blurRadius: 10)]),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Icon(Icons.warning_amber_rounded, color: Color(0xFFF57C00), size: 24),
-          const SizedBox(height: 8),
-          const TX('Water balance unavailable', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.textDark)),
-          const SizedBox(height: 4),
+        child: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Icon(Icons.warning_amber_rounded, color: Color(0xFFF57C00), size: 24),
+          SizedBox(height: 8),
+          TX('Water balance unavailable', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: AppColors.textDark)),
+          SizedBox(height: 4),
           TX('Unable to load water balance data. Please try again.',
-              style: const TextStyle(fontSize: 13, color: AppColors.textLight)),
+              style: TextStyle(fontSize: 13, color: AppColors.textLight)),
         ]),
       );
     }
@@ -3737,8 +3776,12 @@ class _WaterBalanceDetailWidgetState extends State<_WaterBalanceDetailWidget> {
 
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 2),
-            child: TX('Tap a day for hourly detail',
-                style: TextStyle(fontSize: 12, color: Colors.grey.shade500)),
+            child: TX(
+              _waterRange == 0
+                  ? 'Scroll and tap the graph to inspect an hour'
+                  : 'Tap a day for hourly detail',
+              style: TextStyle(fontSize: 12, color: Colors.grey.shade500),
+            ),
           ),
 
           // Daily/hourly water balance chart (scrollable). Single smooth
@@ -3764,79 +3807,278 @@ class _WaterBalanceDetailWidgetState extends State<_WaterBalanceDetailWidget> {
           Builder(builder: (context) {
             // Unify daily (ts) and hourly (selected day's hourlySteps)
             // data into one (values, labels) pair for the Day view, which
-            // still uses a single-line trajectory chart below — there's
-            // no per-hour loss figure in the data to split against (ETo
-            // loss is only tracked per day), so an hourly remain/loss
-            // "candle" wouldn't have real numbers behind it.
+            // still uses a single-line trajectory chart below. Per-hour
+            // ETo loss (etoMm / hourLossLiters) IS actually present on
+            // WaterHourStep — used below for the tooltip — even though a
+            // separate remain/loss "candle" per hour still isn't built,
+            // since the candle style only makes sense for whole-day
+            // figures the way it's used in the Week/Month view above.
             if (_waterRange == 0) {
               final dayIdx = _selDay >= 0 && _selDay < ts.length ? _selDay : ts.length - 1;
-              final hours = dayIdx >= 0 && dayIdx < ts.length ? ts[dayIdx].hourlySteps : <WaterHourStep>[];
-              final values = hours.map((h) => h.waterVolumeAfterLiters / 1000).toList();
-              final labels = [for (int h = 0; h < hours.length; h++) 'H$h'];
+              final hours = dayIdx >= 0 && dayIdx < ts.length
+                  ? ts[dayIdx].hourlySteps
+                  : <WaterHourStep>[];
 
-              if (values.isEmpty) {
+              if (hours.isEmpty) {
                 return Padding(
                   padding: const EdgeInsets.all(24),
-                  child: TX('No data for this range yet.', style: TextStyle(fontSize: 13, color: Colors.grey.shade500)),
+                  child: TX(
+                    'No data for this range yet.',
+                    style: TextStyle(fontSize: 13, color: Colors.grey.shade500),
+                  ),
                 );
               }
 
-              final localMax = values.map((v) => v.abs()).reduce((a, b) => a > b ? a : b).clamp(1.0, double.infinity);
-              final interval = (localMax / 2).clamp(1.0, double.infinity);
+              // Day view: one smooth, scrollable water-volume trajectory.
+              // This mirrors the intended UX: the plotted value is the
+              // waterVolumeAfterLiters for each hour, with 3-hour labels,
+              // a light green area fill, and a tooltip on the point being
+              // touched.  We keep the raw hourly order so the graph remains
+              // spatially honest when there are 24 readings.
+              final openKl = hours.first.waterVolumeAfterLiters / 1000.0;
+              final hourlyBars = [
+                for (int hour = 0; hour < hours.length; hour++)
+                  () {
+                    final kl = hours[hour].waterVolumeAfterLiters / 1000.0;
+                    final previousKl = hour > 0
+                        ? hours[hour - 1].waterVolumeAfterLiters / 1000.0
+                        : openKl;
+                    return {
+                      'hour': hour,
+                      'clock': '${hour.toString().padLeft(2, '0')}:00',
+                      'kl': double.parse(kl.toStringAsFixed(2)),
+                      'change': double.parse((kl - openKl).toStringAsFixed(2)),
+                      'stepChange': double.parse((kl - previousKl).toStringAsFixed(2)),
+                    };
+                  }(),
+              ];
 
-              return SizedBox(
-                height: 260,
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.fromLTRB(10, 8, 16, 0),
-                  child: SizedBox(
-                    width: max(MediaQuery.sizeOf(context).width - 40, values.length * 46.0),
-                    child: LineChart(
-                      LineChartData(
-                        minY: min(0, -localMax), maxY: localMax,
-                        gridData: FlGridData(show: true, drawVerticalLine: false,
-                            horizontalInterval: interval,
-                            getDrawingHorizontalLine: (_) => FlLine(color: Colors.grey.shade200, strokeWidth: 1)),
+              final values = [
+                for (final row in hourlyBars) row['kl'] as double,
+              ];
+              final minValue = values.reduce(min);
+              final maxValue = values.reduce(max);
+              final yMin = min(0.0, minValue);
+              final ySpan = max(1.0, maxValue - yMin);
+              final yMax = yMin + ySpan * 1.10;
+              final yInterval = max(1.0, ySpan / 3.0);
+              final chartWidth = max(
+                MediaQuery.sizeOf(context).width - 40,
+                hourlyBars.length * 64.0,
+              );
+
+              final fixedYAxisValues = List<double>.generate(4, (index) {
+                final fraction = index / 3.0;
+                return yMax - ((yMax - yMin) * fraction);
+              });
+
+              return Container(
+                height: 305,
+                margin: const EdgeInsets.fromLTRB(8, 6, 8, 0),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF0FDF4),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: const Color(0xFF86EFAC), width: 0.8),
+                ),
+                clipBehavior: Clip.hardEdge,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // Keep the Y-axis outside the horizontal scroll view so
+                    // its values remain visible while the hourly graph moves.
+                    SizedBox(
+                      width: 54,
+                      height: 290,
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 10, bottom: 28),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            for (final value in fixedYAxisValues)
+                              TX(
+                                '${value.toStringAsFixed(1)}${tr(' kL')}',
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  color: Colors.grey.shade700,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.fromLTRB(2, 10, 18, 0),
+                        child: SizedBox(
+                          width: max(chartWidth - 54, hourlyBars.length * 64.0 - 54),
+                          height: 290,
+                          child: LineChart(
+                            LineChartData(
+                        minY: yMin,
+                        maxY: yMax,
+                        minX: 0,
+                        maxX: max(0, hourlyBars.length - 1).toDouble(),
+                        clipData: const FlClipData.all(),
+                        gridData: FlGridData(
+                          show: true,
+                          drawVerticalLine: false,
+                          horizontalInterval: yInterval,
+                          getDrawingHorizontalLine: (_) => const FlLine(
+                            color: Color(0xFFD1FAE5),
+                            strokeWidth: 1,
+                            dashArray: [2, 6],
+                          ),
+                        ),
                         borderData: FlBorderData(show: false),
                         titlesData: FlTitlesData(
-                          topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                          rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                          leftTitles: AxisTitles(sideTitles: SideTitles(showTitles: true, reservedSize: 44,
-                              interval: interval,
-                              getTitlesWidget: (v, meta) {
-                                final nearest = (v / interval).round() * interval;
-                                if ((v - nearest).abs() > interval * 0.05) return const SizedBox.shrink();
-                                return TX('${v.abs().toStringAsFixed(0)}${tr(" kL")}',
-                                    style: TextStyle(fontSize: 10, color: Colors.grey.shade500));
-                              })),
-                          bottomTitles: AxisTitles(sideTitles: SideTitles(showTitles: true, reservedSize: 26,
-                              interval: (values.length / 6).clamp(1, values.length).toDouble(),
-                              getTitlesWidget: (v, meta) {
-                                final i = v.round();
-                                if (i < 0 || i >= labels.length) return const SizedBox.shrink();
-                                return Padding(padding: const EdgeInsets.only(top: 4),
-                                    child: TX(labels[i], style: TextStyle(fontSize: 10, color: Colors.grey.shade500)));
-                              })),
+                          topTitles: const AxisTitles(
+                            sideTitles: SideTitles(showTitles: false),
+                          ),
+                          rightTitles: const AxisTitles(
+                            sideTitles: SideTitles(showTitles: false),
+                          ),
+                          leftTitles: const AxisTitles(
+                            sideTitles: SideTitles(showTitles: false),
+                          ),
+                          bottomTitles: AxisTitles(
+                            sideTitles: SideTitles(
+                              showTitles: true,
+                              reservedSize: 28,
+                              interval: 3,
+                              getTitlesWidget: (value, meta) {
+                                final hour = value.round();
+                                if (hour < 0 || hour >= hourlyBars.length) {
+                                  return const SizedBox.shrink();
+                                }
+                                // Keep the final reading visible even when
+                                // it isn't exactly on a 3-hour boundary.
+                                if (hour % 3 != 0 && hour != hourlyBars.length - 1) {
+                                  return const SizedBox.shrink();
+                                }
+                                return Padding(
+                                  padding: const EdgeInsets.only(top: 6),
+                                  child: TX(
+                                    hourlyBars[hour]['clock'] as String,
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      color: Colors.grey.shade700,
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
                         ),
                         lineTouchData: LineTouchData(
-                          touchCallback: (event, response) {}, // hourly points aren't day-selectable
-                          touchTooltipData: LineTouchTooltipData(getTooltipItems: (spots) => spots.map((s) => null).toList()),
+                          enabled: true,
+                          touchSpotThreshold: 18,
+                          handleBuiltInTouches: true,
+                          touchTooltipData: LineTouchTooltipData(
+                            getTooltipColor: (_) => Colors.white,
+                            tooltipBorder: BorderSide(color: Colors.grey.shade300),
+                            tooltipRoundedRadius: 10,
+                            tooltipPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                            fitInsideHorizontally: true,
+                            fitInsideVertically: true,
+                            getTooltipItems: (spots) => spots.map((spot) {
+                              final i = spot.x.round();
+                              if (i < 0 || i >= hourlyBars.length) return null;
+                              final row = hourlyBars[i];
+                              final remain = row['kl'] as double;
+                              final change = row['change'] as double;
+                              final stepChange = row['stepChange'] as double;
+                              final eto = hours[i].etoMm;
+                              final etoLoss = hours[i].hourLossLiters / 1000.0;
+
+                              return LineTooltipItem(
+                                '${row['clock']}\n',
+                                const TextStyle(
+                                  color: Color(0xFF0F172A),
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 12,
+                                ),
+                                children: [
+                                  TextSpan(
+                                    text: '${remain.toStringAsFixed(1)} kL remain\n',
+                                    style: const TextStyle(
+                                      color: Color(0xFF16A34A),
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                  TextSpan(
+                                    text: 'Change: ${change >= 0 ? '+' : ''}${change.toStringAsFixed(1)} kL\n',
+                                    style: TextStyle(
+                                      color: Colors.grey.shade700,
+                                      fontWeight: FontWeight.w600,
+                                      fontSize: 10.5,
+                                    ),
+                                  ),
+                                  TextSpan(
+                                    text: 'Hour: ${stepChange >= 0 ? '+' : ''}${stepChange.toStringAsFixed(1)} kL\n',
+                                    style: TextStyle(
+                                      color: Colors.grey.shade700,
+                                      fontWeight: FontWeight.w600,
+                                      fontSize: 10.5,
+                                    ),
+                                  ),
+                                  TextSpan(
+                                    text: 'ETo: ${eto.toStringAsFixed(2)} mm · ${etoLoss.toStringAsFixed(2)} kL',
+                                    style: TextStyle(
+                                      color: Colors.grey.shade600,
+                                      fontWeight: FontWeight.w600,
+                                      fontSize: 10.5,
+                                    ),
+                                  ),
+                                ],
+                              );
+                            }).toList(),
+                          ),
                         ),
                         lineBarsData: [
                           LineChartBarData(
-                            spots: [for (int i = 0; i < values.length; i++) FlSpot(i.toDouble(), values[i])],
-                            isCurved: true, curveSmoothness: 0.25,
-                            color: const Color(0xFF2E7D32), barWidth: 2.5,
-                            dotData: FlDotData(show: true, getDotPainter: (spot, pct, bar, i) =>
-                                FlDotCirclePainter(radius: 3.5,
-                                    color: _waterBalanceStatusColor(spot.y, localMax),
-                                    strokeWidth: 1, strokeColor: Colors.white)),
-                            belowBarData: BarAreaData(show: true, color: const Color(0xFF2E7D32).withOpacity(0.12)),
+                            spots: [
+                              for (int i = 0; i < hourlyBars.length; i++)
+                                FlSpot(i.toDouble(), hourlyBars[i]['kl'] as double),
+                            ],
+                            isCurved: true,
+                            curveSmoothness: 0.32,
+                            color: const Color(0xFF22C55E),
+                            barWidth: 2.8,
+                            isStrokeCapRound: true,
+                            dotData: FlDotData(
+                              show: true,
+                              getDotPainter: (spot, percent, bar, index) =>
+                                  FlDotCirclePainter(
+                                radius: 3,
+                                color: const Color(0xFF22C55E),
+                                strokeWidth: 1.5,
+                                strokeColor: Colors.white,
+                              ),
+                            ),
+                            belowBarData: BarAreaData(
+                              show: true,
+                              gradient: const LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                colors: [
+                                  Color(0x3D4ADE80),
+                                  Color(0x084ADE80),
+                                ],
+                              ),
+                              cutOffY: yMin,
+                              applyCutOffY: true,
+                            ),
                           ),
                         ],
+                            ),
+                          ),
+                        ),
                       ),
                     ),
-                  ),
+                  ],
                 ),
               );
             }
@@ -3887,7 +4129,14 @@ class _WaterBalanceDetailWidgetState extends State<_WaterBalanceDetailWidget> {
                 // which was exactly the bug. Keeping minY/maxY/interval
                 // identical between the two chart instances keeps their
                 // gridlines in sync.
-                SizedBox(
+                Stack(children: [
+                  // Solid background behind the fixed axis column —
+                  // without this, whatever is behind the chart (a
+                  // header, another card) can show through and blend
+                  // with the axis numbers, which is what made them hard
+                  // to read clearly against certain backgrounds.
+                  Container(width: 54, height: 340, color: Colors.white),
+                  SizedBox(
                   width: 54,
                   child: BarChart(
                     BarChartData(
@@ -3913,7 +4162,7 @@ class _WaterBalanceDetailWidgetState extends State<_WaterBalanceDetailWidget> {
                               final nearest = (v / interval).round() * interval;
                               if ((v - nearest).abs() > interval * 0.05) return const SizedBox.shrink();
                               return TX('${v.abs().toStringAsFixed(0)}${tr(" kL")}',
-                                  style: TextStyle(fontSize: 10, color: Colors.grey.shade500));
+                                  style: TextStyle(fontSize: 11, color: Colors.grey.shade800, fontWeight: FontWeight.w600));
                             })),
                       ),
                       barTouchData: BarTouchData(enabled: false),
@@ -3927,7 +4176,8 @@ class _WaterBalanceDetailWidgetState extends State<_WaterBalanceDetailWidget> {
                     // look like they "vanish" for a moment on every tap.
                     swapAnimationDuration: Duration.zero,
                   ),
-                ),
+                  ),
+                ]),
 
                 // ── Scrollable plot — bars + x-axis; y-axis hidden here
                 // since the fixed chart on the left already shows it.
@@ -3963,6 +4213,14 @@ class _WaterBalanceDetailWidgetState extends State<_WaterBalanceDetailWidget> {
                           barTouchData: BarTouchData(
                             touchTooltipData: BarTouchTooltipData(
                               getTooltipColor: (_) => Colors.black87,
+                              // Keeps the tooltip fully within the chart's
+                              // own bounds instead of letting fl_chart's
+                              // default positioning clip it off the top —
+                              // that's exactly what was happening on tall
+                              // bars, where there wasn't enough room above
+                              // the bar for the tooltip to render.
+                              fitInsideVertically: true,
+                              fitInsideHorizontally: true,
                               getTooltipItem: (group, groupIdx, rod, rodIdx) {
                                 final i = group.x.toInt();
                                 if (i < 0 || i >= dayList.length) return null;
@@ -3982,7 +4240,7 @@ class _WaterBalanceDetailWidgetState extends State<_WaterBalanceDetailWidget> {
                               if (response?.spot == null) return;
                               final i = response!.spot!.touchedBarGroupIndex;
                               final base = _waterRange == 1 && ts.length > 7 ? ts.length - 7 : 0;
-                              if (i >= 0 && i < dayList.length) setState(() => _selDay = base + i);
+                              if (i >= 0 && i < dayList.length) _selectDayWithAutoReset(base + i, ts.length - 1);
                             },
                           ),
                           barGroups: [
@@ -4823,7 +5081,7 @@ class _NpkCalculatorCardState extends State<_NpkCalculatorCard> {
     }
 
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      TX('Set a target for one nutrient — the other two scale to match '
+      const TX('Set a target for one nutrient — the other two scale to match '
           "this field's own N:P:K ratio.",
           style: TextStyle(fontSize: 12.5, color: Colors.black87, height: 1.4)),
       const SizedBox(height: 12),
@@ -4852,12 +5110,12 @@ class _NpkCalculatorCardState extends State<_NpkCalculatorCard> {
               filled: true,
               fillColor: Colors.grey.shade50,
               hintText: 'Enter target ${_labelFor(_active)}',
-              hintStyle: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Colors.black54),
+              hintStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Colors.black54),
               border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
                   borderSide: BorderSide(color: Colors.grey.shade400)),
               suffixText: 'kg/ha',
-              suffixStyle: TextStyle(fontSize: 12, color: Colors.black87),
+              suffixStyle: const TextStyle(fontSize: 12, color: Colors.black87),
             ),
           ),
         ),
@@ -4897,7 +5155,7 @@ class _NpkCalculatorCardState extends State<_NpkCalculatorCard> {
               borderRadius: BorderRadius.circular(10)),
           child: Text(
               '${tr("Enter a target ")}${_labelFor(_active)}${tr(" value above to see the scaled N:P:K plan.")}',
-              style: TextStyle(fontSize: 12.5, color: Colors.black87)),
+              style: const TextStyle(fontSize: 12.5, color: Colors.black87)),
         ),
 
       // ── Fertilizer needed + estimated cost for these targets ─────────
@@ -5004,9 +5262,9 @@ class _NpkCalculatorCardState extends State<_NpkCalculatorCard> {
       const SizedBox(width: 8),
       Expanded(child: TX(label, style: TextStyle(
           fontSize: 13, fontWeight: FontWeight.w700, color: c))),
-      TX('${value.toStringAsFixed(1)} kg/ha', style: TextStyle(
+      TX('${value.toStringAsFixed(1)} kg/ha', style: const TextStyle(
           fontSize: 14, fontWeight: FontWeight.w900,
-          color: const Color(0xFF1A1A2E))),
+          color: Color(0xFF1A1A2E))),
       if (isTheOneSet) ...[
         const SizedBox(width: 6),
         Container(
@@ -5276,7 +5534,7 @@ class _TimedLayerPreviewState extends State<TimedLayerPreview> {
 }
 
 Widget lockedLayerCard(BuildContext context, {required String featureCode, required String title}) {
-  final theme = themeForPlan(kFeatureRequiredPlan[featureCode] ?? 'premium');
+  final theme = themeForPlan(paywallPlanCode(kFeatureRequiredPlan[featureCode]));
   return Container(
     padding: const EdgeInsets.all(20),
     decoration: BoxDecoration(
@@ -5313,7 +5571,7 @@ Widget lockedLayerCard(BuildContext context, {required String featureCode, requi
         ),
         onPressed: () => Navigator.of(context).push(MaterialPageRoute(
             builder: (_) => PaywallScreen(
-                requiredPlan: kFeatureRequiredPlan[featureCode], featureLabel: title))),
+                requiredPlan: paywallPlanCode(kFeatureRequiredPlan[featureCode]), featureLabel: title))),
         child: const TX('Unlock', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5)),
       ),
     ]),
@@ -5437,7 +5695,7 @@ class _LiveLayerPreviewCardState extends State<_LiveLayerPreviewCard> {
                     ),
                     if (hasPlottableSelection)
                       CircleLayer(circles: [
-                        for (final p in selectedCategory!.coords!)
+                        for (final p in selectedCategory.coords!)
                           CircleMarker(
                             point: p,
                             radius: 4,
@@ -5884,152 +6142,93 @@ class FieldDetailScreenState extends State<FieldDetailScreen>
     _loadAiFertSchedule();
   }
 
-  /// Builds a full, farm-specific fertilizer plan (current + next month)
-  /// and a plain-language explanation of the NPK trend graph, by sending
-  /// Gemini both the excel-derived reference schedule (when this crop is
-  /// in it) and this field's live NPK/trend data. This is a one-shot call
-  /// (not the chat) so results are cached in state, not re-fetched on
-  /// every rebuild.
+  /// Nutrients recommendation from GET /api/recommendations/fertilizer.
+  /// Gemini runs on the backend — this screen does not use GEMINI_API_KEY.
   Future<void> _loadAiFertSchedule() async {
     if (_aiFertAttempted) return;
     _aiFertAttempted = true;
-    if (!AppEnv.geminiConfigured) {
-      if (mounted) setState(() => _aiFertError =
-          'AI write-up needs a Gemini API key — add GEMINI_API_KEY to your .env file.');
+    final plot = widget.plotName;
+    if (plot.isEmpty) {
+      if (mounted) setState(() => _aiFertError = 'No plot selected for this field.');
       return;
     }
     setState(() { _aiFertLoading = true; _aiFertError = null; });
 
     try {
-      final npk = widget.npkData;
-      final scheduleContext = await FertilizerScheduleService.buildPromptContext(_effectiveCrop);
-
-      final nTrend = npk?.nitrogenTrend   ?? const <double>[];
-      final pTrend = npk?.phosphorusTrend ?? const <double>[];
-      final kTrend = npk?.potassiumTrend  ?? const <double>[];
-      final dates  = npk?.trendDates      ?? const <String>[];
-
-      String trendBlock = 'No historical trend data available for this field yet.';
-      if (nTrend.isNotEmpty) {
-        final rows = <String>[];
-        for (int i = 0; i < nTrend.length; i++) {
-          final label = i < dates.length ? dates[i] : 'R${i + 1}';
-          final p = i < pTrend.length ? pTrend[i] : null;
-          final k = i < kTrend.length ? kTrend[i] : null;
-          rows.add('$label: N=${nTrend[i].toStringAsFixed(0)}'
-              '${p != null ? ", P=${p.toStringAsFixed(0)}" : ""}'
-              '${k != null ? ", K=${k.toStringAsFixed(0)}" : ""} kg/ha');
-        }
-        trendBlock = rows.join(' | ');
-      }
-
-      final prompt = '''
-You are an expert agronomist writing a fertilizer plan for an Indian farmer inside a farming app. Be specific, practical, and concise — this is read on a phone screen, not a research paper.
-
-FARM DATA:
-- Crop: ${_effectiveCrop.isNotEmpty ? _effectiveCrop : "not set — give general guidance"}
-- Days since planting: ${npk?.daysSincePlantation ?? "unknown"}
-- Current soil levels: N ${npk?.soilN.toStringAsFixed(0) ?? "?"} kg/ha (optimal 250–425), '''
-          '''P ${npk?.soilP.toStringAsFixed(0) ?? "?"} kg/ha (optimal 100–170), '''
-          '''K ${npk?.soilK.toStringAsFixed(0) ?? "?"} kg/ha (optimal 200–340)
-- Historical NPK readings (oldest → newest): $trendBlock
-
-${scheduleContext.isNotEmpty ? '''
-REFERENCE DATA (CropO's own agronomy database for this exact crop — treat as
-authoritative for dose/product/timing where it applies to the current stage;
-use your own knowledge to fill in anything it doesn't cover, and to project
-forward into next month):
-$scheduleContext
-''' : (_effectiveCrop.isNotEmpty ? '''
-This crop is not in CropO's structured database — use your own general
-agronomy knowledge for the crop and growth stage instead. Say so briefly,
-then still give complete, specific guidance rather than being vague.
-''' : '''
-No crop has been set for this field, so there's no growth stage to anchor
-to. Base every section purely on the soil N/P/K/pH levels and trend above —
-general soil-fertility guidance (what these absolute levels mean, what to
-correct first, realistic dosing) rather than crop-stage-specific advice.
-Do not invent a crop or a growth stage.
-''')}
-
-Write your answer in this exact structure, using plain text (no markdown
-headers, no asterisks for bold) — use simple line breaks and short
-paragraphs, and emoji section markers exactly as shown:
-
-📊 WHAT YOUR NPK TREND SHOWS
-Explain in 2-4 plain sentences what the historical N/P/K readings above
-mean — is nitrogen depleting over time, is phosphorus staying low, etc.
-Connect it to what's likely happening in the soil (uptake by the crop,
-leaching, deficiency building up) — not generic textbook explanation, an
-explanation of THESE specific numbers.
-
-🌱 RIGHT NOW
-1-2 sentences on what to apply immediately given current levels and growth
-stage, with a specific chemical dose AND an organic alternative.
-
-📅 REST OF THIS MONTH
-A short, dated or staged plan for the remaining days of the current month.
-
-📆 NEXT MONTH
-A short plan for the following month, anticipating the next growth stage.
-
-Keep the whole answer under 220 words total. Never say "consult an expert"
-instead of giving an actual recommendation — you have the data, use it.
-''';
-
-      final url = AppEnv.geminiGenerateContentUrl(model: 'gemini-2.5-flash');
-      final res = await http.post(
-        Uri.parse(url),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'contents': [{'parts': [{'text': prompt}]}],
-          // 1024 was cutting responses short — gemini-2.5-flash spends part
-          // of its token budget on internal reasoning before the visible
-          // answer, so a small cap here truncates output well before all
-          // four sections are written. Match AskO's proven 8192 budget.
-          'generationConfig': {'temperature': 0.3, 'maxOutputTokens': 8192},
-        }),
-      ).timeout(const Duration(seconds: 30));
-
+      final uri = Uri.parse('${AppEnv.plotLayerBaseUrl}/api/recommendations/fertilizer').replace(
+        queryParameters: {
+          'plot_name': plot,
+          'force_refresh': 'false',
+          'wait_for_ai': 'true',
+        },
+      );
+      final res = await http.get(uri, headers: AppEnv.jsonHeaders())
+          .timeout(const Duration(seconds: 45));
+      if (!mounted) return;
       if (res.statusCode == 200) {
-        final j = jsonDecode(res.body) as Map<String, dynamic>;
-        final candidates = j['candidates'] as List?;
-        String? text;
-        if (candidates != null && candidates.isNotEmpty) {
-          final parts = candidates.first['content']?['parts'] as List?;
-          if (parts != null) {
-            // Concatenate every part — a longer generation can come back
-            // split across multiple parts, and reading only the first one
-            // silently truncates the answer mid-sentence.
-            text = parts
-                .map((p) => (p as Map)['text']?.toString() ?? '')
-                .join()
-                .trim();
-          }
+        final text = _formatFertilizerRecommendation(jsonDecode(res.body));
+        if (text == null || text.trim().isEmpty) {
+          setState(() {
+            _aiFertError = 'No recommendation available right now.';
+            _aiFertLoading = false;
+          });
+        } else {
+          setState(() {
+            _aiFertText = text;
+            _aiFertLoading = false;
+            _aiFertError = null;
+          });
         }
-        if (text == null || text.isEmpty) {
-          dev.log('⚠️ Gemini fertilizer schedule: 200 OK but no usable text. '
-              'Full response: ${res.body}');
-        }
-        if (mounted) setState(() {
-          _aiFertText = (text != null && text.isNotEmpty) ? text : null;
-          _aiFertError = (text == null || text.isEmpty) ? 'CropO didn\'t return a usable answer — tap to retry.' : null;
-          _aiFertLoading = false;
-        });
       } else {
-        dev.log('⚠️ Gemini fertilizer schedule failed — HTTP ${res.statusCode}: ${res.body}');
-        if (mounted) setState(() {
-          _aiFertError = 'Couldn\'t reach CropO right now (${res.statusCode}).';
+        setState(() {
+          _aiFertError = 'Could not load fertilizer recommendation (${res.statusCode}).';
           _aiFertLoading = false;
         });
       }
     } catch (e) {
-      dev.log('⚠️ Gemini fertilizer schedule threw: $e');
-      if (mounted) setState(() {
-        _aiFertError = 'Couldn\'t reach CropO right now.';
-        _aiFertLoading = false;
-      });
+      if (mounted) {
+        setState(() {
+          _aiFertError = 'Could not load fertilizer recommendation. Please check your connection.';
+          _aiFertLoading = false;
+        });
+      }
     }
+  }
+
+  String? _formatFertilizerRecommendation(dynamic raw) {
+    if (raw is! Map) return null;
+    final body = Map<String, dynamic>.from(raw);
+    final data = body['data'] is Map
+        ? Map<String, dynamic>.from(body['data'] as Map)
+        : body;
+    final rec = data['cropo_recommendation'] is Map
+        ? Map<String, dynamic>.from(data['cropo_recommendation'] as Map)
+        : <String, dynamic>{};
+
+    final sections = <String>[];
+    final analysis = data['field_analysis']?.toString().trim();
+    if (analysis != null && analysis.isNotEmpty) sections.add(analysis);
+
+    void addSection(String heading, String key) {
+      final value = rec[key]?.toString().trim();
+      if (value == null || value.isEmpty) return;
+      sections.add('$heading\n$value');
+    }
+
+    addSection('📊 NPK TREND', 'npk_trend');
+    addSection('🌱 RIGHT NOW', 'right_now');
+    addSection('📅 REST OF THIS MONTH', 'rest_of_month');
+    addSection('📆 NEXT MONTH', 'next_month');
+
+    final note = data['crop_not_set_note']?.toString().trim();
+    if (note != null && note.isNotEmpty) sections.add(note);
+
+    if (sections.isEmpty) {
+      return (body['recommendation'] ?? body['text'] ?? body['ai_text'] ?? body['advice'])
+          ?.toString()
+          .trim();
+    }
+    return sections.join('\n\n');
   }
 
   // ── AI advice for Irrigation / Pest / Weather ─────────────────────────────
@@ -6043,38 +6242,51 @@ instead of giving an actual recommendation — you have the data, use it.
   Future<void> _loadAiWaterAdvice() async {
     if (_aiWaterAttempted) return;
     _aiWaterAttempted = true;
-    if (!AppEnv.geminiConfigured) {
-      if (mounted) setState(() => _aiWaterError =
-          'AI recommendation needs a Gemini API key — add GEMINI_API_KEY to your .env file.');
+    final plot = widget.plotName ?? '';
+    if (plot.isEmpty) {
+      if (mounted) setState(() => _aiWaterError = 'No plot selected for this field.');
       return;
     }
     setState(() { _aiWaterLoading = true; _aiWaterError = null; });
 
-    final ins = widget.insight;
-    final prompt = '''
-You are an irrigation advisor for an Indian smallholder farmer using the CropO app. Be specific and practical — this is read on a phone screen.
-
-FIELD DATA (live, right now):
-- Crop: ${_effectiveCrop.isNotEmpty ? _effectiveCrop : "not set"}
-- Water status: ${ins['status']}
-- Detail: ${ins['detail']}
-- Quick guidance already shown to the farmer: ${ins['action']}
-
-Write a short, specific recommendation that builds on (doesn't just repeat) the quick guidance above — add real detail: best time of day, how long/how much if it's irrigation, and how to check it worked. Use plain text (no markdown asterisks), two short sections with these exact emoji headers:
-
-💧 RIGHT NOW
-1-2 sentences, specific and actionable.
-
-📅 NEXT FEW DAYS
-1-2 sentences on what to watch for and when to re-check.
-
-Keep the whole answer under 110 words. Never say "consult an expert" instead of giving an actual recommendation — you have the data, use it.
-''';
-    await _runAiAdvice(
-      prompt: prompt,
-      onText: (t) => setState(() { _aiWaterText = t; _aiWaterLoading = false; _aiWaterError = null; }),
-      onError: (e) => setState(() { _aiWaterError = e; _aiWaterLoading = false; }),
-    );
+    // Confirmed endpoint + real sample response via Swagger:
+    // GET /api/recommendations/water — same backend, same
+    // data.cropo_recommendation nesting as pest, but a DIFFERENT second
+    // key: next_few_days here, not prevention like pest has. Section
+    // headers (💧 RIGHT NOW / 📅 NEXT FEW DAYS) match exactly what the
+    // old Gemini-direct prompt used, so the on-screen wording stays the
+    // same as before, just sourced from the backend now instead of a
+    // client-side Gemini call.
+    try {
+      final uri = Uri.parse('${AppEnv.plotLayerBaseUrl}/api/recommendations/water').replace(
+        queryParameters: {'plot_name': plot, 'wait_for_ai': 'true'},
+      );
+      final res = await http.get(uri, headers: AppEnv.jsonHeaders())
+          .timeout(const Duration(seconds: 45));
+      if (!mounted) return;
+      if (res.statusCode == 200) {
+        final j = jsonDecode(res.body) as Map<String, dynamic>;
+        final data = j['data'] as Map<String, dynamic>?;
+        final cropoRec = data?['cropo_recommendation'] as Map<String, dynamic>?;
+        final rightNow = cropoRec?['right_now']?.toString() ?? j['right_now']?.toString();
+        final nextFewDays = cropoRec?['next_few_days']?.toString() ?? j['next_few_days']?.toString();
+        final text = (j['recommendation'] ?? j['text'] ?? j['ai_text'] ?? j['advice'])?.toString();
+        final rightNowText = rightNow ?? '';
+        final nextFewDaysText = nextFewDays ?? '';
+        final combined = (rightNow != null || nextFewDays != null)
+            ? '💧 RIGHT NOW\n$rightNowText\n\n📅 NEXT FEW DAYS\n$nextFewDaysText'
+            : text;
+        if (combined == null || combined.trim().isEmpty) {
+          setState(() { _aiWaterError = 'No recommendation available right now.'; _aiWaterLoading = false; });
+        } else {
+          setState(() { _aiWaterText = combined; _aiWaterLoading = false; _aiWaterError = null; });
+        }
+      } else {
+        setState(() { _aiWaterError = 'Could not load irrigation recommendation (${res.statusCode}).'; _aiWaterLoading = false; });
+      }
+    } catch (e) {
+      if (mounted) setState(() { _aiWaterError = 'Could not load irrigation recommendation. Please check your connection.'; _aiWaterLoading = false; });
+    }
   }
 
   Future<void> _loadAiPestAdvice() async {
@@ -6087,18 +6299,13 @@ Keep the whole answer under 110 words. Never say "consult an expert" instead of 
     }
     setState(() { _aiPestLoading = true; _aiPestError = null; });
 
-    // Now calls the backend's own AI recommendation endpoint instead of
-    // Gemini directly from the client — GET /api/recommendations/pest.
-    // This runs Gemini server-side, so the API key lives on the backend
-    // and this screen no longer needs GEMINI_API_KEY configured at all
-    // for pest advice specifically (weather/water/soil below still call
-    // Gemini directly — no equivalent backend endpoint confirmed for
-    // those yet).
+    // GET /api/recommendations/pest — Gemini runs server-side.
     try {
       final uri = Uri.parse('${AppEnv.plotLayerBaseUrl}/api/recommendations/pest').replace(
         queryParameters: {'plot_name': plot, 'wait_for_ai': 'true'},
       );
-      final res = await http.get(uri).timeout(const Duration(seconds: 45));
+      final res = await http.get(uri, headers: AppEnv.jsonHeaders())
+          .timeout(const Duration(seconds: 45));
       if (!mounted) return;
       if (res.statusCode == 200) {
         final j = jsonDecode(res.body) as Map<String, dynamic>;
@@ -6136,86 +6343,44 @@ Keep the whole answer under 110 words. Never say "consult an expert" instead of 
   Future<void> _loadAiWeatherAdvice() async {
     if (_aiWeatherAttempted) return;
     _aiWeatherAttempted = true;
-    if (!AppEnv.geminiConfigured) {
-      if (mounted) setState(() => _aiWeatherError =
-          'AI recommendation needs a Gemini API key — add GEMINI_API_KEY to your .env file.');
+    final plot = widget.plotName;
+    if (plot.isEmpty) {
+      if (mounted) setState(() => _aiWeatherError = 'No plot selected for this field.');
       return;
     }
     setState(() { _aiWeatherLoading = true; _aiWeatherError = null; });
 
-    final ins = widget.insight;
-    final w = widget.weather;
-    final prompt = '''
-You are a farm operations advisor for an Indian smallholder farmer using the CropO app. Be specific and practical — this is read on a phone screen.
-
-FIELD DATA (live, right now):
-- Crop: ${_effectiveCrop.isNotEmpty ? _effectiveCrop : "not set"}
-- Weather status: ${ins['status']}
-${w != null ? '- Temperature ${w.tempC.toStringAsFixed(1)}°C, humidity ${w.humidity}%, wind ${w.windSpeedMs.toStringAsFixed(1)} m/s, conditions: ${w.description}' : ''}
-- Detail: ${ins['detail']}
-- Quick guidance already shown to the farmer: ${ins['action']}
-
-Write a short, specific recommendation that builds on (doesn't just repeat) the quick guidance above — which field operations (spraying, irrigation, harvest, sowing) are safe or unsafe right now given the actual numbers, and the best window in the next few days. Use plain text (no markdown asterisks), two short sections with these exact emoji headers:
-
-🌤️ TODAY
-1-2 sentences, specific and actionable.
-
-📆 NEXT FEW DAYS
-1-2 sentences on the outlook and best windows for field work.
-
-Keep the whole answer under 110 words. Never say "consult an expert" instead of giving an actual recommendation — you have the data, use it.
-''';
-    await _runAiAdvice(
-      prompt: prompt,
-      onText: (t) => setState(() { _aiWeatherText = t; _aiWeatherLoading = false; _aiWeatherError = null; }),
-      onError: (e) => setState(() { _aiWeatherError = e; _aiWeatherLoading = false; }),
-    );
-  }
-
-  /// Shared Gemini call used by the three advice loaders above (same
-  /// request shape as the fertilizer one, factored out since only the
-  /// prompt differs).
-  Future<void> _runAiAdvice({
-    required String prompt,
-    required void Function(String text) onText,
-    required void Function(String error) onError,
-  }) async {
     try {
-      final url = AppEnv.geminiGenerateContentUrl(model: 'gemini-2.5-flash');
-      final res = await http.post(
-        Uri.parse(url),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'contents': [{'parts': [{'text': prompt}]}],
-          'generationConfig': {'temperature': 0.3, 'maxOutputTokens': 2048},
-        }),
-      ).timeout(const Duration(seconds: 30));
-
+      final uri = Uri.parse('${AppEnv.plotLayerBaseUrl}/api/recommendations/weather').replace(
+        queryParameters: {
+          'plot_name': plot,
+          'force_refresh': 'false',
+          'wait_for_ai': 'true',
+        },
+      );
+      final res = await http.get(uri, headers: AppEnv.jsonHeaders())
+          .timeout(const Duration(seconds: 45));
+      if (!mounted) return;
       if (res.statusCode == 200) {
         final j = jsonDecode(res.body) as Map<String, dynamic>;
-        final candidates = j['candidates'] as List?;
-        String? text;
-        if (candidates != null && candidates.isNotEmpty) {
-          final parts = candidates.first['content']?['parts'] as List?;
-          if (parts != null) {
-            text = parts.map((p) => (p as Map)['text']?.toString() ?? '').join().trim();
-          }
-        }
-        if (mounted) {
-          if (text != null && text.isNotEmpty) {
-            onText(text);
-          } else {
-            dev.log('⚠️ Gemini advice call: 200 OK but no usable text. Full response: ${res.body}');
-            onError('CropO didn\'t return a usable answer — tap to retry.');
-          }
+        final data = j['data'] as Map<String, dynamic>?;
+        final cropoRec = data?['cropo_recommendation'] as Map<String, dynamic>?;
+        final today = cropoRec?['today']?.toString();
+        final nextFewDays = cropoRec?['next_few_days']?.toString();
+        final fallback = (j['recommendation'] ?? j['text'] ?? j['ai_text'] ?? j['advice'])?.toString();
+        final combined = (today != null || nextFewDays != null)
+            ? '🌤️ TODAY\n${today ?? ''}\n\n📆 NEXT FEW DAYS\n${nextFewDays ?? ''}'
+            : fallback;
+        if (combined == null || combined.trim().isEmpty) {
+          setState(() { _aiWeatherError = 'No recommendation available right now.'; _aiWeatherLoading = false; });
+        } else {
+          setState(() { _aiWeatherText = combined; _aiWeatherLoading = false; _aiWeatherError = null; });
         }
       } else {
-        dev.log('⚠️ Gemini advice call failed — HTTP ${res.statusCode}: ${res.body}');
-        if (mounted) onError('Couldn\'t reach CropO right now (${res.statusCode}).');
+        setState(() { _aiWeatherError = 'Could not load weather recommendation (${res.statusCode}).'; _aiWeatherLoading = false; });
       }
     } catch (e) {
-      dev.log('⚠️ Gemini advice call threw: $e');
-      if (mounted) onError('Couldn\'t reach CropO right now.');
+      if (mounted) setState(() { _aiWeatherError = 'Could not load weather recommendation. Please check your connection.'; _aiWeatherLoading = false; });
     }
   }
 
@@ -6354,17 +6519,22 @@ Keep the whole answer under 110 words. Never say "consult an expert" instead of 
       header: _cardHeader(Icons.science_rounded, "CROPO'S FERTILIZER SCHEDULE", gradColors),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          Text(tr('$display${category.isNotEmpty ? " · $category" : ""}'
-                  '${duration.isNotEmpty ? " · $duration days" : ""}'),
-              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700,
-                  color: color.withOpacity(0.75))),
-          const Spacer(),
-          if (_fertEntry == null)
+          Expanded(
+            child: Text(tr('$display${category.isNotEmpty ? " · $category" : ""}'
+                    '${duration.isNotEmpty ? " · $duration days" : ""}'),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700,
+                    color: color.withOpacity(0.75))),
+          ),
+          if (_fertEntry == null) ...[
+            const SizedBox(width: 8),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
               decoration: BoxDecoration(color: Colors.grey.shade100, borderRadius: BorderRadius.circular(6)),
               child: TX("CropO's knowledge", style: TextStyle(fontSize: 11,
                   fontWeight: FontWeight.w800, color: Colors.grey.shade500))),
+          ],
         ]),
         const SizedBox(height: 12),
 
@@ -6376,8 +6546,12 @@ Keep the whole answer under 110 words. Never say "consult an expert" instead of 
               const SizedBox(width: 16, height: 16,
                   child: CircularProgressIndicator(strokeWidth: 2)),
               const SizedBox(width: 10),
-              TX('Analyzing your NPK trend and building a schedule…',
-                  style: TextStyle(fontSize: 14, color: Colors.grey.shade500)),
+              Expanded(
+                child: TX('Analyzing your NPK trend and building a schedule…',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 14, color: Colors.grey.shade500)),
+              ),
             ]),
           )
         else if (_aiFertError != null)
@@ -6560,7 +6734,7 @@ Keep the whole answer under 110 words. Never say "consult an expert" instead of 
 
     TextSpan takeUntil(String needle, TextStyle styleForNeedle) {
       final idx = remaining.indexOf(needle);
-      if (idx < 0) return TextSpan(text: '', style: base);
+      if (idx < 0) return const TextSpan(text: '', style: base);
       final before = remaining.substring(0, idx);
       remaining = remaining.substring(idx + needle.length);
       return TextSpan(children: [
@@ -6613,9 +6787,8 @@ Keep the whole answer under 110 words. Never say "consult an expert" instead of 
     _fadeAnim = CurvedAnimation(parent: _animCtrl, curve: Curves.easeOut);
 
     // Kick off the relevant AI recommendation for whichever detail screen
-    // this is — each loader is a no-op if Gemini isn't configured, and
-    // only ever fires once per screen visit (guarded by its own
-    // "_attempted" flag).
+    // this is. Loaders hit CropO recommendation endpoints (Gemini runs
+    // server-side) and fire once per screen visit.
     switch (widget.insight['apiType'] as String?) {
       case 'nutrient':
         dev.log('🌾 Nutrients tab opened — widget.crop="${widget.crop}", '
@@ -7475,7 +7648,7 @@ class _HourlyChart extends StatelessWidget {
           topTitles:    const AxisTitles(sideTitles: SideTitles(showTitles: false)),
           bottomTitles: AxisTitles(sideTitles: SideTitles(showTitles: true, interval: 6,
             getTitlesWidget: (v, _) { final h = v.toInt(); if (h % 6 != 0 || h >= 24) return const SizedBox.shrink();
-              return Text('${h}${tr('h')}', style: const TextStyle(fontSize: 12, color: Color(0xFF90A4AE))); })),
+              return Text('$h${tr('h')}', style: const TextStyle(fontSize: 12, color: Color(0xFF90A4AE))); })),
         ),
         lineBarsData: [LineChartBarData(
           spots: spots, isCurved: true, color: lineColor, barWidth: 2,
@@ -7505,7 +7678,13 @@ class _WeatherAnimIcon extends StatefulWidget {
   final double rainPct;
   final double tempC;
   final double size;
-  const _WeatherAnimIcon({required this.rainPct, required this.tempC, this.size = 28});
+  final bool isNight;
+  const _WeatherAnimIcon({
+    required this.rainPct,
+    required this.tempC,
+    this.size = 28,
+    this.isNight = false,
+  });
   @override State<_WeatherAnimIcon> createState() => _WeatherAnimIconState();
 }
 
@@ -7546,6 +7725,14 @@ class _WeatherAnimIconState extends State<_WeatherAnimIcon>
         builder: (_, __) => Transform.translate(
           offset: Offset((_anim.value - 0.5) * 4, 0),
           child: TX('⛅', style: TextStyle(fontSize: s * 0.75)),
+        ),
+      );
+    } else if (widget.isNight) {
+      return AnimatedBuilder(
+        animation: _anim,
+        builder: (_, __) => Transform.scale(
+          scale: 0.92 + _anim.value * 0.08,
+          child: TX('🌙', style: TextStyle(fontSize: s * 0.75)),
         ),
       );
     } else if (widget.tempC >= 35) {

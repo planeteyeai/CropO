@@ -35,11 +35,28 @@ flutter run -d chrome
 
 ## 🌐 API Configuration
 
-Base URL is set to your local server:
-```dart
-// lib/services/api_service.dart
-static const String baseUrl = 'http://192.168.41.67:8005';
+`assets/app.env` points the main API, notifications, and field-boundary
+requests at `https://dill-skillful-tag.ngrok-free.dev`. Login and authenticated
+data requests use that same backend host.
+
+### CROPO CAM / AI Scan server and the optional Chrome proxy
+
+CROPO CAM (fruit / grape counter) and AI Scan (plant health) both use **https://api.crop-o.com** (`HF_SCANNER_BASE_URL` and `PLANT_HEALTH_API_URL` in `assets/app.env`). Phones and Chrome call it directly. The full-screen chatbot uses a different address (`CHATBOT_URL`) and must not point at api.crop-o.com.
+
+**Only if Chrome blocks the call with a CORS error** (DevTools > Network shows the request as "CORS error"), the server must allow browser requests, or you can route Chrome through a local proxy:
+
+```bash
+# from the project root, in a separate terminal (needs Node.js)
+node fruit_proxy_server.js
 ```
+
+then uncomment this line in `assets/app.env` and restart the app:
+
+```
+FRUIT_PROXY_BASE_URL=http://localhost:3001/api/fruit
+```
+
+Check the proxy at http://localhost:3001/health - it prints the host it forwards to (read from `HF_SCANNER_BASE_URL`). If `FRUIT_PROXY_BASE_URL` is set but the proxy is not running, CROPO CAM shows "Unable to connect". Android/iOS builds never use the proxy.
 
 ### Registration Endpoint
 **POST** `/api/farmers/register/`

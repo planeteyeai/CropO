@@ -41,28 +41,30 @@ jobs:
           mkdir -p $GITHUB_WORKSPACE/android
           echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 --decode > $GITHUB_WORKSPACE/android/keystore.jks
 
-      # ── 5. Create environment file from secrets ─────────────────────────────
-      - name: Create app.env from GitHub secrets
+      # ── 5. Inject ALL secrets into assets/.env ───────────────────────────────
+      #    Uses printf instead of sed — safe for keys containing special chars
+      - name: Inject API keys into assets/.env
+        env:
+          GEMINI_KEY:    ${{ secrets.GEMINI_API_KEY }}
+          WEATHER_KEY:   ${{ secrets.OPENWEATHER_API_KEY }}
+          AGMARKNET_KEY: ${{ secrets.AGMARKNET_API_KEY }}
+          PLACES_KEY:    ${{ secrets.GOOGLE_PLACES_API_KEY }}
+          ACCESS_TOKEN:  ${{ secrets.ACCESS_TOKEN }}
         run: |
-          cat > $GITHUB_WORKSPACE/assets/app.env <<'EOF'
-          AGMARKNET_API_KEY=${{ secrets.AGMARKNET_API_KEY }}
-          GEMINI_API_KEY=${{ secrets.GEMINI_API_KEY }}
-          GOOGLE_PLACES_API_KEY=${{ secrets.GOOGLE_PLACES_API_KEY }}
-          CHATBOT_BACKEND_URL=${{ secrets.CHATBOT_BACKEND_URL }}
-          API_BASE_URL=${{ secrets.API_BASE_URL }}
-          PLOT_LAYER_BASE_URL=${{ secrets.PLOT_LAYER_BASE_URL }}
-          PLANT_HEALTH_API_URL=${{ secrets.PLANT_HEALTH_API_URL }}
-          HF_SCANNER_BASE_URL=${{ secrets.HF_SCANNER_BASE_URL }}
-          NOTIFICATIONS_API_BASE_URL=${{ secrets.NOTIFICATIONS_API_BASE_URL }}
-          SOIL_PARAM_API_URL=${{ secrets.SOIL_PARAM_API_URL }}
-          CHATBOT_URL=${{ secrets.CHATBOT_URL }}
-          FIELD_BOUNDARY_BASE_URL=${{ secrets.FIELD_BOUNDARY_BASE_URL }}
-          OPENWEATHER_API_KEY=${{ secrets.OPENWEATHER_API_KEY }}
-          FACE_AUTH_URL=${{ secrets.FACE_AUTH_URL }}
-          SARVAM_API_KEY=${{ secrets.SARVAM_API_KEY }}
-          GOOGLE_TTS_API_KEY=${{ secrets.GOOGLE_TTS_API_KEY }}
-          EOF
-          echo "✅ app.env created with secrets from GitHub Actions"
+          printf "GEMINI_API_KEY=%s\n"         "$GEMINI_KEY"    >  $GITHUB_WORKSPACE/assets/app.env
+          printf "OPENWEATHER_API_KEY=%s\n"    "$WEATHER_KEY"   >> $GITHUB_WORKSPACE/assets/app.env
+          printf "AGMARKNET_API_KEY=%s\n"      "$AGMARKNET_KEY" >> $GITHUB_WORKSPACE/assets/app.env
+          printf "GOOGLE_PLACES_API_KEY=%s\n"  "$PLACES_KEY"    >> $GITHUB_WORKSPACE/assets/app.env
+          printf "ACCESS_TOKEN=%s\n"           "$ACCESS_TOKEN"  >> $GITHUB_WORKSPACE/assets/app.env
+          printf "API_BASE_URL=%s\n"           "https://cropeye-mobilebackend-production.up.railway.app" >> $GITHUB_WORKSPACE/assets/app.env
+          printf "PLOT_LAYER_BASE_URL=%s\n"    "https://cropoappapis.up.railway.app"  >> $GITHUB_WORKSPACE/assets/app.env
+          printf "SOIL_PARAM_API_URL=%s\n"     "https://cropoappapis.up.railway.app"  >> $GITHUB_WORKSPACE/assets/app.env
+          printf "NOTIFICATIONS_API_BASE_URL=%s\n" "https://cropeye-mobilebackend-production.up.railway.app" >> $GITHUB_WORKSPACE/assets/app.env
+          printf "FIELD_BOUNDARY_BASE_URL=%s\n" "https://cropeye-mobilebackend-production.up.railway.app" >> $GITHUB_WORKSPACE/assets/app.env
+          printf "HF_SCANNER_BASE_URL=%s\n"    "https://api.crop-o.com" >> $GITHUB_WORKSPACE/assets/app.env
+          printf "CHATBOT_URL=%s\n"            "https://planetdevm-mobile-chatbot.hf.space" >> $GITHUB_WORKSPACE/assets/app.env
+          echo "app.env written (values redacted):"
+          sed 's/=.*/=***/' "$GITHUB_WORKSPACE/assets/app.env"
 
       # ── 6. Install dependencies ───────────────────────────────────────────────
       - name: Flutter pub get

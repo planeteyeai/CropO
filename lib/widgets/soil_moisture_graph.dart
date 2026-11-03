@@ -156,7 +156,7 @@ class _SoilMoistureGraphWidgetState extends State<SoilMoistureGraphWidget> {
                     const SizedBox(height: 10),
                     GestureDetector(
                       onTap: () { setState(() => _loading = true); _load(); },
-                      child: TX('Retry', style: const TextStyle(
+                      child: const TX('Retry', style: TextStyle(
                           fontSize: 13, fontWeight: FontWeight.w800, color: Color(0xFF2563EB))),
                     ),
                   ]),
@@ -245,7 +245,7 @@ class _SoilMoistureGraphWidgetState extends State<SoilMoistureGraphWidget> {
           ),
           const SizedBox(width: 10),
           Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            TX('Root-Zone Moisture', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF0F172A))),
+            const TX('Root-Zone Moisture', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF0F172A))),
             Text('${tr('Last 7 Days')}${widget.crop.isNotEmpty ? ' · ${tr(widget.crop)}' : ''}',
                 style: TextStyle(fontSize: 11, color: Colors.grey.shade600)),
           ]),
@@ -284,11 +284,11 @@ class _SoilMoistureGraphWidgetState extends State<SoilMoistureGraphWidget> {
     IconData icon;
     Color iconColor;
     if (day.rainfallMm > 0) {
-      label = '${tr('${day.rainfallMm.toStringAsFixed(0)}')}${tr('mm')}';
+      label = '${tr(day.rainfallMm.toStringAsFixed(0))}${tr('mm')}';
       icon = Icons.grain;
       iconColor = const Color(0xFF0284C7);
     } else {
-      label = '${tr('${day.etMeanMm.toStringAsFixed(1)}')}${tr('mm')}';
+      label = '${tr(day.etMeanMm.toStringAsFixed(1))}${tr('mm')}';
       icon = Icons.wb_sunny_outlined;
       iconColor = const Color(0xFFD97706);
     }
@@ -350,8 +350,8 @@ class _SoilMoistureGraphWidgetState extends State<SoilMoistureGraphWidget> {
       decoration: const BoxDecoration(color: Color(0xFFF8FAFC), borderRadius: BorderRadius.vertical(bottom: Radius.circular(20))),
       child: Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
         _buildStatPill('Soil Moisture', '${tr('${day.soilMoisture.toInt()}')}%', isPrimary: true),
-        _buildStatPill('Rainfall', '${tr('${day.rainfallMm.toStringAsFixed(1)}')} ${tr('mm')}'),
-        _buildStatPill('Evapotranspiration', '${tr('${day.etMeanMm.toStringAsFixed(1)}')} ${tr('mm')}'),
+        _buildStatPill('Rainfall', '${tr(day.rainfallMm.toStringAsFixed(1))} ${tr('mm')}'),
+        _buildStatPill('Evapotranspiration', '${tr(day.etMeanMm.toStringAsFixed(1))} ${tr('mm')}'),
       ]),
     );
   }

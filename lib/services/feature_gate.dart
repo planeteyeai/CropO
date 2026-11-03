@@ -45,7 +45,7 @@ Future<bool> requireFeature(
 }) async {
   if (SubscriptionService.isFeatureActive(featureCode)) return true;
 
-  final requiredPlan = kFeatureRequiredPlan[featureCode] ?? 'basic';
+  final requiredPlan = paywallPlanCode(kFeatureRequiredPlan[featureCode]);
 
   if (!context.mounted) return false;
   final result = await showUpgradeBottomSheet(

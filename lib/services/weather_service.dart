@@ -1,8 +1,75 @@
 import 'dart:convert';
-import 'dart:math' as math;
 import 'package:http/http.dart' as http;
 
 import '../config/app_env.dart';
+
+
+/// Current environmental readings from Open-Meteo's live/current conditions.
+/// Lux is not supplied by this endpoint, so it intentionally remains null
+/// rather than being estimated or fabricated.
+class LiveEnvironmentData {
+  final double? temperatureC;
+  final int? humidity;
+  final double? uvIndex;
+  final String? uvLevel;
+  final double? solarRadiation;
+  final String solarRadiationUnit;
+  final double? lux;
+  final String luxUnit;
+
+  const LiveEnvironmentData({
+    this.temperatureC,
+    this.humidity,
+    this.uvIndex,
+    this.uvLevel,
+    this.solarRadiation,
+    this.solarRadiationUnit = 'W/m2',
+    this.lux,
+    this.luxUnit = 'lx',
+  });
+
+  factory LiveEnvironmentData.fromCurrentJson(Map<String, dynamic> json) {
+    final current = (json['current'] as Map<String, dynamic>?) ?? json;
+    final temp = (current['temperature_2m'] as num?)?.toDouble();
+    final humidity = (current['relative_humidity_2m'] as num?)?.toInt();
+    final uv = (current['uv_index'] as num?)?.toDouble();
+    final solar = (current['shortwave_radiation'] as num?)?.toDouble();
+    String? level;
+    if (uv != null) {
+      level = uv < 3 ? 'Low' : uv < 6 ? 'Moderate' : uv < 8 ? 'High' : uv < 11 ? 'Very High' : 'Extreme';
+    }
+    return LiveEnvironmentData(
+      temperatureC: temp,
+      humidity: humidity,
+      uvIndex: uv,
+      uvLevel: level,
+      solarRadiation: solar,
+      solarRadiationUnit: (current['shortwave_radiation'] == null) ? 'W/m2' : 'W/m2',
+      lux: (current['lux'] as num?)?.toDouble(),
+      luxUnit: 'lx',
+    );
+  }
+}
+
+class LiveEnvironmentService {
+  /// Current temperature, humidity, UV index and shortwave radiation.
+  /// Open-Meteo has no lux variable; lux therefore displays as unavailable.
+  static Future<LiveEnvironmentData> fetch(double lat, double lon) async {
+    final uri = Uri.https('api.open-meteo.com', '/v1/forecast', {
+      'latitude': '$lat',
+      'longitude': '$lon',
+      'current': 'temperature_2m,relative_humidity_2m,uv_index,shortwave_radiation',
+      'timezone': 'auto',
+    });
+    final response = await http.get(uri).timeout(const Duration(seconds: 12));
+    if (response.statusCode != 200) {
+      throw Exception('Live environmental data unavailable (${response.statusCode})');
+    }
+    return LiveEnvironmentData.fromCurrentJson(
+      json.decode(response.body) as Map<String, dynamic>,
+    );
+  }
+}
 
 /// Weather condition categories for UI rendering
 enum WeatherCondition {
@@ -29,6 +96,8 @@ class WeatherData {
   final bool isDay;
   final double cloudCoverPct;
   final double? rainMmLastHour;
+  /// Solar radiation supplied by Open-Meteo (W/m²). Null means unavailable.
+  final double? externalSolarRadiationWm2;
 
   const WeatherData({
     required this.tempC,
@@ -42,6 +111,7 @@ class WeatherData {
     required this.isDay,
     required this.cloudCoverPct,
     this.rainMmLastHour,
+    this.externalSolarRadiationWm2,
   });
 
   /// Derive a high-level condition for animation
@@ -98,21 +168,31 @@ class WeatherData {
   String get windLabel => '${windSpeedMs.toStringAsFixed(1)} m/s';
   String get humidityLabel => '$humidity%';
 
-  /// Estimated solar irradiance for display purposes — modeled from time-of-day
-  /// (sine curve between ~6am and ~7pm, peaking near solar noon) and reduced by
-  /// cloud cover. Not a measured sensor value; OpenWeatherMap doesn't provide one.
-  double get solarRadiationWm2 {
-    final now = DateTime.now();
-    final hourFraction = now.hour + now.minute / 60.0;
-    if (!isDay || hourFraction < 6 || hourFraction > 19) return 0.0;
-    const dayLength = 13.0; // 6am to 7pm
-    final t = ((hourFraction - 6) / dayLength).clamp(0.0, 1.0);
-    final clearSky = 950.0 * math.sin(math.pi * t).clamp(0.0, 1.0);
-    final cloudFactor = 1 - (cloudCoverPct.clamp(0, 100) / 100) * 0.75;
-    return (clearSky * cloudFactor).clamp(0.0, 1200.0);
-  }
+  /// Solar radiation from the external radiation/weather source.
+  /// This is no longer estimated from time-of-day or cloud cover.
+  double get solarRadiationWm2 => externalSolarRadiationWm2 ?? 0.0;
 
-  String get solarRadiationLabel => '${solarRadiationWm2.toStringAsFixed(1)} W/m\u00b2';
+  String get solarRadiationLabel => externalSolarRadiationWm2 == null
+      ? '-- W/m\u00b2'
+      : '${externalSolarRadiationWm2!.toStringAsFixed(1)} W/m\u00b2';
+
+  WeatherData copyWith({
+    double? tempC,
+    double? externalSolarRadiationWm2,
+  }) => WeatherData(
+    tempC: tempC ?? this.tempC,
+    feelsLikeC: feelsLikeC,
+    humidity: humidity,
+    windSpeedMs: windSpeedMs,
+    windDeg: windDeg,
+    description: description,
+    cityName: cityName,
+    conditionCode: conditionCode,
+    isDay: isDay,
+    cloudCoverPct: cloudCoverPct,
+    rainMmLastHour: rainMmLastHour,
+    externalSolarRadiationWm2: externalSolarRadiationWm2 ?? this.externalSolarRadiationWm2,
+  );
 
   factory WeatherData.fromJson(Map<String, dynamic> json) {
     final weather = json['weather'][0];
@@ -172,13 +252,14 @@ class WeatherService {
     );
   }
 
-  static Future<WeatherData?> fetchByCoords(double lat, double lon) async {
+  static Future<WeatherData?> fetchByCoords(double lat, double lon, {bool forceRefresh = false}) async {
     final key = _coordKey(lat, lon);
-    if (_cache.containsKey(key)) return _cache[key];
+    if (!forceRefresh && _cache.containsKey(key)) return _cache[key];
 
     final apiKey = AppEnv.openWeatherApiKey;
     if (apiKey.isEmpty) {
-      final mock = mockForNow(windDeg: ((lat + lon) * 37) % 360);
+      final mock = await _mergeCropOTemperatureAndSolar(
+        mockForNow(windDeg: ((lat + lon) * 37) % 360), lat, lon, forceRefresh: forceRefresh);
       _cache[key] = mock;
       return mock;
     }
@@ -188,17 +269,75 @@ class WeatherService {
       final res = await http.get(uri).timeout(const Duration(seconds: 10));
       if (res.statusCode == 200) {
         final data = WeatherData.fromJson(json.decode(res.body));
-        _cache[key] = data;
-        return data;
+        final merged = await _mergeCropOTemperatureAndSolar(data, lat, lon, forceRefresh: forceRefresh);
+        _cache[key] = merged;
+        return merged;
       }
-      final mock = mockForNow();
+      final mock = await _mergeCropOTemperatureAndSolar(mockForNow(), lat, lon, forceRefresh: forceRefresh);
       _cache[key] = mock;
       return mock;
     } catch (_) {
-      final mock = mockForNow();
+      final mock = await _mergeCropOTemperatureAndSolar(mockForNow(), lat, lon, forceRefresh: forceRefresh);
       _cache[key] = mock;
       return mock;
     }
+  }
+
+  /// Keep OpenWeather as the source for humidity, wind, condition/icon and
+  /// rain, but replace its air temperature with CropO's temperature API.
+  /// Solar radiation comes from Open-Meteo rather than the old local estimate.
+  static Future<WeatherData> _mergeCropOTemperatureAndSolar(
+      WeatherData base, double lat, double lon, {bool forceRefresh = false}) async {
+    TempForecastResult? tempResult;
+    double? solar;
+
+    try {
+      tempResult = await TemperatureApi.fetch(lat, lon, forceRefresh: forceRefresh);
+    } catch (_) {}
+    try {
+      solar = await _fetchSolarRadiation(lat, lon);
+    } catch (_) {}
+
+    return base.copyWith(
+      tempC: tempResult?.currentTemperatureC ?? base.tempC,
+      externalSolarRadiationWm2: solar ?? base.externalSolarRadiationWm2,
+    );
+  }
+
+  /// Open-Meteo hourly shortwave solar radiation (GHI), in W/m².
+  /// We use the value closest to the current local time.
+  static Future<double?> _fetchSolarRadiation(double lat, double lon) async {
+    final uri = Uri.parse(
+      'https://api.open-meteo.com/v1/forecast'
+      '?latitude=$lat&longitude=$lon'
+      '&hourly=shortwave_radiation'
+      '&past_days=1&forecast_days=1&timezone=auto',
+    );
+    final res = await http.get(uri).timeout(const Duration(seconds: 10));
+    if (res.statusCode != 200) return null;
+
+    final j = json.decode(res.body) as Map<String, dynamic>;
+    final hourly = j['hourly'] as Map<String, dynamic>?;
+    if (hourly == null) return null;
+    final times = (hourly['time'] as List?)?.cast<String>() ?? const <String>[];
+    final values = (hourly['shortwave_radiation'] as List?) ?? const [];
+    if (times.isEmpty || values.isEmpty) return null;
+
+    final now = DateTime.now();
+    double? best;
+    var bestDiff = const Duration(days: 9999);
+    for (var i = 0; i < times.length && i < values.length; i++) {
+      final value = values[i];
+      if (value is! num) continue;
+      final dt = DateTime.tryParse(times[i])?.toLocal();
+      if (dt == null) continue;
+      final diff = dt.difference(now).abs();
+      if (diff < bestDiff) {
+        bestDiff = diff;
+        best = value.toDouble();
+      }
+    }
+    return best;
   }
 }
 
@@ -259,6 +398,25 @@ class TempForecastResult {
   // Today's hourly points (first day that has hourly data)
   List<TempHourPoint> get todayHourly =>
       days.isNotEmpty ? days.first.hourly : const [];
+
+  /// CropO temperature closest to the current local time.
+  double? get currentTemperatureC {
+    final hourly = todayHourly;
+    if (hourly.isEmpty) return null;
+    final now = DateTime.now();
+    TempHourPoint? best;
+    var bestDiff = const Duration(days: 9999);
+    for (final point in hourly) {
+      final dt = DateTime.tryParse(point.time)?.toLocal();
+      if (dt == null) continue;
+      final diff = dt.difference(now).abs();
+      if (diff < bestDiff) {
+        bestDiff = diff;
+        best = point;
+      }
+    }
+    return best?.tempC;
+  }
 }
 
 class TemperatureApi {
@@ -276,14 +434,15 @@ class TemperatureApi {
 
   /// Fetches both /current-temperature (today hourly) and
   /// /temperature-forecast (7-day) and merges them.
-  static Future<TempForecastResult?> fetch(double lat, double lon) async {
+  static Future<TempForecastResult?> fetch(double lat, double lon, {bool forceRefresh = false}) async {
     final key = _key(lat, lon);
-    if (_cache.containsKey(key)) return _cache[key];
+    if (!forceRefresh && _cache.containsKey(key)) return _cache[key];
     try {
       // 1. Hourly today
       final uriHourly = Uri.parse('$_base/current-temperature?lat=$lat&lon=$lon');
       final resForecast = await http.get(
         Uri.parse('$_base/temperature-forecast?lat=$lat&lon=$lon'),
+        headers: AppEnv.jsonHeaders(),
       ).timeout(const Duration(seconds: 12));
 
       List<TempDayForecast> days = [];
@@ -297,7 +456,7 @@ class TemperatureApi {
       }
 
       // 2. Hourly for today — inject into first day
-      final resHourly = await http.get(uriHourly)
+      final resHourly = await http.get(uriHourly, headers: AppEnv.jsonHeaders())
           .timeout(const Duration(seconds: 10));
       if (resHourly.statusCode == 200) {
         final raw = json.decode(resHourly.body);

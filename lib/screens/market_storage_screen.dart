@@ -8,8 +8,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../constants/app_strings.dart';
 import 'package:flutter/services.dart';
 import 'package:fl_chart/fl_chart.dart';
-import '../services/analytics_service.dart';
-import '../services/analytics_business_events.dart';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 
@@ -18,11 +16,13 @@ import '../services/subscription_service.dart';
 import '../constants/app_constants.dart';
 import '../services/api_service.dart';
 import '../services/diary_service.dart';
+import '../services/crop_journey_service.dart';
 import '../utils/vehicle_helpers.dart';
 import 'chat_thread_screen.dart';
 import '../services/chat_service.dart';
 import 'farmer_rack_booking_screen.dart' show FarmerRackBookingScreen;
 import '../widgets/photo_picker_field.dart';
+import '../widgets/crop_batch_dropdown.dart';
 import 'warehouse_manager_screen.dart' show WarehouseManagerScreen, WMView;
 
 import '../widgets/tx.dart';
@@ -293,10 +293,6 @@ class _MarketStorageScreenState extends State<MarketStorageScreen>
   @override
   void initState() {
     super.initState();
-    // Track marketplace screen view
-    AnalyticsService.logScreenView(screenName: 'market_storage');
-    AnalyticsService.logFeatureOpen(featureName: 'marketplace');
-    
     _entryCtrl = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 700))..forward();
     _fetchPlaces();
@@ -330,31 +326,8 @@ class _MarketStorageScreenState extends State<MarketStorageScreen>
   Future<void> _fetchRegisteredWarehouses({String? search}) async {
     if (mounted) setState(() => _regLoading = true);
     try {
-      // Uses the hosted backend. NOTE: /api/farmers/warehouse/list/ must be
-      // deployed there for this to return data (it returns empty until then).
-      final base = AppEnv.apiBaseUrl;
-      final q = (search ?? '').trim();
-      final uri = Uri.parse('$base/api/farmers/warehouse/list/'
-          '${q.isNotEmpty ? '?search=${Uri.encodeQueryComponent(q)}' : ''}');
-      final r = await http.get(
-        uri,
-        headers: {
-          'Accept': 'application/json',
-          if (ApiService.accessToken != null)
-            'Authorization': 'Bearer ${ApiService.accessToken}',
-        },
-      ).timeout(const Duration(seconds: 15));
-      if (r.statusCode == 200) {
-        final j = jsonDecode(r.body);
-        List<Map<String,dynamic>> list = [];
-        if (j is List) {
-          list = j.map((e) => Map<String,dynamic>.from(e as Map)).toList();
-        } else if (j is Map && j['data'] is List) {
-          list = (j['data'] as List).map((e) => Map<String,dynamic>.from(e as Map)).toList();
-        } else if (j is Map && j['results'] is List) {
-          list = (j['results'] as List).map((e) => Map<String,dynamic>.from(e as Map)).toList();
-        }
-        if (mounted) setState(() { _regWarehouses = list; _regLoading = false; });
+      final list = await ApiService.getWarehouseList(search: search);
+      if (mounted) setState(() { _regWarehouses = list; _regLoading = false; });
 
         // ── Diagnostic: log the raw fields for the first warehouse so we can
         // see exactly what (if anything) the backend returns for photos.
@@ -377,10 +350,8 @@ class _MarketStorageScreenState extends State<MarketStorageScreen>
             dev.log('📷 Warehouse list — photo-related fields found: $photoValues');
           }
         }
-      } else {
-        if (mounted) setState(() => _regLoading = false);
-      }
-    } catch (_) {
+    } catch (e) {
+      dev.log('Failed to load registered warehouses: $e');
       if (mounted) setState(() => _regLoading = false);
     }
   }
@@ -631,20 +602,10 @@ class _MarketStorageScreenState extends State<MarketStorageScreen>
             style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
             decoration: InputDecoration(
               hintText: tr('Search warehouses, cold storage...'),
-              hintStyle: TextStyle(color: Color(0xFF9CA3AF), fontSize: 14),
+              hintStyle: const TextStyle(color: Color(0xFF9CA3AF), fontSize: 14),
               border: InputBorder.none, isDense: true,
               contentPadding: EdgeInsets.zero),
-            onSubmitted: (_) { 
-              final query = _searchCtrl.text.trim();
-              if (query.isNotEmpty) {
-                AnalyticsService.logSearch(
-                  searchTerm: query,
-                  category: _kCats[_catIdx].toString(),
-                );
-              }
-              _fetchPlaces(); 
-              _fetchRegisteredWarehouses(search: _searchCtrl.text); 
-            },
+            onSubmitted: (_) { _fetchPlaces(); _fetchRegisteredWarehouses(search: _searchCtrl.text); },
             textInputAction: TextInputAction.search)),
           if (_searchCtrl.text.isNotEmpty)
             GestureDetector(onTap: () { _searchCtrl.clear(); _fetchPlaces(); _fetchRegisteredWarehouses(); },
@@ -743,8 +704,10 @@ class _WarehouseListPage extends StatelessWidget {
       itemBuilder: (_, i) {
         if (i == 0) return _WarehouseOwnersList(warehouses: warehouses, loading: loading);
         if (i == 1) {
-          if (mapLoading) return const Padding(padding: EdgeInsets.symmetric(vertical: 16),
+          if (mapLoading) {
+            return const Padding(padding: EdgeInsets.symmetric(vertical: 16),
             child: Center(child: CircularProgressIndicator(color: AppColors.primary)));
+          }
           if (mapError != null) return const SizedBox.shrink();
           if (mapResults.isEmpty) return const SizedBox.shrink();
           return const SizedBox.shrink();
@@ -937,8 +900,10 @@ class _WarehouseOwnersListState extends State<_WarehouseOwnersList> {
 
   @override
   Widget build(BuildContext context) {
-    if (widget.loading) return const Padding(padding: EdgeInsets.all(24),
+    if (widget.loading) {
+      return const Padding(padding: EdgeInsets.all(24),
       child: Center(child: CircularProgressIndicator(color: AppColors.primary)));
+    }
     if (widget.warehouses.isEmpty) return const SizedBox.shrink();
 
     final filtered = _filter == 'All' ? widget.warehouses : widget.warehouses.where((w) {
@@ -1078,7 +1043,7 @@ class _WarehouseOwnersListState extends State<_WarehouseOwnersList> {
                         RichText(text: TextSpan(children: [
                           TextSpan(text: '₹$rate', style: const TextStyle(fontSize: 15,
                               fontWeight: FontWeight.w900, color: Color(0xFF1A1A2E))),
-                          TextSpan(text: tr(' /ton/mo'), style: TextStyle(fontSize: 11, color: Colors.black45)),
+                          TextSpan(text: tr(' /ton/mo'), style: const TextStyle(fontSize: 11, color: Colors.black45)),
                         ]))
                       else if (capacity.isNotEmpty)
                         Text('$capacity${tr(' tons capacity')}', style: const TextStyle(
@@ -1110,6 +1075,9 @@ class _VehicleBookingFormSheetState extends State<_VehicleBookingFormSheet> {
   TimeOfDay _from = const TimeOfDay(hour: 10, minute: 0);
   TimeOfDay _to = const TimeOfDay(hour: 12, minute: 0);
   final _noteCtrl = TextEditingController();
+  final _pickupLocationCtrl = TextEditingController();
+  final _destinationLocationCtrl = TextEditingController();
+  String? _batchId;
 
   @override
   void initState() {
@@ -1119,7 +1087,12 @@ class _VehicleBookingFormSheetState extends State<_VehicleBookingFormSheet> {
   }
 
   @override
-  void dispose() { _noteCtrl.dispose(); super.dispose(); }
+  void dispose() {
+    _noteCtrl.dispose();
+    _pickupLocationCtrl.dispose();
+    _destinationLocationCtrl.dispose();
+    super.dispose();
+  }
 
   String _d(DateTime d) =>
       '${d.year}-${d.month.toString().padLeft(2,'0')}-${d.day.toString().padLeft(2,'0')}';
@@ -1166,6 +1139,23 @@ class _VehicleBookingFormSheetState extends State<_VehicleBookingFormSheet> {
           if (p != null) setState(() => _to = p);
         }),
         const SizedBox(height: 4),
+        CropBatchDropdown(
+          value: _batchId,
+          onChanged: (value) => setState(() => _batchId = value),
+        ),
+        const SizedBox(height: 10),
+        TextField(controller: _pickupLocationCtrl,
+          decoration: InputDecoration(
+            labelText: tr('Pickup location (optional)'),
+            filled: true, fillColor: Colors.white,
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)))),
+        const SizedBox(height: 8),
+        TextField(controller: _destinationLocationCtrl,
+          decoration: InputDecoration(
+            labelText: tr('Destination (optional)'),
+            filled: true, fillColor: Colors.white,
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)))),
+        const SizedBox(height: 8),
         TextField(controller: _noteCtrl, maxLines: 2,
           decoration: InputDecoration(
             labelText: tr('Note (optional)'),
@@ -1173,9 +1163,12 @@ class _VehicleBookingFormSheetState extends State<_VehicleBookingFormSheet> {
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)))),
         const SizedBox(height: 16),
         SizedBox(width: double.infinity, child: ElevatedButton(
-          onPressed: () => Navigator.pop(context, {
+          onPressed: _batchId == null ? null : () => Navigator.pop(context, {
             'date': _d(_date), 'from': _t(_from), 'to': _t(_to),
             'note': _noteCtrl.text.trim(),
+            'batch_id': _batchId!,
+            'pickup_location': _pickupLocationCtrl.text.trim(),
+            'destination_location': _destinationLocationCtrl.text.trim(),
           }),
           style: ElevatedButton.styleFrom(backgroundColor: _green,
             foregroundColor: Colors.white,
@@ -1253,7 +1246,10 @@ class _VehicleListPageState extends State<_VehicleListPage> {
       context: context, isScrollControlled: true, backgroundColor: Colors.transparent,
       builder: (_) => _VehicleBookingFormSheet(vehicle: v));
     if (result == null) return;
-    final assetId = (v['asset_id'] is num) ? (v['asset_id'] as num).toInt() : null;
+    final rawAssetId = v['asset_id'];
+    final assetId = rawAssetId is num
+        ? rawAssetId.toInt()
+        : int.tryParse(rawAssetId?.toString() ?? '');
     if (assetId == null) return;
     setState(() => _bookingAssetId = assetId);
     try {
@@ -1261,29 +1257,85 @@ class _VehicleListPageState extends State<_VehicleListPage> {
         assetType: v['asset_type']?.toString() ?? 'warehouse', assetId: assetId,
         vehicleNumber: v['vehicle_number']?.toString() ?? '',
         bookingDate: result['date']!, startTime: result['from']!, endTime: result['to']!,
-        farmerNote: result['note'] ?? '');
+        farmerNote: result['note'] ?? '',
+        pickupLocation: result['pickup_location'],
+        destinationLocation: result['destination_location'],
+        batchId: result['batch_id']!);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
           content: TX('Booking request sent! Check My Bookings tab.'),
           backgroundColor: Color(0xFF2E7D32)));
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: TX(ApiService.friendlyError(e)), backgroundColor: Colors.red));
+      }
     } finally { if (mounted) setState(() => _bookingAssetId = null); }
+  }
+
+  Future<void> _showTransportDetails(Map<String, dynamic> vehicle) async {
+    final rawId = vehicle['transport_id'] ?? vehicle['id'] ?? vehicle['asset_id'];
+    final id = rawId is num ? rawId.toInt() : int.tryParse(rawId?.toString() ?? '');
+    if (id == null || id <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: TX('This vehicle has no transport directory ID.')));
+      return;
+    }
+    try {
+      final detail = await ApiService.getTransportDirectoryVehicle(id);
+      if (!mounted) return;
+      final display = detail.entries.where((entry) => entry.value != null &&
+          entry.value.toString().trim().isNotEmpty && entry.value is! Map &&
+          entry.value is! List).toList();
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        builder: (context) => SafeArea(child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Transport profile · $id', style: const TextStyle(
+                fontSize: 18, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 12),
+            if (display.isEmpty)
+              const TX('No profile details were returned.')
+            else
+              Flexible(child: ListView(shrinkWrap: true, children: display.map((entry) =>
+                ListTile(dense: true,
+                  title: TX(entry.key.replaceAll('_', ' ')),
+                  subtitle: TX(entry.value.toString()),
+                )).toList())),
+          ]),
+        )),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: TX(ApiService.friendlyError(e))));
+      }
+    }
   }
   @override
   Widget build(BuildContext context) {
     if (_loadingV) return const Center(child: CircularProgressIndicator(color: _blue));
-    if (_errorV != null) return Center(child: Padding(padding: const EdgeInsets.all(24),
+    if (_errorV != null) {
+      return Center(child: Padding(padding: const EdgeInsets.all(24),
         child: TX(_errorV!, textAlign: TextAlign.center,
             style: const TextStyle(color: Colors.red))));
-    if (_vehicles.isEmpty) return const Center(child: Column(mainAxisSize: MainAxisSize.min,
+    }
+    if (_vehicles.isEmpty) {
+      return const Center(child: Column(mainAxisSize: MainAxisSize.min,
         children: [
           TX('🚛', style: TextStyle(fontSize: 48)),
           SizedBox(height: 12),
           TX('No vehicles available', style: TextStyle(fontSize: 15,
               fontWeight: FontWeight.w700, color: Colors.black54)),
+          SizedBox(height: 6),
+          TX('Drivers must publish active availability before vehicles appear.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 12, color: Colors.black45)),
         ]));
+    }
     return RefreshIndicator(onRefresh: _loadVehicles, color: _blue,
       child: ListView.builder(
         padding: const EdgeInsets.all(14),
@@ -1292,7 +1344,8 @@ class _VehicleListPageState extends State<_VehicleListPage> {
           final v = _vehicles[i];
           final assetId = (v['asset_id'] is num) ? (v['asset_id'] as num).toInt() : null;
           final booking = assetId != null && _bookingAssetId == assetId;
-          return _VehicleCard(vehicle: v, booking: booking, onBook: () => _book(v));
+          return _VehicleCard(vehicle: v, booking: booking, onBook: () => _book(v),
+              onDetails: () => _showTransportDetails(v));
         }));
   }
 }
@@ -1303,12 +1356,15 @@ class _VehicleCard extends StatelessWidget {
   final Map<String,dynamic> vehicle;
   final bool booking;
   final VoidCallback onBook;
-  const _VehicleCard({required this.vehicle, required this.booking, required this.onBook});
+  final VoidCallback onDetails;
+  const _VehicleCard({required this.vehicle, required this.booking,
+      required this.onBook, required this.onDetails});
   static const _accent = Color(0xFFFF385C);
   @override
   Widget build(BuildContext context) {
     final number  = vehicle['vehicle_number']?.toString() ?? '--';
     final cat     = vehicle['vehicle_category']?.toString() ?? '';
+    final capacity = vehicle['capacity']?.toString() ?? '';
     final owner   = vehicle['owner_name']?.toString() ?? '';
     final date    = vehicle['available_date']?.toString() ?? '';
     final from    = vehicle['available_from']?.toString() ?? '';
@@ -1319,7 +1375,12 @@ class _VehicleCard extends StatelessWidget {
     // the backend's photo API spec, not directly loadable.
     final photoUrl = vehicle['vehicle_picture_url']?.toString() ?? vehicle['vehicle_picture']?.toString() ?? vehicle['vehicle_image_url']?.toString() ?? vehicle['photo_url']?.toString();
     final driverPhotoUrl = vehicle['vehicle_profile_picture_url']?.toString() ?? vehicle['vehicle_profile_picture']?.toString();
-    final phone    = vehicle['owner_phone']?.toString() ?? vehicle['phone']?.toString() ?? '';
+    final ownerContact = vehicle['owner_contact'];
+    final phone = (vehicle['owner_phone'] ?? vehicle['phone'] ??
+            (ownerContact is Map
+                ? (ownerContact['phone'] ?? ownerContact['phone_number'])
+                : ownerContact))
+        ?.toString() ?? '';
 
     return Container(
       margin: const EdgeInsets.only(bottom: 14),
@@ -1398,6 +1459,12 @@ class _VehicleCard extends StatelessWidget {
                     constraints: const BoxConstraints(),
                   ),
                 ),
+              if ((vehicle['asset_type'] ?? '').toString().toLowerCase() == 'transport')
+                IconButton(
+                  tooltip: 'View transport profile',
+                  onPressed: onDetails,
+                  icon: const Icon(Icons.info_outline_rounded, color: _accent),
+                ),
               ElevatedButton.icon(
                 onPressed: booking ? null : onBook,
                 style: ElevatedButton.styleFrom(backgroundColor: _accent,
@@ -1436,6 +1503,7 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
   String? _error;
   final Set<int> _cancellingIds = {};
   final Set<int> _respondingIds = {};
+  final Set<int> _linkingBatchIds = {};
 
   List<Map<String,dynamic>> _acceptedInvites = [];
   bool _loadingAcceptedInvites = true;
@@ -1506,8 +1574,10 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
       }
       if (mounted) setState(() { _all = list; _loading = false; });
     } catch (e) {
-      if (mounted) setState(() {
+      if (mounted) {
+        setState(() {
         _error = ApiService.friendlyError(e); _loading = false; });
+      }
     }
   }
 
@@ -1537,8 +1607,10 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
           backgroundColor: _green, behavior: SnackBarBehavior.floating));
       _load();
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: TX(ApiService.friendlyError(e)), backgroundColor: Colors.red));
+      }
     } finally {
       if (mounted) setState(() => _cancellingIds.remove(id));
     }
@@ -1586,8 +1658,10 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
       );
       _load();
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: TX(ApiService.friendlyError(e)), backgroundColor: Colors.red));
+      }
     } finally {
       if (mounted) setState(() => _respondingIds.remove(id));
     }
@@ -1612,7 +1686,8 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
   @override
   Widget build(BuildContext context) {
     if (_loading) return const Center(child: CircularProgressIndicator(color: _purple));
-    if (_error != null) return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+    if (_error != null) {
+      return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
       const TX('⚠️', style: TextStyle(fontSize: 36)),
       const SizedBox(height: 8),
       TX(_error!, textAlign: TextAlign.center,
@@ -1623,6 +1698,7 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
               foregroundColor: Colors.white),
           child: const TX('Retry')),
     ]));
+    }
 
     return Column(children: [
       Container(
@@ -1708,7 +1784,7 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
               ),
               child: Row(children: [
                 CircleAvatar(radius: 22, backgroundColor: _purple.withOpacity(0.12),
-                    child: Icon(Icons.warehouse_rounded, color: _purple, size: 22)),
+                    child: const Icon(Icons.warehouse_rounded, color: _purple, size: 22)),
                 const SizedBox(width: 12),
                 Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   TX(whName, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800)),
@@ -1727,7 +1803,8 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
   }
 
   Widget _bookingList(List<Map<String,dynamic>> items, {required bool isPending}) {
-    if (items.isEmpty) return RefreshIndicator(onRefresh: _load,
+    if (items.isEmpty) {
+      return RefreshIndicator(onRefresh: _load,
       child: ListView(padding: const EdgeInsets.all(24), children: [
         Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
           const TX('📋', style: TextStyle(fontSize: 40)),
@@ -1737,6 +1814,7 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
                   fontWeight: FontWeight.w700)),
         ])),
       ]));
+    }
     return RefreshIndicator(onRefresh: _load, color: _purple,
       child: ListView.builder(
         padding: const EdgeInsets.all(14),
@@ -1771,6 +1849,7 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
     final date        = b['booking_date']?.toString() ?? '';
     final from        = b['start_time']?.toString()   ?? '';
     final to          = b['end_time']?.toString()     ?? '';
+    final batchId = CropJourneyService.batchId(b);
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
@@ -1837,6 +1916,30 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
               TX(cropName, style: const TextStyle(fontSize: 14,
                   fontWeight: FontWeight.w700, color: Colors.black54)),
             ]),
+          ],
+          if (!isVehicle && batchId == null && id != null) ...[
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: _linkingBatchIds.contains(id)
+                    ? null
+                    : () => _linkBatchToBooking(id),
+                icon: _linkingBatchIds.contains(id)
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.link),
+                label: const Text('Link crop batch'),
+              ),
+            ),
+          ] else if (batchId != null) ...[
+            const SizedBox(height: 6),
+            Text('Batch ID: $batchId',
+                style: const TextStyle(
+                    fontSize: 12, fontWeight: FontWeight.w700)),
           ],
           // Price info — quote (original/discounted/final) takes priority
           // over the plain estimate/confirmed pair once a quote exists.
@@ -1919,10 +2022,10 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
               decoration: BoxDecoration(color: _blue.withOpacity(0.08),
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(color: _blue.withOpacity(0.3))),
-              child: Row(children: [
-                const Icon(Icons.hourglass_top_rounded, size: 16, color: _blue),
-                const SizedBox(width: 8),
-                const Expanded(child: TX(
+              child: const Row(children: [
+                Icon(Icons.hourglass_top_rounded, size: 16, color: _blue),
+                SizedBox(width: 8),
+                Expanded(child: TX(
                     'Waiting for the warehouse to confirm your booking.',
                     style: TextStyle(fontSize: 13, height: 1.4,
                         fontWeight: FontWeight.w700, color: _blue))),
@@ -1997,6 +2100,53 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
           ],
         ])),
     );
+  }
+
+  Future<void> _linkBatchToBooking(int bookingId) async {
+    String? selectedBatchId;
+    final batchId = await showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Link crop batch'),
+          content: CropBatchDropdown(
+            value: selectedBatchId,
+            onChanged: (value) =>
+                setDialogState(() => selectedBatchId = value),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            ElevatedButton(
+              onPressed: selectedBatchId == null
+                  ? null
+                  : () => Navigator.pop(ctx, selectedBatchId),
+              child: const Text('Link'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (batchId == null || !mounted) return;
+    setState(() => _linkingBatchIds.add(bookingId));
+    try {
+      await CropJourneyService.linkRackBookingBatch(
+        bookingId: bookingId,
+        batchId: batchId,
+        warehouse: false,
+      );
+      await _load();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: TX(ApiService.friendlyError(e))),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _linkingBatchIds.remove(bookingId));
+    }
   }
 
   void _openChat(Map<String,dynamic> b) {
@@ -2445,7 +2595,7 @@ class _PriceHistoryChart extends StatelessWidget {
                   decoration: BoxDecoration(
                     color: days==d ? AppColors.primary : Colors.grey.shade100,
                     borderRadius: BorderRadius.circular(8)),
-                  child: Text('${d}${tr('d')}', style: TextStyle(fontSize: 12,
+                  child: Text('$d${tr('d')}', style: TextStyle(fontSize: 12,
                       fontWeight: FontWeight.w800,
                       color: days==d ? Colors.white : Colors.grey.shade600)))
               )).toList()),
@@ -2590,40 +2740,8 @@ class _TrustedWarehousesSheetState extends State<_TrustedWarehousesSheet> {
 
   Future<void> _fetch() async {
     try {
-      final base = AppEnv.apiBaseUrl;
-      // Try the correct endpoint first, then fallbacks
-      final endpoints = [
-        '/api/farmers/warehouse/list/',
-        '/api/farmers/warehouses/',
-        '/api/farmers/warehouse/',
-      ];
-      for (final ep in endpoints) {
-        try {
-          final r = await http.get(Uri.parse('$base$ep'),
-              headers: {
-                'Accept': 'application/json',
-                if (ApiService.accessToken != null)
-                  'Authorization': 'Bearer ${ApiService.accessToken}',
-              })
-              .timeout(const Duration(seconds: 15));
-          if (r.statusCode == 200) {
-            final j = jsonDecode(r.body);
-            List raw = j is List ? j
-                : j is Map && j['data'] is List    ? j['data']    as List
-                : j is Map && j['results'] is List ? j['results'] as List
-                : [];
-            if (mounted) {
-              setState(() {
-              _warehouses = raw.map((e) =>
-                  Map<String,dynamic>.from(e as Map)).toList();
-              _loading = false;
-            });
-            }
-            return;
-          }
-        } catch (_) { continue; }
-      }
-      if (mounted) setState(() => _loading = false);
+      final list = await ApiService.getWarehouseList();
+      if (mounted) setState(() { _warehouses = list; _loading = false; });
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -2900,9 +3018,11 @@ class _AvailableRacksSheetState extends State<_AvailableRacksSheet> {
     }
 
     final noteCtrl = TextEditingController();
+    String? selectedBatchId;
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
         title: Text(AppStrings.of(context).requestRackStorage),
         content: Column(
           mainAxisSize: MainAxisSize.min,
@@ -2914,13 +3034,19 @@ class _AvailableRacksSheetState extends State<_AvailableRacksSheet> {
                   fontSize: 14, fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: 12),
+            CropBatchDropdown(
+              value: selectedBatchId,
+              onChanged: (value) =>
+                  setDialogState(() => selectedBatchId = value),
+            ),
+            const SizedBox(height: 12),
             TextField(
               controller: noteCtrl,
               maxLines: 3,
               decoration: InputDecoration(
                 labelText: tr('Note for warehouse (optional)'),
                 hintText: tr('e.g. Need storage for 5 tons'),
-                border: OutlineInputBorder(),
+                border: const OutlineInputBorder(),
               ),
             ),
           ],
@@ -2931,7 +3057,9 @@ class _AvailableRacksSheetState extends State<_AvailableRacksSheet> {
             child: Text(AppStrings.of(context).cancel),
           ),
           ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, true),
+            onPressed: selectedBatchId == null
+                ? null
+                : () => Navigator.pop(ctx, true),
             style: ElevatedButton.styleFrom(
               backgroundColor: _purple,
               foregroundColor: Colors.white,
@@ -2939,7 +3067,7 @@ class _AvailableRacksSheetState extends State<_AvailableRacksSheet> {
             child: Text(AppStrings.of(context).submitRequest),
           ),
         ],
-      ),
+      )),
     );
     final farmerNote = noteCtrl.text.trim();
     noteCtrl.dispose();
@@ -2950,6 +3078,7 @@ class _AvailableRacksSheetState extends State<_AvailableRacksSheet> {
       final res = await ApiService.createRackBooking(
         rackId: id,
         farmerNote: farmerNote,
+        batchId: selectedBatchId!,
       );
       if (!mounted) return;
       final data = res['data'] as Map<String, dynamic>?;
@@ -3494,36 +3623,8 @@ class _WarehouseOwnersSheetState extends State<_WarehouseOwnersSheet> {
   Future<void> _fetch() async {
     setState(() { _loading = true; _error = null; });
     try {
-      final base = AppEnv.apiBaseUrl;
-      for (final ep in [
-        '/api/farmers/warehouse/list/',
-        '/api/farmers/warehouses/',
-        '/api/farmers/warehouse/',
-      ]) {
-        try {
-          final r = await http.get(Uri.parse('$base$ep'),
-              headers: {
-                'Accept': 'application/json',
-                if (ApiService.accessToken != null)
-                  'Authorization': 'Bearer ${ApiService.accessToken}',
-              }).timeout(const Duration(seconds: 15));
-          if (r.statusCode == 200) {
-            final j = jsonDecode(r.body);
-            List raw = j is List ? j
-                : j is Map && j['data'] is List    ? j['data']    as List
-                : j is Map && j['results'] is List ? j['results'] as List
-                : [];
-            if (mounted) {
-              setState(() {
-              _warehouses = raw.map((e) => Map<String,dynamic>.from(e as Map)).toList();
-              _loading = false;
-            });
-            }
-            return;
-          }
-        } catch (_) { continue; }
-      }
-      if (mounted) setState(() => _loading = false);
+      final list = await ApiService.getWarehouseList();
+      if (mounted) setState(() { _warehouses = list; _loading = false; });
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -3674,8 +3775,8 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
   late TabController _tabs;
 
   // Price calculator (INFO tab)
-  double _calcTons = 1.0;
-  int    _calcDays = 7;
+  final double _calcTons = 1.0;
+  final int    _calcDays = 7;
 
   // Racks
   List<Map<String,dynamic>> _racks          = [];
@@ -3839,13 +3940,17 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
 
   static const _kQuotedWarehousesKey = 'quoted_warehouse_names_v1';
 
-  /// Cumulative distinct-warehouse cap — Free can request quotations from
-  /// up to 5 different warehouses total, any paid plan up to 20. Already-
-  /// quoted warehouses don't count again (asking a second rack at a
-  /// warehouse you've already contacted isn't a NEW warehouse), so this
-  /// is keyed by warehouse name, not by individual rack/request. This is
-  /// a client-side-only limit — the backend has no concept of it, same
-  /// situation as blockchain tracking's plan check.
+  /// Local pre-check for the cumulative distinct-warehouse cap (Free: 5,
+  /// paid: 20). Already-quoted warehouses don't count again.
+  ///
+  /// IMPORTANT: the BACKEND enforces its own cap and is the real authority —
+  /// it counts every rack booking this farmer has EVER made (cancelled and
+  /// rejected included) and answers HTTP 429 with a message when the limit
+  /// is reached. This local check only saves a round-trip in the common
+  /// case; it never decides on its own to spend a slot. A slot is recorded
+  /// by _recordQuotedWarehouse() only AFTER the server accepted the request
+  /// (it used to be recorded before sending, so a failed request still
+  /// used up one of the farmer's slots).
   Future<bool> _gateQuotationRequest(String warehouseName) async {
     final isFreePlan = SubscriptionService.cachedPlan?.isFree ?? true;
     final limit = isFreePlan ? 5 : 20;
@@ -3864,17 +3969,27 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
         }
         return false;
       }
-      quoted.add(warehouseName);
-      await prefs.setStringList(_kQuotedWarehousesKey, quoted.toList());
       return true;
     } catch (_) {
       return true; // Can't confirm the count — don't block a real request over a local-storage hiccup.
     }
   }
 
+  /// Spend one local quota slot — call only after the server accepted the
+  /// request.
+  Future<void> _recordQuotedWarehouse(String warehouseName) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final quoted = prefs.getStringList(_kQuotedWarehousesKey)?.toSet() ?? <String>{};
+      if (quoted.add(warehouseName)) {
+        await prefs.setStringList(_kQuotedWarehousesKey, quoted.toList());
+      }
+    } catch (_) {}
+  }
+
   Future<void> _requestRack(Map<String,dynamic> rack,
       {String? cropName, double? quantityTons, DateTime? startDate, DateTime? endDate,
-       double? distanceKm, bool? coldStorage}) async {
+       double? distanceKm, bool? coldStorage, required String batchId}) async {
     final id = rack['id'] is int ? rack['id'] as int
         : int.tryParse(rack['id']?.toString() ?? '');
     if (id == null) return;
@@ -3883,10 +3998,6 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
     if (!mounted) return;
     setState(() => _pendingBookings.add(id));
     try {
-      final durationDays = (startDate != null && endDate != null)
-          ? endDate.difference(startDate).inDays : null;
-      final estPrice = (_hasPricing && quantityTons != null && durationDays != null && durationDays > 0)
-          ? _effectiveRate * quantityTons * durationDays : null;
       String? fmt(DateTime? d) => d == null ? null
           : '${d.year}-${d.month.toString().padLeft(2,'0')}-${d.day.toString().padLeft(2,'0')}';
       final res = await ApiService.createRackBookingV2(
@@ -3895,7 +4006,7 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
         quantityTons: quantityTons,
         startDate: fmt(startDate), endDate: fmt(endDate),
         distanceKm: distanceKm, coldStorage: coldStorage,
-        estimatedPrice: estPrice,
+        batchId: batchId,
       );
       if (!mounted) return;
       final ok = res['success'] == true;
@@ -3903,6 +4014,7 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
         content: TX(ok ? 'Quotation requested! The warehouse will send you a price.' : res['message']?.toString() ?? 'Failed'),
         backgroundColor: ok ? _green : Colors.red));
       if (ok) {
+        await _recordQuotedWarehouse(warehouseName);
         _loadRacks(); _loadBookings();
         DiaryService.log(
           category: DiaryCategory.booking,
@@ -3912,9 +4024,11 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
         );
       }
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: TX(ApiService.friendlyError(e)),
           backgroundColor: Colors.red.shade700));
+      }
     } finally {
       if (mounted) setState(() => _pendingBookings.remove(id));
     }
@@ -3937,8 +4051,10 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
           backgroundColor: _green, behavior: SnackBarBehavior.floating));
       _loadBookings();
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: TX(ApiService.friendlyError(e)), backgroundColor: Colors.red));
+      }
     } finally {
       if (mounted) setState(() => _cancellingIds.remove(id));
     }
@@ -3963,8 +4079,8 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
 
   @override
   Widget build(BuildContext context) {
-    final headerColor = const Color(0xFFB0003A);
-    final headerColor2 = const Color(0xFFFF385C);
+    const headerColor = Color(0xFFB0003A);
+    const headerColor2 = Color(0xFFFF385C);
     return Container(
       height: MediaQuery.of(context).size.height * 0.88,
       decoration: const BoxDecoration(
@@ -4028,7 +4144,7 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
         // Header
         Container(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-          decoration: BoxDecoration(gradient: LinearGradient(
+          decoration: const BoxDecoration(gradient: LinearGradient(
               colors: [headerColor, headerColor2])),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Row(children: [
@@ -4135,7 +4251,7 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
                         ? RichText(text: TextSpan(children: [
                             TextSpan(text: '₹${_baseRate.toStringAsFixed(0)}', style: const TextStyle(
                                 fontSize: 18, fontWeight: FontWeight.w900, color: Color(0xFFFF385C))),
-                            TextSpan(text: tr('/day'), style: TextStyle(fontSize: 12, color: Color(0xFF6B7280))),
+                            TextSpan(text: tr('/day'), style: const TextStyle(fontSize: 12, color: Color(0xFF6B7280))),
                           ]))
                         : const TX('--', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: Colors.black)),
                   ]),
@@ -4218,6 +4334,7 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
     DateTime sheetStart = DateTime.now().add(const Duration(days: 1));
     DateTime sheetEnd   = sheetStart.add(Duration(days: _calcDays));
     final cropCtrl = TextEditingController();
+    String? selectedBatchId;
     final distCtrl = TextEditingController();
     showModalBottomSheet(
       context: context, isScrollControlled: true,
@@ -4285,6 +4402,12 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
                 ),
               ),
               const SizedBox(height: 14),
+              CropBatchDropdown(
+                value: selectedBatchId,
+                onChanged: (value) =>
+                    ss(() => selectedBatchId = value),
+              ),
+              const SizedBox(height: 14),
               Row(children: [
                 const TX('Quantity', style: TextStyle(fontSize: 14,
                     fontWeight: FontWeight.w700, color: Colors.black54)),
@@ -4343,7 +4466,11 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
               const SizedBox(height: 6),
               TextField(
                 controller: distCtrl,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                // Whole kilometres only: the backend field is an integer and
+                // answers 400 to a value like 12.5, which used to stop the
+                // request from ever reaching the warehouse.
+                keyboardType: TextInputType.number,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                 decoration: InputDecoration(
                   hintText: tr('e.g. 12'),
                   isDense: true,
@@ -4368,14 +4495,15 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
               ],
               const SizedBox(height: 16),
               SizedBox(width: double.infinity, child: ElevatedButton(
-                onPressed: () {
+                onPressed: selectedBatchId == null ? null : () {
                   Navigator.pop(ctx);
                   _requestRack(rack,
                       cropName: cropCtrl.text.trim().isEmpty ? null : cropCtrl.text.trim(),
                       quantityTons: sheetTons,
                       startDate: sheetStart, endDate: sheetEnd,
                       distanceKm: double.tryParse(distCtrl.text.trim()),
-                      coldStorage: _isCold);
+                      coldStorage: _isCold,
+                      batchId: selectedBatchId!);
                 },
                 style: ElevatedButton.styleFrom(backgroundColor: _green,
                     foregroundColor: Colors.white,
@@ -4610,6 +4738,7 @@ class _DetailVehicleCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final number = vehicle['vehicle_number']?.toString() ?? '—';
     final cat    = vehicle['vehicle_category']?.toString() ?? '';
+    final capacity = vehicle['capacity']?.toString() ?? '';
     final date   = vehicle['available_date']?.toString() ?? '';
     final from   = vehicle['available_from']?.toString() ?? '';
     final to     = vehicle['available_to']?.toString() ?? '';
@@ -4632,6 +4761,8 @@ class _DetailVehicleCard extends StatelessWidget {
                 fontWeight: FontWeight.w800)),
             if (cat.isNotEmpty)
               TX(cat, style: const TextStyle(fontSize: 13, color: Colors.black45)),
+            if (capacity.isNotEmpty)
+              TX('Capacity: $capacity', style: const TextStyle(fontSize: 12, color: Colors.black45)),
             if (date.isNotEmpty)
               TX('$date  $from – $to',
                   style: const TextStyle(fontSize: 12, color: Colors.black38)),

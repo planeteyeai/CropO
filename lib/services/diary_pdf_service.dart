@@ -187,7 +187,7 @@ class DiaryPdfService {
               border: pw.Border(bottom: pw.BorderSide(color: _green, width: 1)),
             ),
             child: pw.Text('CropO Farm Diary - ${_ascii(rangeTitle)}',
-                style: pw.TextStyle(fontSize: 9, color: _textLight)),
+                style: const pw.TextStyle(fontSize: 9, color: _textLight)),
           );
         }
         return pw.Column(crossAxisAlignment: pw.CrossAxisAlignment.start, children: [
@@ -196,7 +196,7 @@ class DiaryPdfService {
               pw.Text('CropO', style: pw.TextStyle(fontSize: 20, fontWeight: pw.FontWeight.bold, color: _green)),
             ]),
             pw.Text('Generated ${_fmtDateShort(DateTime.now())}',
-                style: pw.TextStyle(fontSize: 9, color: _textLight)),
+                style: const pw.TextStyle(fontSize: 9, color: _textLight)),
           ]),
           pw.SizedBox(height: 4),
           pw.Text(_ascii(rangeTitle),
@@ -204,7 +204,7 @@ class DiaryPdfService {
           pw.SizedBox(height: 2),
           pw.Text('This report was generated from the CropO app - your personal farm diary, '
               'actions, recommendations & readings recorded on CropO',
-              style: pw.TextStyle(fontSize: 10, color: _textLight)),
+              style: const pw.TextStyle(fontSize: 10, color: _textLight)),
           pw.SizedBox(height: 12),
           pw.Divider(color: _greenLight, thickness: 2),
         ]);
@@ -212,9 +212,9 @@ class DiaryPdfService {
       footer: (ctx) => pw.Row(
         mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
         children: [
-          pw.Text('Generated from the CropO app', style: pw.TextStyle(fontSize: 9, color: _textLight)),
+          pw.Text('Generated from the CropO app', style: const pw.TextStyle(fontSize: 9, color: _textLight)),
           pw.Text('Page ${ctx.pageNumber} of ${ctx.pagesCount}',
-              style: pw.TextStyle(fontSize: 9, color: _textLight)),
+              style: const pw.TextStyle(fontSize: 9, color: _textLight)),
         ],
       ),
       build: (ctx) => [

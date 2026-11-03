@@ -522,13 +522,14 @@ class _CropFieldLayerState extends State<CropFieldLayer>
   ///  1  → draw all plants       (< 100 plants — small field)
   ///  2  → draw every 2nd plant  (100–400 — medium field)
   ///  4  → draw every 4th plant  (400–2000 — large field)
-  /// -1  → texture fill mode     (> 2000 — massive field, e.g. wheat/sugarcane)
+  ///  8  → draw every 8th plant  (> 2000 — massive field)
+  /// Never drop to a static stripe fill — large plots must still sway.
   int get _densitySkip {
     final n = _plants.length;
     if (n <= 100)  return 1;
     if (n <= 400)  return 2;
     if (n <= 2000) return 4;
-    return -1;
+    return 8;
   }
   ui.Image? _bitmapImg;
   ui.Image? _seedlingImg;
@@ -597,6 +598,13 @@ class _CropFieldLayerState extends State<CropFieldLayer>
   }
 
   void _rebuild() {
+    // Drop stale bitmaps from the previous crop so a failed PNG load cannot
+    // keep painting the wrong orchard (or skip the vector fallback).
+    _bitmapImg = null;
+    _customImg = null;
+    _grapeRowImg = null;
+    _seedlingImg = null;
+
     // Always preload the tea fallback bitmap + a grid, so that ANY crop that
     // would otherwise render nothing can fall back to a tea animation.
     _ImgCache.get('assets/crops/tea_plant.png').then((img) {
@@ -969,7 +977,10 @@ class _CropFieldLayerState extends State<CropFieldLayer>
           clipper: _PolygonClipper(polyPx),
           child: CustomPaint(
             painter: _FieldPainter(
-              family:        CropFamily.teaBitmap,
+              // Tea PNG missing → grass vectors still sway; never a blank plot.
+              family:        _teaFallbackImg != null
+                  ? CropFamily.teaBitmap
+                  : CropFamily.grass,
               polygonPx:     polyPx,
               plants:        px,
               wind:          _windCtrl.value,
@@ -1017,31 +1028,10 @@ class _CropFieldLayerState extends State<CropFieldLayer>
     if (widget.imagePath != null && _customImg == null) {
       return _teaFallback(cam);
     }
-    // Only wait for bitmap if this family truly needs it (wheat/corn PNGs).
-    // All screen-space renderers (grape, cabbage, marigold, sesame, tomato,
-    // mango-fallback) draw without bitmaps so they must NOT be blocked.
-    // If in seedling stage, wait for the seedling image
-    if (_isSeedlingStage) {
-      if (_seedlingImg == null) return _teaFallback(cam);
-    } else if (_usesBitmap && widget.imagePath == null && _bitmapImg == null &&
-        _family != CropFamily.cabbage  &&
-        _family != CropFamily.marigold && _family != CropFamily.sesame  &&
-        _family != CropFamily.mango   && _family != CropFamily.pomegranate &&
-        _family != CropFamily.strawberry &&
-        _family != CropFamily.watermelon &&
-        _family != CropFamily.lychee       &&
-        _family != CropFamily.kiwi         &&
-        _family != CropFamily.okra         &&
-        _family != CropFamily.sweetlime    &&
-        _family != CropFamily.cottonBitmap &&
-        _family != CropFamily.bambooBitmap &&
-        _family != CropFamily.teaBitmap    &&
-        _family != CropFamily.cabbageBitmap     &&
-        _family != CropFamily.cauliflowerBitmap &&
-        _family != CropFamily.wheatBitmap       &&
-        _family != CropFamily.sugarcaneBitmap   &&
-        _family != CropFamily.apple    && _family != CropFamily.banana   &&
-        _family != CropFamily.coconut) {
+    // Seedling overlay: keep a swaying fallback until the PNG is ready.
+    // Other bitmap families paint animated vectors immediately and swap
+    // to the orchard renderer once the image arrives — never a static fill.
+    if (_isSeedlingStage && _seedlingImg == null) {
       return _teaFallback(cam);
     }
 
@@ -1057,50 +1047,28 @@ class _CropFieldLayerState extends State<CropFieldLayer>
       cam.zoom,
     );
 
-    // Texture mode (> 2000 plants): for bitmap families use the proper
-    // bitmap orchard renderer — no stripe texture for those.
-    // Only use stripe texture for pure vector families with no bitmap loaded.
-    if (skip == -1 && !screenSpace.contains(_family) &&
-        _bitmapImg == null && _customImg == null) {
-      return IgnorePointer(
-        child: AnimatedBuilder(
-          animation: _windCtrl,
-          builder: (_, __) => ClipPath(
-            clipper: _PolygonClipper(polyPx),
-            child: CustomPaint(
-              painter: _TextureFieldPainter(polyPx, _family),
-              size: Size.infinite,
-            ),
-          ),
-        ),
-      );
-    }
-
     // Pre-project plants once per build (camera change), reused each frame.
-    // If skip is -1 (texture mode bypassed for bitmap families), use skip=8
-    // so we still render a reasonable number of plants.
     //
-    // FIX: was `if (i % effectiveSkip != 0) continue` — skipping by
-    // position in the FLAT _plants list. _buildGrid emits plants row by
-    // row, but different rows contain different numbers of in-polygon
-    // points for any non-rectangular field (which is most real fields) —
-    // so "every Nth flat-list element" does NOT line up with "every Nth
-    // column within every row". The skip stride drifts row to row, which
-    // is exactly what was producing the scattered look even though the
-    // underlying grid generated by _buildGrid was already correctly
-    // aligned. This is the same category of bug that was already found
-    // and fixed inside _buildGrid itself — turns out it also existed
-    // here, one step downstream, in the rendering path.
+    // FIX: was `if (i % skip != 0) continue` — skipping by position in the
+    // FLAT _plants list. _buildGrid emits plants row by row, but different
+    // rows contain different numbers of in-polygon points for any
+    // non-rectangular field (which is most real fields) — so "every Nth
+    // flat-list element" does NOT line up with "every Nth column within
+    // every row". The skip stride drifts row to row, which is exactly
+    // what was producing the scattered look even though the underlying
+    // grid generated by _buildGrid was already correctly aligned. This is
+    // the same category of bug that was already found and fixed inside
+    // _buildGrid itself — turns out it also existed here, one step
+    // downstream, in the rendering path.
     //
     // Fix: skip using the plant's real (rowIndex, colIndex) instead of
     // its position in the flat list — this preserves grid structure
     // (every rendered row keeps evenly-spaced columns) regardless of how
     // many points any particular row happens to contain.
-    final effectiveSkip = (skip == -1) ? 8 : skip;
     final plants = <_PxPlant>[];
     for (int i = 0; i < _plants.length; i++) {
       final plant = _plants[i];
-      if (plant.rowIndex % effectiveSkip != 0 || plant.colIndex % effectiveSkip != 0) continue;
+      if (plant.rowIndex % skip != 0 || plant.colIndex % skip != 0) continue;
       final sp = cam.latLngToScreenPoint(plant.ll);
       plants.add(_PxPlant(Offset(sp.x.toDouble(), sp.y.toDouble()), plant));
     }
@@ -1299,7 +1267,7 @@ class _FieldPainter extends CustomPainter {
     }
 
     // ── Grape vineyard — bitmap image in straight rows like coconut ──
-    if (family == CropFamily.grape) {
+    if (family == CropFamily.grape && bitmapImg != null) {
       canvas.save();
       canvas.clipPath(clip);
       _drawGrapeBitmapField(canvas, bounds, clip, heatmapActive: heatmapActive);
@@ -1308,7 +1276,7 @@ class _FieldPainter extends CustomPainter {
     }
 
     // ── Brinjal field — bitmap plant image in rows like coconut ─────
-    if (family == CropFamily.brinjal) {
+    if (family == CropFamily.brinjal && bitmapImg != null) {
       canvas.save();
       canvas.clipPath(clip);
       _drawBrinjalBitmapField(canvas, bounds, clip, heatmapActive: heatmapActive);
@@ -1317,7 +1285,7 @@ class _FieldPainter extends CustomPainter {
     }
 
     // ── Pepper field — bitmap plant image in rows ────────────────────
-    if (family == CropFamily.pepper) {
+    if (family == CropFamily.pepper && bitmapImg != null) {
       canvas.save();
       canvas.clipPath(clip);
       _drawPepperBitmapField(canvas, bounds, clip, heatmapActive: heatmapActive);
@@ -1352,206 +1320,27 @@ class _FieldPainter extends CustomPainter {
       return;
     }
 
-    // ── Mango orchard — bitmap tree image tiled across field ────────────
-    if (family == CropFamily.mango) {
-      if (bitmapImg != null) {
-        canvas.save();
-        canvas.clipPath(clip);
-        _drawMangoBitmapOrchard(canvas, bounds, clip);
-        canvas.restore();
-      }
-      return;
-    }
-
-    // ── Sugarcane — tall dense bitmap stalks ────────────────────────────
-    if (family == CropFamily.sugarcaneBitmap) {
-      if (bitmapImg != null) {
-        canvas.save();
-        canvas.clipPath(clip);
-        _drawMangoBitmapOrchard(canvas, bounds, clip);
-        canvas.restore();
-      }
-      return;
-    }
-
-    // ── Wheat / Cereals — dense bitmap stalks ───────────────────────────
-    if (family == CropFamily.wheatBitmap) {
-      if (bitmapImg != null) {
-        canvas.save();
-        canvas.clipPath(clip);
-        _drawMangoBitmapOrchard(canvas, bounds, clip);
-        canvas.restore();
-      }
-      return;
-    }
-
-    // ── Cauliflower / Gobhi — dedicated bitmap head ─────────────────────
-    if (family == CropFamily.cauliflowerBitmap) {
-      if (bitmapImg != null) {
-        canvas.save();
-        canvas.clipPath(clip);
-        _drawMangoBitmapOrchard(canvas, bounds, clip);
-        canvas.restore();
-      }
-      return;
-    }
-
-    // ── Cabbage / Kale — bitmap heads in rows ────────────────────────────
-    if (family == CropFamily.cabbageBitmap) {
-      if (bitmapImg != null) {
-        canvas.save();
-        canvas.clipPath(clip);
-        _drawMangoBitmapOrchard(canvas, bounds, clip);
-        canvas.restore();
-      }
-      return;
-    }
-
-    // ── Tea plantation — dense leaf sprigs ──────────────────────────────
-    if (family == CropFamily.teaBitmap) {
-      if (bitmapImg != null) {
-        canvas.save();
-        canvas.clipPath(clip);
-        _drawMangoBitmapOrchard(canvas, bounds, clip);
-        canvas.restore();
-      }
-      return;
-    }
-
-    // ── Bamboo grove — dense bitmap clusters ────────────────────────────
-    if (family == CropFamily.bambooBitmap) {
-      if (bitmapImg != null) {
-        canvas.save();
-        canvas.clipPath(clip);
-        _drawMangoBitmapOrchard(canvas, bounds, clip);
-        canvas.restore();
-      }
-      return;
-    }
-
-    // ── Cotton plant — bitmap tiled in rows ─────────────────────────────
-    if (family == CropFamily.cottonBitmap) {
-      if (bitmapImg != null) {
-        canvas.save();
-        canvas.clipPath(clip);
-        _drawMangoBitmapOrchard(canvas, bounds, clip);
-        canvas.restore();
-      }
-      return;
-    }
-
-    // ── Sweet Lime / Mosambi orchard ────────────────────────────────────
-    if (family == CropFamily.sweetlime) {
-      if (bitmapImg != null) {
-        canvas.save();
-        canvas.clipPath(clip);
-        _drawMangoBitmapOrchard(canvas, bounds, clip);
-        canvas.restore();
-      }
-      return;
-    }
-
-    // ── Okra / Bhindi — bitmap plant tiled in dense rows ───────────────
-    if (family == CropFamily.okra) {
-      if (bitmapImg != null) {
-        canvas.save();
-        canvas.clipPath(clip);
-        _drawMangoBitmapOrchard(canvas, bounds, clip);
-        canvas.restore();
-      }
-      return;
-    }
-
-    // ── Kiwi orchard — bitmap tree tiled across field ──────────────────
-    if (family == CropFamily.kiwi) {
-      if (bitmapImg != null) {
-        canvas.save();
-        canvas.clipPath(clip);
-        _drawMangoBitmapOrchard(canvas, bounds, clip);
-        canvas.restore();
-      }
-      return;
-    }
-
-    // ── Lychee orchard — bitmap tree tiled across field ────────────────
-    if (family == CropFamily.lychee) {
-      if (bitmapImg != null) {
-        canvas.save();
-        canvas.clipPath(clip);
-        _drawMangoBitmapOrchard(canvas, bounds, clip);
-        canvas.restore();
-      }
-      return;
-    }
-
-    // ── Watermelon / Melon — bitmap vine tiled across field ─────────────
-    if (family == CropFamily.watermelon) {
-      if (bitmapImg != null) {
-        canvas.save();
-        canvas.clipPath(clip);
-        _drawMangoBitmapOrchard(canvas, bounds, clip);
-        canvas.restore();
-      }
-      return;
-    }
-
-    // ── Strawberry field — bitmap plant tiled in dense rows ────────────
-    if (family == CropFamily.strawberry) {
-      if (bitmapImg != null) {
-        canvas.save();
-        canvas.clipPath(clip);
-        _drawMangoBitmapOrchard(canvas, bounds, clip);
-        canvas.restore();
-      }
-      return;
-    }
-
-    // ── Pomegranate orchard — bitmap tree tiled across field ───────────
-    if (family == CropFamily.pomegranate) {
-      if (bitmapImg != null) {
-        canvas.save();
-        canvas.clipPath(clip);
-        _drawMangoBitmapOrchard(canvas, bounds, clip);
-        canvas.restore();
-      }
-      return;
-    }
-
-    // ── Apple orchard — same bitmap renderer as mango ────────────────────
-    if (family == CropFamily.apple) {
-      if (bitmapImg != null) {
-        canvas.save();
-        canvas.clipPath(clip);
-        _drawMangoBitmapOrchard(canvas, bounds, clip);
-        canvas.restore();
-      }
-      return;
-    }
-
-    // ── Coconut palm plantation — bitmap tree tiled across field ────────
-    if (family == CropFamily.coconut) {
-      if (bitmapImg != null) {
-        canvas.save();
-        canvas.clipPath(clip);
-        _drawMangoBitmapOrchard(canvas, bounds, clip);
-        canvas.restore();
-      }
-      return;
-    }
-
-    // ── Banana plantation — bitmap tree tiled across field ───────────────
-    if (family == CropFamily.banana) {
-      if (bitmapImg != null) {
-        canvas.save();
-        canvas.clipPath(clip);
-        _drawMangoBitmapOrchard(canvas, bounds, clip);
-        canvas.restore();
-      }
+    // Bitmap orchard families. If the PNG is missing, fall through to the
+    // animated vector plants below instead of leaving the plot empty.
+    const orchardFamilies = {
+      CropFamily.mango, CropFamily.sugarcaneBitmap, CropFamily.wheatBitmap,
+      CropFamily.cauliflowerBitmap, CropFamily.cabbageBitmap,
+      CropFamily.teaBitmap, CropFamily.bambooBitmap, CropFamily.cottonBitmap,
+      CropFamily.sweetlime, CropFamily.okra, CropFamily.kiwi,
+      CropFamily.lychee, CropFamily.watermelon, CropFamily.strawberry,
+      CropFamily.pomegranate, CropFamily.apple, CropFamily.coconut,
+      CropFamily.banana,
+    };
+    if (orchardFamilies.contains(family) && bitmapImg != null) {
+      canvas.save();
+      canvas.clipPath(clip);
+      _drawMangoBitmapOrchard(canvas, bounds, clip);
+      canvas.restore();
       return;
     }
 
     // ── Tomato field — bushy rows with red fruit clusters ──────────────
-    if (family == CropFamily.tomato) {
+    if (family == CropFamily.tomato && bitmapImg != null) {
       canvas.save();
       canvas.clipPath(clip);
       _drawTomatoBitmapField(canvas, bounds, clip, heatmapActive: heatmapActive);
@@ -2296,8 +2085,8 @@ class _FieldPainter extends CustomPainter {
       while (colX < b.right + plantGap * 0.5) {
         final ci = (colX / plantGap).floor();
         // Deterministic jitter — same value every frame regardless of zoom
-        final jx = 0.0; // jitter removed — plants sit on the exact grid
-        final jy = 0.0; // jitter removed — plants sit on the exact grid
+        const jx = 0.0; // jitter removed — plants sit on the exact grid
+        const jy = 0.0; // jitter removed — plants sit on the exact grid
         final pos = Offset(colX + jx, rowY + jy);
 
         if (pos.dx > b.left - headR * 2 && pos.dx < b.right  + headR * 2 &&
@@ -2538,8 +2327,8 @@ class _FieldPainter extends CustomPainter {
 
       while (colX < b.right + plantGap * 0.5) {
         final ci = (colX / plantGap).floor();
-        final jx = 0.0; // jitter removed — plants sit on the exact grid
-        final jy = 0.0; // jitter removed — plants sit on the exact grid
+        const jx = 0.0; // jitter removed — plants sit on the exact grid
+        const jy = 0.0; // jitter removed — plants sit on the exact grid
         final px = colX + jx;
         final py = rowY + jy;
 
@@ -2900,8 +2689,8 @@ class _FieldPainter extends CustomPainter {
         final thisH = stalkH * heightScale * hVar;
 
         // Very subtle jitter (≤6% of stalkGap) — keeps the grass-dense look
-        final jx = 0.0; // jitter removed — plants sit on the exact grid
-        final jy = 0.0; // jitter removed — plants sit on the exact grid
+        const jx = 0.0; // jitter removed — plants sit on the exact grid
+        const jy = 0.0; // jitter removed — plants sit on the exact grid
 
         _drawSesameStem(
           canvas,
@@ -3483,8 +3272,8 @@ class _FieldPainter extends CustomPainter {
       var col  = 0;
       while (colX <= b.right + plantGap) {
         // Deterministic jitter per plant
-        final jx = 0.0; // jitter removed — plants sit on the exact grid
-        final jy = 0.0; // jitter removed — plants sit on the exact grid
+        const jx = 0.0; // jitter removed — plants sit on the exact grid
+        const jy = 0.0; // jitter removed — plants sit on the exact grid
         final px = colX + jx;
         final py = rowY + jy;
 
@@ -3728,8 +3517,8 @@ class _FieldPainter extends CustomPainter {
         final swayAngle = sin(wind * pi * 2 + phase) * maxSway * _leanSign *
                           (0.5 + _speedN * 0.5);
         final opacity  = (0.82 + rowFrac * 0.18).clamp(0.0, 1.0);
-        final jx = 0.0; // jitter removed — plants sit on the exact grid
-        final jy = 0.0; // jitter removed — plants sit on the exact grid
+        const jx = 0.0; // jitter removed — plants sit on the exact grid
+        const jy = 0.0; // jitter removed — plants sit on the exact grid
 
         paint.color = Color.fromRGBO(255, 255, 255, opacity);
         canvas.save();
@@ -3788,8 +3577,8 @@ class _FieldPainter extends CustomPainter {
 
       canvas.save();
       // Small random position jitter (±3 px) removes grid regularity
-      final jx = 0.0; // jitter removed — plants sit on the exact grid
-      final jy = 0.0; // jitter removed — plants sit on the exact grid
+      const jx = 0.0; // jitter removed — plants sit on the exact grid
+      const jy = 0.0; // jitter removed — plants sit on the exact grid
       canvas.translate(pp.px.dx + jx, pp.px.dy + jy);
       canvas.rotate(pp.p.rot + swayAngle);   // gentle tilt + wind
       canvas.translate(-fw / 2, -fh);        // anchor at base-centre
@@ -3919,32 +3708,39 @@ class _FieldPainter extends CustomPainter {
       case CropFamily.mustard:  _mustard(canvas, x, y, s, sw, rw, pp.p); break;
       case CropFamily.legume:   _legume(canvas, x, y, s, sw, rw, pp.p); break;
       case CropFamily.veggie:   _veggie(canvas, x, y, s, sw, rw, pp.p); break;
-      case CropFamily.tomato:   _veggie(canvas, x, y, s, sw, rw, pp.p); break; // handled by _drawTomatoField
+      case CropFamily.tomato:   _veggie(canvas, x, y, s, sw, rw, pp.p); break;
       case CropFamily.tuber:    _tuber(canvas, x, y, s, sw, rw, pp.p); break;
       case CropFamily.tree:     _tree(canvas, x, y, s, sw, rw, pp.p); break;
-      case CropFamily.mango:       break; // handled by _drawMangoBitmapOrchard
-      case CropFamily.pomegranate:  break; // handled by _drawMangoBitmapOrchard
-      case CropFamily.strawberry:   break; // handled by _drawMangoBitmapOrchard
-      case CropFamily.watermelon:   break; // handled by _drawMangoBitmapOrchard
-      case CropFamily.lychee:        break; // handled by _drawMangoBitmapOrchard
-      case CropFamily.kiwi:          break; // handled by _drawMangoBitmapOrchard
-      case CropFamily.okra:          break; // handled by _drawMangoBitmapOrchard
-      case CropFamily.sweetlime:     break; // handled by _drawMangoBitmapOrchard
-      case CropFamily.cottonBitmap:  break; // handled by _drawMangoBitmapOrchard
-      case CropFamily.bambooBitmap:  break; // handled by _drawMangoBitmapOrchard
-      case CropFamily.teaBitmap:     break; // handled by _drawMangoBitmapOrchard
-      case CropFamily.cabbageBitmap:     break; // handled by _drawMangoBitmapOrchard
-      case CropFamily.cauliflowerBitmap: break; // handled by _drawMangoBitmapOrchard
-      case CropFamily.wheatBitmap:       break; // handled by _drawMangoBitmapOrchard
-      case CropFamily.sugarcaneBitmap:   break; // handled by _drawMangoBitmapOrchard
-      case CropFamily.apple:    break; // handled by _drawMangoBitmapOrchard
-      case CropFamily.banana:   break; // handled by _drawMangoBitmapOrchard
-      case CropFamily.coconut:  break; // handled by _drawMangoBitmapOrchard
+      case CropFamily.mango:
+      case CropFamily.pomegranate:
+      case CropFamily.lychee:
+      case CropFamily.kiwi:
+      case CropFamily.sweetlime:
+      case CropFamily.apple:
+      case CropFamily.banana:
+      case CropFamily.coconut:
+        _tree(canvas, x, y, s, sw, rw, pp.p); break;
+      case CropFamily.strawberry:
+      case CropFamily.watermelon:
+      case CropFamily.okra:
+      case CropFamily.teaBitmap:
+        _herb(canvas, x, y, s, sw, rw, pp.p); break;
+      case CropFamily.cottonBitmap:
+        _cotton(canvas, x, y, s, sw, rw, pp.p); break;
+      case CropFamily.bambooBitmap:
+      case CropFamily.sugarcaneBitmap:
+        _sugarcane(canvas, x, y, s, sw, pp.p); break;
+      case CropFamily.cabbageBitmap:
+      case CropFamily.cauliflowerBitmap:
+        _tuber(canvas, x, y, s, sw, rw, pp.p); break;
+      case CropFamily.wheatBitmap:
+        _wheat(canvas, x, y, s, sw, rw, pp.p); break;
       case CropFamily.herb:     _herb(canvas, x, y, s, sw, rw, pp.p); break;
       case CropFamily.grass:    _grass(canvas, x, y, s, sw, rw, pp.p); break;
-      case CropFamily.grape:    break; // handled by _drawVineyard — never reaches here
-      case CropFamily.brinjal:  break; // handled by _drawBrinjalBitmapField
-      case CropFamily.pepper:   break; // handled by _drawPepperBitmapField
+      case CropFamily.grape:
+      case CropFamily.brinjal:
+      case CropFamily.pepper:
+        _veggie(canvas, x, y, s, sw, rw, pp.p); break;
       case CropFamily.cabbage:  break; // handled by _drawCabbageField — never reaches here
       case CropFamily.marigold: break; // handled by _drawMarigoldField — never reaches here
       case CropFamily.sesame:   break; // handled by _drawSesameField — never reaches here
@@ -4804,83 +4600,4 @@ bool _inPoly(LatLng p, List<LatLng> poly, {double eps = 5e-6}) {
     }
   }
   return inside;
-}
-
-// ── Texture field painter ─────────────────────────────────────────────────
-// Used for massive fields (> 2000 plants, e.g. wheat, sugarcane, rice).
-// Instead of drawing thousands of individual plants, fills the polygon with
-// a fast diagonal-stripe pattern that suggests crop rows. One paint call.
-class _TextureFieldPainter extends CustomPainter {
-  final List<Offset> polyPx;
-  final CropFamily   family;
-  const _TextureFieldPainter(this.polyPx, this.family);
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (polyPx.isEmpty) return;
-
-    // Choose colors by crop family
-    final Color base, stripe;
-    switch (family) {
-      case CropFamily.wheat:
-        base   = const Color(0xFFD4A017).withOpacity(0.35);
-        stripe = const Color(0xFFC8960A).withOpacity(0.50);
-        break;
-      case CropFamily.grass: // sugarcane, bamboo
-        base   = const Color(0xFF2E7D32).withOpacity(0.35);
-        stripe = const Color(0xFF1B5E20).withOpacity(0.55);
-        break;
-      case CropFamily.herb:
-        base   = const Color(0xFF388E3C).withOpacity(0.30);
-        stripe = const Color(0xFF2E7D32).withOpacity(0.50);
-        break;
-      default:
-        base   = const Color(0xFF388E3C).withOpacity(0.30);
-        stripe = const Color(0xFF1B5E20).withOpacity(0.45);
-    }
-
-    // Build polygon path — use ui.Path explicitly (latlong2 also exports Path)
-    final path = ui.Path()..moveTo(polyPx.first.dx, polyPx.first.dy);
-    for (final p in polyPx.skip(1)) {
-      path.lineTo(p.dx, p.dy);
-    }
-    path.close();
-
-    // Base fill
-    canvas.drawPath(path, Paint()..color = base..style = PaintingStyle.fill);
-
-    // Clip to polygon before drawing stripes
-    canvas.save();
-    canvas.clipPath(path);
-
-    // Diagonal row stripes — spaced 14px apart at 45°
-    final Paint stripePaint = Paint()
-      ..color  = stripe
-      ..style  = PaintingStyle.stroke
-      ..strokeWidth = 6.0;
-
-    final bounds = path.getBounds();
-    const double spacing = 18.0;
-    double x = bounds.left - bounds.height;
-    while (x < bounds.right + bounds.height) {
-      canvas.drawLine(
-        Offset(x, bounds.top),
-        Offset(x + bounds.height, bounds.bottom),
-        stripePaint,
-      );
-      x += spacing;
-    }
-
-    canvas.restore();
-
-    // Polygon border
-    canvas.drawPath(path, Paint()
-      ..color       = stripe.withOpacity(0.80)
-      ..style       = PaintingStyle.stroke
-      ..strokeWidth = 1.5);
-  }
-
-  @override
-  bool shouldRepaint(_TextureFieldPainter old) =>
-      old.family != family || old.polyPx != polyPx;
 }

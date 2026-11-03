@@ -1,7 +1,7 @@
 name: cropo
 description: cropO - AI-Driven Farm Management App
 publish_to: 'none'
-version: 1.0.1+3
+version: 1.0.2+4
 
 environment:
   sdk: '>=3.0.0 <4.0.0'
@@ -63,6 +63,7 @@ flutter:
   assets:
     - assets/app.env
     - assets/app.env.example
+    - assets/audio/festival_crackers.wav
     - assets/data/micronutrient_schedule.json
     - assets/animations/farmer.gif
     - assets/animations/warehouse.gif
@@ -87,6 +88,8 @@ flutter:
     - assets/images/assist_icon.png
     - assets/images/cropo_assist_icon.png
     - assets/images/cropo_logo.png
+    - assets/images/diwali_offer_poster_bg.png
+    - assets/images/under_maintenance.png
     - assets/images/ai_scan.png
     - assets/images/ai_cam.png
     - assets/images/asko_chatbot.gif

@@ -67,7 +67,7 @@ class _UpgradeSheetContent extends StatelessWidget {
         const SizedBox(height: 18),
         Container(
           width: 56, height: 56,
-          decoration: BoxDecoration(color: AppColors.borderLight, shape: BoxShape.circle),
+          decoration: const BoxDecoration(color: AppColors.borderLight, shape: BoxShape.circle),
           alignment: Alignment.center,
           child: TX(featureEmoji(featureCode), style: const TextStyle(fontSize: 26)),
         ),

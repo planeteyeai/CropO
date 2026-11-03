@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../constants/app_constants.dart' show AppColors;
+import '../services/api_service.dart' show ApiService;
 import '../services/blockchain_service.dart';
-import '../services/analytics_service.dart';
+import '../services/shipment_service.dart';
 import '../widgets/tx.dart';
+import 'shipment_event_sheets.dart';
 
 // ═══════════════════════════════════════════════════════════════════════════
 //  BATCH TRACKING SCREEN
@@ -26,7 +28,14 @@ class BatchTrackingScreen extends StatefulWidget {
   /// roles looking up an arbitrary batch.
   final String? initialBatchId;
 
-  const BatchTrackingScreen({super.key, this.initialBatchId});
+  /// Which bearer token the on-screen "Record ..." action buttons submit
+  /// with. Defaults to the farmer's own token — pass
+  /// `() => WarehouseManagerService.token`, `() => WholesalerService.token`,
+  /// or `() => TransportService.token` when opening this screen from one
+  /// of those role's own flows instead.
+  final TokenProvider? tokenProvider;
+
+  const BatchTrackingScreen({super.key, this.initialBatchId, this.tokenProvider});
 
   @override
   State<BatchTrackingScreen> createState() => _BatchTrackingScreenState();
@@ -38,12 +47,14 @@ class _BatchTrackingScreenState extends State<BatchTrackingScreen> {
   String? _error;
   BatchVerification? _result;
 
+  List<QualityCheck> _qualityChecks = [];
+  bool _qualityChecksLoading = false;
+
+  TokenProvider get _effectiveTokenProvider => widget.tokenProvider ?? (() => ApiService.accessToken);
+
   @override
   void initState() {
     super.initState();
-    AnalyticsService.logScreenView(screenName: 'batch_tracking');
-    AnalyticsService.logFeatureOpen(featureName: 'blockchain_tracking');
-    
     if (widget.initialBatchId != null && widget.initialBatchId!.isNotEmpty) {
       _controller.text = widget.initialBatchId!;
       _search();
@@ -59,11 +70,12 @@ class _BatchTrackingScreenState extends State<BatchTrackingScreen> {
   Future<void> _search() async {
     final id = _controller.text.trim();
     if (id.isEmpty) return;
-    setState(() { _loading = true; _error = null; _result = null; });
+    setState(() { _loading = true; _error = null; _result = null; _qualityChecks = []; });
     try {
       final result = await BlockchainService.verifyBatch(id);
       if (!mounted) return;
       setState(() { _result = result; _loading = false; });
+      _loadQualityChecks(id); // best-effort, non-fatal if it 403s for this viewer
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -71,6 +83,28 @@ class _BatchTrackingScreenState extends State<BatchTrackingScreen> {
         _loading = false;
       });
     }
+  }
+
+  Future<void> _loadQualityChecks(String batchId) async {
+    setState(() => _qualityChecksLoading = true);
+    try {
+      final checks = await ShipmentService.getQualityChecks(
+          batchId: batchId, bearerToken: _effectiveTokenProvider());
+      if (!mounted) return;
+      setState(() { _qualityChecks = checks; _qualityChecksLoading = false; });
+    } catch (_) {
+      // Not every viewer (e.g. an anonymous QR scan) is allowed to read
+      // these — fail silently rather than cluttering the main tracking
+      // view with an error for an optional section.
+      if (!mounted) return;
+      setState(() => _qualityChecksLoading = false);
+    }
+  }
+
+  /// Re-runs the search after a "Record ..." action succeeds, so the
+  /// stepper/status/events reflect the just-submitted event immediately.
+  void _refreshAfterAction(bool? saved) {
+    if (saved == true) _search();
   }
 
   Future<void> _openExplorer(String? url) async {
@@ -141,17 +175,17 @@ class _BatchTrackingScreenState extends State<BatchTrackingScreen> {
   }
 
   Widget _buildEmptyState() {
-    return Center(
+    return const Center(
       child: Padding(
-        padding: const EdgeInsets.all(28),
+        padding: EdgeInsets.all(28),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Icon(Icons.qr_code_scanner_rounded, size: 44, color: AppColors.textLight),
-          const SizedBox(height: 14),
-          const TX('Enter a batch ID to see its full farm-to-buyer journey',
+          Icon(Icons.qr_code_scanner_rounded, size: 44, color: AppColors.textLight),
+          SizedBox(height: 14),
+          TX('Enter a batch ID to see its full farm-to-buyer journey',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 14, color: AppColors.textMedium)),
-          const SizedBox(height: 6),
-          const TX('Every stage is verified against an immutable blockchain ledger.',
+          SizedBox(height: 6),
+          TX('Every stage is verified against an immutable blockchain ledger.',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 12, color: AppColors.textLight)),
         ]),
@@ -176,17 +210,216 @@ class _BatchTrackingScreenState extends State<BatchTrackingScreen> {
 
   Widget _buildResult(BatchVerification b) {
     return ListView(padding: const EdgeInsets.all(16), children: [
-      _verificationBadge(b),
+      b.shipmentTracking != null ? _shipmentVerificationBadge(b) : _verificationBadge(b),
       const SizedBox(height: 16),
       _batchInfoCard(b),
       const SizedBox(height: 16),
       _statusStepper(b),
       const SizedBox(height: 16),
       if (b.status.isException) _exceptionBanner(b),
+      if (b.shipmentTracking != null && b.shipmentTracking!.events.isNotEmpty) ...[
+        _shipmentEventsSection(b.shipmentTracking!),
+        const SizedBox(height: 16),
+      ],
+      if (_qualityChecksLoading || _qualityChecks.isNotEmpty) ...[
+        _qualityPhotosSection(),
+        const SizedBox(height: 16),
+      ],
+      _actionButtonsRow(b),
+      const SizedBox(height: 16),
       _transactionTimeline(b),
       const SizedBox(height: 16),
       _onChainRecordsSection(b),
     ]);
+  }
+
+  // ── New: nuanced verification badge (6-state) when shipment_tracking
+  // is available — falls back to the old binary verified/not badge
+  // otherwise (handled by the caller above).
+  Widget _shipmentVerificationBadge(BatchVerification b) {
+    final info = b.shipmentTracking!;
+    final status = info.verificationStatus;
+    final isGood = status == ShipmentVerificationStatus.verified;
+    final isBad = status == ShipmentVerificationStatus.failed || status == ShipmentVerificationStatus.mismatch;
+    final color = isGood ? Colors.green : (isBad ? Colors.red : Colors.orange);
+    final bg = isGood ? const Color(0xFFE8F5E9) : (isBad ? const Color(0xFFFFEBEE) : const Color(0xFFFFF3E0));
+    final icon = isGood ? Icons.verified_user : (isBad ? Icons.gpp_bad : Icons.hourglass_bottom_rounded);
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: color, width: 1.5),
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Icon(icon, color: color.shade800, size: 26),
+          const SizedBox(width: 10),
+          Expanded(
+            child: TX(status.label,
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: color.shade900)),
+          ),
+        ]),
+        const SizedBox(height: 8),
+        TX(b.message, style: const TextStyle(fontSize: 13, color: Colors.black87)),
+        if (info.readErrors.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          for (final e in info.readErrors)
+            TX('⚠ $e', style: TextStyle(fontSize: 11.5, color: color.shade800)),
+        ],
+      ]),
+    );
+  }
+
+  Widget _shipmentEventsSection(ShipmentTrackingInfo info) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: AppColors.borderLight)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const TX('SHIPMENT EVENTS', style: TextStyle(
+            fontSize: 11.5, fontWeight: FontWeight.w900, color: AppColors.textLight, letterSpacing: 1.2)),
+        const SizedBox(height: 12),
+        for (final e in info.events) _shipmentEventRow(e),
+      ]),
+    );
+  }
+
+  Widget _shipmentEventRow(ShipmentEventEntry e) {
+    final synced = e.status == 'synced';
+    final failed = e.status == 'failed';
+    final color = synced ? AppColors.primary : (failed ? Colors.red.shade700 : Colors.orange.shade700);
+    final bg = synced ? AppColors.greenLight : (failed ? Colors.red.withOpacity(0.08) : Colors.orange.withOpacity(0.08));
+    // event_data varies per event_type — show whichever of these common
+    // keys are actually present, in a sensible reading order.
+    final data = e.eventData;
+    final detailParts = <String>[
+      if (data['vehicle_number'] != null) 'Vehicle: ${data['vehicle_number']}',
+      if (data['initial_temperature_c'] != null) '${data['initial_temperature_c']}°C',
+      if (data['quality_grade'] != null) 'Grade: ${data['quality_grade']}',
+      if (data['store_name'] != null) 'Store: ${data['store_name']}',
+    ];
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(10)),
+      child: Row(children: [
+        Icon(synced ? Icons.check_circle_rounded : (failed ? Icons.error_rounded : Icons.hourglass_bottom_rounded),
+            size: 18, color: color),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            TX(_eventTypeLabel(e.eventType),
+                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.textDark)),
+            if (detailParts.isNotEmpty)
+              TX(detailParts.join(' · '), style: const TextStyle(fontSize: 11.5, color: AppColors.textMedium)),
+            TX('Sync: ${e.status}', style: TextStyle(fontSize: 11, color: color)),
+          ]),
+        ),
+        if (e.explorerUrl != null)
+          IconButton(
+            icon: const Icon(Icons.open_in_new_rounded, size: 18, color: Color(0xFF8247E5)),
+            tooltip: 'Verify on Polygonscan',
+            onPressed: () => _openExplorer(e.explorerUrl),
+          ),
+      ]),
+    );
+  }
+
+  String _eventTypeLabel(String type) {
+    switch (type) {
+      case 'start_transport': return 'Pickup recorded';
+      case 'receive_at_warehouse': return 'Warehouse arrival recorded';
+      case 'mark_ready_for_sale': return 'Retail release recorded';
+      default: return type.isEmpty ? 'Event' : type;
+    }
+  }
+
+  Widget _qualityPhotosSection() {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: AppColors.borderLight)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const TX('QUALITY CHECK PHOTOS', style: TextStyle(
+            fontSize: 11.5, fontWeight: FontWeight.w900, color: AppColors.textLight, letterSpacing: 1.2)),
+        const SizedBox(height: 12),
+        if (_qualityChecksLoading)
+          const Center(child: Padding(padding: EdgeInsets.all(12), child: CircularProgressIndicator(strokeWidth: 2)))
+        else
+          for (final qc in _qualityChecks) _qualityCheckBlock(qc),
+      ]),
+    );
+  }
+
+  Widget _qualityCheckBlock(QualityCheck qc) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(color: AppColors.primary.withOpacity(0.1), borderRadius: BorderRadius.circular(8)),
+            child: TX(qc.source.toUpperCase(), style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: AppColors.primary)),
+          ),
+          const SizedBox(width: 8),
+          if (qc.expectedWarehouseDate != null)
+            TX('Expected: ${qc.expectedWarehouseDate}', style: const TextStyle(fontSize: 11.5, color: AppColors.textMedium)),
+        ]),
+        const SizedBox(height: 8),
+        SizedBox(
+          height: 70,
+          child: ListView(scrollDirection: Axis.horizontal, children: [
+            for (final img in qc.images)
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: Image.network(img.url, width: 70, height: 70, fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => Container(
+                          width: 70, height: 70, color: Colors.grey.shade200,
+                          child: const Icon(Icons.broken_image_outlined, color: Colors.grey))),
+                ),
+              ),
+          ]),
+        ),
+      ]),
+    );
+  }
+
+  Widget _actionButtonsRow(BatchVerification b) {
+    return Wrap(spacing: 10, runSpacing: 10, children: [
+      _actionChip('📸', 'Quality Check', () async {
+        final saved = await showQualityCheckSheet(context, batchId: b.batchId, tokenProvider: _effectiveTokenProvider);
+        _refreshAfterAction(saved);
+      }),
+      _actionChip('🚚', 'Record Pickup', () async {
+        final saved = await showPickupSheet(context, batchId: b.batchId, tokenProvider: _effectiveTokenProvider);
+        _refreshAfterAction(saved);
+      }),
+      _actionChip('🏬', 'Warehouse Arrival', () async {
+        final saved = await showWarehouseArrivalSheet(context, batchId: b.batchId, tokenProvider: _effectiveTokenProvider);
+        _refreshAfterAction(saved);
+      }),
+      _actionChip('🏪', 'Retail Release', () async {
+        final saved = await showRetailReleaseSheet(context, batchId: b.batchId, tokenProvider: _effectiveTokenProvider);
+        _refreshAfterAction(saved);
+      }),
+    ]);
+  }
+
+  Widget _actionChip(String emoji, String label, VoidCallback onTap) {
+    return OutlinedButton.icon(
+      onPressed: onTap,
+      style: OutlinedButton.styleFrom(
+        side: const BorderSide(color: Color(0xFF8247E5)),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+      icon: Text(emoji, style: const TextStyle(fontSize: 14)),
+      label: TX(label, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: Color(0xFF8247E5))),
+    );
   }
 
   Widget _verificationBadge(BatchVerification b) {
@@ -252,6 +485,12 @@ class _BatchTrackingScreenState extends State<BatchTrackingScreen> {
 
   Widget _statusStepper(BatchVerification b) {
     final currentIndex = kBatchHappyPath.indexOf(b.status);
+    // Real dated checkpoints, when the backend included them — keyed by
+    // status code so each step can show when it actually happened instead
+    // of just reached/not-reached.
+    final timelineByStatus = <int, ShipmentTimelineEntry>{
+      for (final t in b.shipmentTracking?.timeline ?? const <ShipmentTimelineEntry>[]) t.statusCode: t,
+    };
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14),
@@ -261,12 +500,14 @@ class _BatchTrackingScreenState extends State<BatchTrackingScreen> {
             fontSize: 11.5, fontWeight: FontWeight.w900, color: AppColors.textLight, letterSpacing: 1.2)),
         const SizedBox(height: 14),
         for (var i = 0; i < kBatchHappyPath.length; i++)
-          _stepRow(kBatchHappyPath[i], i, currentIndex, isLast: i == kBatchHappyPath.length - 1),
+          _stepRow(kBatchHappyPath[i], i, currentIndex,
+              isLast: i == kBatchHappyPath.length - 1,
+              occurredAt: timelineByStatus[kBatchHappyPath[i].code]?.occurredAt),
       ]),
     );
   }
 
-  Widget _stepRow(BatchStatus step, int index, int currentIndex, {required bool isLast}) {
+  Widget _stepRow(BatchStatus step, int index, int currentIndex, {required bool isLast, DateTime? occurredAt}) {
     final reached = index <= currentIndex;
     final isCurrent = index == currentIndex;
     return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -289,10 +530,14 @@ class _BatchTrackingScreenState extends State<BatchTrackingScreen> {
       Expanded(
         child: Padding(
           padding: const EdgeInsets.only(bottom: 24),
-          child: TX(step.label, style: TextStyle(
-              fontSize: 13.5,
-              fontWeight: isCurrent ? FontWeight.w900 : FontWeight.w600,
-              color: reached ? AppColors.textDark : AppColors.textLight)),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            TX(step.label, style: TextStyle(
+                fontSize: 13.5,
+                fontWeight: isCurrent ? FontWeight.w900 : FontWeight.w600,
+                color: reached ? AppColors.textDark : AppColors.textLight)),
+            if (occurredAt != null)
+              TX(_formatDateTime(occurredAt), style: const TextStyle(fontSize: 11, color: AppColors.textLight)),
+          ]),
         ),
       ),
     ]);

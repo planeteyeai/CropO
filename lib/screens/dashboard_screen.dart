@@ -8,8 +8,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:fl_chart/fl_chart.dart';
-import '../services/analytics_service.dart';
-import '../services/analytics_business_events.dart';
 import 'package:intl/intl.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
@@ -33,7 +31,9 @@ import 'side_panels.dart';
 import 'soil_3d_panel.dart';
 import 'carbon_credit_screen.dart';
 import 'paywall_screen.dart';
+import 'offers_screen.dart';
 import 'batch_tracking_screen.dart';
+import 'farmer_crop_journey_screen.dart';
 import '../services/carbon_credit_service.dart';
 import '../widgets/subscription/locked_screen_overlay.dart';
 import '../services/subscription_service.dart';
@@ -52,6 +52,7 @@ import '../constants/app_strings.dart';
 import 'insights_screen.dart';
 import 'market_storage_screen.dart';
 import '../widgets/crop_field_overlay.dart';
+import '../services/crop_stage_api.dart';
 import '../widgets/farm_bubble_popup.dart';
 import '../widgets/animal_popup.dart';
 import '../widgets/photo_picker_field.dart';
@@ -61,6 +62,7 @@ import '../services/path_log_service.dart';
 import '../services/diary_service.dart';
 import '../services/todays_plan_service.dart';
 import '../services/notification_center_service.dart';
+import '../services/notification_service.dart';
 import 'notification_center_screen.dart';
 import 'diary_calendar_screen.dart';
 import '../services/api_service.dart';
@@ -119,7 +121,7 @@ class DashboardScreen extends StatefulWidget {
 }
 
 class _DashboardScreenState extends State<DashboardScreen>
-    with TickerProviderStateMixin {
+    with TickerProviderStateMixin, WidgetsBindingObserver {
 
   // ── Static: persists across plot switches within the same app session ──
   static bool _tourDone = false;
@@ -153,6 +155,13 @@ class _DashboardScreenState extends State<DashboardScreen>
   bool get _farmStatusLayerActive => _plotAnalysisTileUrls.isNotEmpty;
 
   LatLng? _userPos;
+
+  // Navigation target selected by the farmer (a field mark).  This is kept
+  // as geographic coordinates, never as a screen Offset, so it remains
+  // locked to the exact map position through pan/zoom.
+  FieldMarker? _navigationTargetMarker;
+  double? _navigationDistanceM;
+
   bool _showingUserLoc = false; // toggles between user location and field
   double _bearing = 0;
   double _deviceHeading = 0; // device compass heading (like Google Maps arrow)
@@ -168,7 +177,7 @@ class _DashboardScreenState extends State<DashboardScreen>
   DateTime? _lastMovementTime;
   static const int _pathIdleSeconds = 60;  // save after 60s of stillness
   static const double _pathMinDistM  = 50; // only save if path > 50m
-  int _autoPathCounter = 0;
+  final int _autoPathCounter = 0;
 
   // ── Manual "Start Path / End Path" recording (from Profile panel) ────
   // While active, GPS fixes accumulate here instead of the auto-idle
@@ -186,6 +195,7 @@ class _DashboardScreenState extends State<DashboardScreen>
 
   // ── Weather ──────────────────────────────────────────────────────
   WeatherData? _weather;
+  double? _cropOTempC; // canonical displayed temperature from CropO
   int _unreadNotifCount = 0;
   Timer? _notifPollTimer;
   bool _weatherLoading = true;
@@ -199,6 +209,37 @@ class _DashboardScreenState extends State<DashboardScreen>
   double? _fieldScore;
   bool _fieldScoreLoading = false;
   int    _fieldScoreFetchGen = 0;
+
+  // ── Grape stage shortcut under the active-field name ──────────────
+  // Grapes-only (see DiaryCalendarScreen._plotIsGrapes for the same
+  // check) — a short "current stage" label that deep-links straight
+  // into the Stages tab of the calendar when tapped.
+  String? _grapeStageLabel;
+  int     _grapeStageFetchGen = 0;
+
+  bool get _isGrapesField =>
+      classifyCropFamily(widget.field.crop, widget.field.name) == CropFamily.grape;
+
+  Future<void> _loadGrapeStageSummary() async {
+    if (!_isGrapesField) {
+      if (mounted) setState(() => _grapeStageLabel = null);
+      return;
+    }
+    final gen = ++_grapeStageFetchGen;
+    final plotName = widget.field.plotNameForAnalysis.trim().isNotEmpty
+        ? widget.field.plotNameForAnalysis.trim()
+        : widget.field.name.trim();
+    try {
+      final result = await CropStageApi.fetchStages(plotName: plotName);
+      if (!mounted || gen != _grapeStageFetchGen) return;
+      setState(() => _grapeStageLabel = result.titleText);
+    } catch (_) {
+      // Silent on the dashboard shortcut -- the full Stages tab already
+      // shows a real error if the farmer taps through, no need to clutter
+      // this small label with one too.
+      if (mounted && gen == _grapeStageFetchGen) setState(() => _grapeStageLabel = null);
+    }
+  }
 
   // ── Cluster FAB state ─────────────────────────────────────────
   String? _openCluster; // 'ai_help' | 'farm_board' | 'map_layers' | null
@@ -347,11 +388,7 @@ class _DashboardScreenState extends State<DashboardScreen>
   @override
   void initState() {
     super.initState();
-    
-    // Track dashboard screen view
-    AnalyticsService.logScreenView(screenName: 'dashboard');
-    AnalyticsService.logSessionStart();
-    
+    WidgetsBinding.instance.addObserver(this);
     _cinemaCtrl = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 320));
     _slideLeft  = Tween<Offset>(begin: Offset.zero, end: const Offset(-1.5, 0))
@@ -376,6 +413,7 @@ class _DashboardScreenState extends State<DashboardScreen>
       }
     });
     _fetchFieldScore();
+    _loadGrapeStageSummary();
     _refreshUnreadCount();
     // Keeps the bell badge live while the dashboard stays open — otherwise
     // a new quotation/booking update would only ever show up on the next
@@ -520,6 +558,13 @@ class _DashboardScreenState extends State<DashboardScreen>
     }
   }
 
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_warmSubscriptionCache());
+    }
+  }
+
   // Called by tour when it reaches the gear/cluster steps — auto-opens FABs
   void _tourOpenClusterFabs() {
     if (mounted) setState(() => _showClusterFabs = true);
@@ -560,7 +605,7 @@ class _DashboardScreenState extends State<DashboardScreen>
         icon: Icons.wb_sunny_rounded,
         accentColor: const Color(0xFFF57C00),
         typeLabel: 'Weather',
-        title: '${_weather?.tempC.toStringAsFixed(0) ?? '—'}°C — Check Forecast',
+        title: '${(_cropOTempC ?? _weather?.tempC)?.toStringAsFixed(0) ?? '—'}°C — Check Forecast',
         message: tr('Tap to see humidity, wind, and 7-day weather for your field.'),
         ctaLabel: 'View Forecast',
         onCta: _openWeatherSheet,
@@ -711,7 +756,7 @@ class _DashboardScreenState extends State<DashboardScreen>
   // left, wind / humidity / solar readings stacked on the right.
   Widget _buildWeatherReadout() {
     final w = _weather;
-    final tempLabel = w != null ? '${w.tempC.toStringAsFixed(1)}°C' : '--°C';
+    final tempLabel = _cropOTempC != null ? '${_cropOTempC!.toStringAsFixed(1)}°C' : '--°C';
     final windLabel = w != null ? '${w.windSpeedMs.toStringAsFixed(1)} m/s' : '-- m/s';
     final rhLabel = w != null ? 'RH ${w.humidity}%' : 'RH --%';
     final solarLabel = w != null ? w.solarRadiationLabel : '-- W/m²';
@@ -736,18 +781,35 @@ class _DashboardScreenState extends State<DashboardScreen>
     );
 
     return SizedBox(
-      width: 230,
+      width: 260,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
         shadowText(dateLabel, size: 12.5, weight: FontWeight.w600, color: Colors.white.withOpacity(0.85)),
         const SizedBox(height: 6),
         Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
-          shadowText(tempLabel, size: 34, weight: FontWeight.w800),
-          const SizedBox(width: 16),
-          Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-            statRow(Icons.air_rounded, windLabel),
-            statRow(Icons.water_drop_outlined, rhLabel),
-            statRow(Icons.wb_sunny_outlined, solarLabel),
-          ]),
+          Flexible(
+            flex: 5,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: shadowText(tempLabel, size: 34, weight: FontWeight.w800),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            flex: 6,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+              if (w != null)
+                _AnimatedWindFlow(
+                  windSpeedMs: w.windSpeedMs,
+                  windFromDeg: w.windDeg,
+                  textStyle: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: Colors.white),
+                )
+              else
+                statRow(Icons.air_rounded, windLabel),
+              statRow(Icons.water_drop_outlined, rhLabel),
+              statRow(Icons.wb_sunny_outlined, solarLabel),
+            ]),
+          ),
         ]),
       ]),
     );
@@ -780,20 +842,13 @@ class _DashboardScreenState extends State<DashboardScreen>
   Future<bool> _gateLayerPreview(String layerLabel) async {
     final featureCode = _featureCodeForLayer(layerLabel);
     if (featureCode == null || SubscriptionService.isFeatureActive(featureCode)) return true;
-
-    // Eligible for this open's preview — let the caller fetch and show
-    // it normally, but auto-clear it after 10 real seconds.
-    _layerPreviewAutoLockTimer?.cancel();
-    _layerPreviewAutoLockTimer = Timer(const Duration(seconds: 10), () {
-      if (!mounted) return;
-      setState(() {
-        _plotAnalysisTileUrls.clear();
-        _activePlotLayerResponse = null;
-        _showMiniMapInset = false;
-      });
-      showUpgradeBottomSheet(context, featureCode: featureCode, requiredPlan: kFeatureRequiredPlan[featureCode] ?? 'premium');
-    });
-    return true;
+    if (!mounted) return false;
+    await showUpgradeBottomSheet(
+      context,
+      featureCode: featureCode,
+      requiredPlan: paywallPlanCode(kFeatureRequiredPlan[featureCode]),
+    );
+    return SubscriptionService.isFeatureActive(featureCode);
   }
 
   Future<void> _openEngageLayer(String layerLabel) async {
@@ -953,9 +1008,9 @@ class _DashboardScreenState extends State<DashboardScreen>
     DiaryService.log(
       category: DiaryCategory.weather,
       title: 'Checked weather',
-      detail: '${_weather!.tempC.round()}°C, ${_weather!.description}, '
+      detail: '${(_cropOTempC ?? _weather!.tempC).round()}°C, ${_weather!.description}, '
           'humidity ${_weather!.humidity}%',
-      value: _weather!.tempC,
+      value: _cropOTempC ?? _weather!.tempC,
       unit: '°C',
     );
     showModalBottomSheet(
@@ -967,14 +1022,29 @@ class _DashboardScreenState extends State<DashboardScreen>
         plotName: widget.field.plotNameForAnalysis,
         fieldLat: widget.field.center[0],
         fieldLon: widget.field.center[1],
+        initialCropOTempC: _cropOTempC,
       ),
     );
   }
 
 
-  Future<void> _fetchWeather(double lat, double lon) async {
-    final data = await WeatherService.fetchByCoords(lat, lon);
-    if (mounted) setState(() { _weather = data; _weatherLoading = false; });
+  Future<void> _fetchWeather(double lat, double lon, {bool forceRefresh = false}) async {
+    // OpenWeather remains the source for humidity, wind and condition/icon.
+    // CropO is the single source for every temperature displayed in the UI.
+    final results = await Future.wait([
+      WeatherService.fetchByCoords(lat, lon, forceRefresh: forceRefresh),
+      TemperatureApi.fetch(lat, lon, forceRefresh: forceRefresh),
+    ]);
+    final data = results[0] as WeatherData?;
+    final crop = results[1] as TempForecastResult?;
+    final cropTemp = crop?.currentTemperatureC ?? data?.tempC;
+    if (mounted) {
+      setState(() {
+      _weather = data;
+      _cropOTempC = cropTemp;
+      _weatherLoading = false;
+    });
+    }
     if (data != null) {
       NotificationCenterService.refreshAll(weather: data)
           .then((_) => _refreshUnreadCount());
@@ -984,6 +1054,7 @@ class _DashboardScreenState extends State<DashboardScreen>
   Future<void> _refreshUnreadCount() async {
     final count = await NotificationCenterService.unreadCount();
     if (mounted) setState(() => _unreadNotifCount = count);
+    unawaited(NotificationService.instance.pollDiaryInbox());
   }
 
   Future<void> _fetchWaterRemain() async {
@@ -1044,8 +1115,7 @@ class _DashboardScreenState extends State<DashboardScreen>
       final uri = Uri.parse(
           '${AppEnv.plotLayerBaseUrl}/field_score').replace(
               queryParameters: {'plot_name': plot});
-      final r = await http.get(uri,
-          headers: {'Accept': 'application/json'})
+      final r = await http.get(uri, headers: AppEnv.jsonHeaders())
           .timeout(const Duration(seconds: 30));
       if (!mounted || gen != _fieldScoreFetchGen) return;
       if (r.statusCode == 200) {
@@ -1154,6 +1224,7 @@ class _DashboardScreenState extends State<DashboardScreen>
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _notifPollTimer?.cancel();
     _mapSyncSub?.cancel();
     _miniMapSyncDebounce?.cancel();
@@ -1194,6 +1265,8 @@ class _DashboardScreenState extends State<DashboardScreen>
       _fieldScoreLoading = false;
       _fetchWaterRemain();
       _fetchFieldScore();
+      _grapeStageLabel = null;
+      _loadGrapeStageSummary();
       _clearFieldPixelPopup();
     }
     if (old.field.id != widget.field.id) {
@@ -1635,6 +1708,76 @@ class _DashboardScreenState extends State<DashboardScreen>
     if (mounted) setState(() => _fieldMarkers = markers);
   }
 
+  void _selectNavigationTarget(FieldMarker marker) {
+    if (_userPos == null) {
+      setState(() {
+        _navigationTargetMarker = marker;
+        _navigationDistanceM = null;
+      });
+      return;
+    }
+    final d = _calcDistanceM(
+      _userPos!.latitude, _userPos!.longitude,
+      marker.lat, marker.lng,
+    );
+    setState(() {
+      _navigationTargetMarker = marker;
+      _navigationDistanceM = d;
+    });
+  }
+
+  void _clearNavigationTarget() {
+    if (!mounted) return;
+    setState(() {
+      _navigationTargetMarker = null;
+      _navigationDistanceM = null;
+    });
+  }
+
+  String _formatNavigationDistance(double meters) {
+    if (meters < 1000) return '${meters.round()} m';
+    if (meters < 10000) return '${(meters / 1000).toStringAsFixed(2)} km';
+    return '${(meters / 1000).toStringAsFixed(1)} km';
+  }
+
+  List<Marker> _buildNavigationDots() {
+    final target = _navigationTargetMarker;
+    final from = _userPos;
+    if (target == null || from == null) return const [];
+
+    final a = LatLng(from.latitude, from.longitude);
+    final b = LatLng(target.lat, target.lng);
+    final distance = _calcDistanceM(a.latitude, a.longitude, b.latitude, b.longitude);
+    if (distance < 2) return const [];
+
+    // Screen-independent geographic dots: each dot is itself anchored to a
+    // LatLng.  Unlike drawing a dotted path in screen coordinates, these
+    // dots stay attached to the same real-world positions when the map is
+    // zoomed or panned.
+    const spacingM = 4.0;
+    final count = min((distance / spacingM).floor(), 300);
+    return List.generate(count + 1, (i) {
+      final t = (i + 1) / (count + 2);
+      final point = LatLng(
+        a.latitude + (b.latitude - a.latitude) * t,
+        a.longitude + (b.longitude - a.longitude) * t,
+      );
+      return Marker(
+        point: point,
+        width: 5,
+        height: 5,
+        child: Container(
+          width: 3.5,
+          height: 3.5,
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            shape: BoxShape.circle,
+          ),
+        ),
+      );
+    });
+  }
+
   Future<void> _addFieldMarker(LatLng at, FieldMarkerType type, String label) async {
     final marker = FieldMarker(
       id: DateTime.now().microsecondsSinceEpoch.toString(),
@@ -1646,12 +1789,39 @@ class _DashboardScreenState extends State<DashboardScreen>
       createdAt: DateTime.now(),
     );
     final markers = await FieldMarkerService.add(widget.field.id, marker);
-    if (mounted) setState(() => _fieldMarkers = markers);
+    if (mounted) {
+      FieldMarker? added;
+      for (final m in markers) {
+        if ((m.lat - marker.lat).abs() < 1e-8 &&
+            (m.lng - marker.lng).abs() < 1e-8 &&
+            m.type == marker.type) {
+          added = m;
+          break;
+        }
+      }
+      final target = added ?? marker;
+      setState(() {
+        _fieldMarkers = markers;
+        _navigationTargetMarker = target;
+        _navigationDistanceM = _userPos == null
+            ? null
+            : _calcDistanceM(_userPos!.latitude, _userPos!.longitude,
+                target.lat, target.lng);
+      });
+    }
   }
 
   Future<void> _deleteFieldMarker(String markerId) async {
     final markers = await FieldMarkerService.remove(widget.field.id, markerId);
-    if (mounted) setState(() => _fieldMarkers = markers);
+    if (mounted) {
+      setState(() {
+        _fieldMarkers = markers;
+        if (_navigationTargetMarker?.id == markerId) {
+          _navigationTargetMarker = null;
+          _navigationDistanceM = null;
+        }
+      });
+    }
   }
 
   /// Build fence post markers every ~25m along the field boundary
@@ -1695,7 +1865,7 @@ class _DashboardScreenState extends State<DashboardScreen>
         Container(width: 5, height: 11,
           decoration: BoxDecoration(
             gradient: LinearGradient(
-              colors: [Color(0xFFFFC107).withOpacity(breathe), Color(0xFFFFF8E1).withOpacity(breathe), Color(0xFFFFC107).withOpacity(breathe)],
+              colors: [const Color(0xFFFFC107).withOpacity(breathe), const Color(0xFFFFF8E1).withOpacity(breathe), const Color(0xFFFFC107).withOpacity(breathe)],
               begin: Alignment.centerLeft, end: Alignment.centerRight),
             borderRadius: BorderRadius.circular(1),
             boxShadow: [
@@ -1975,6 +2145,12 @@ class _DashboardScreenState extends State<DashboardScreen>
           // Walking animation when speed > 0.5 m/s
           _isMoving = (pos.speed) > 0.5;
           _distance = dist;
+          if (_navigationTargetMarker != null) {
+            _navigationDistanceM = _calcDistanceM(
+              newPos.latitude, newPos.longitude,
+              _navigationTargetMarker!.lat, _navigationTargetMarker!.lng,
+            );
+          }
 
           // ── Manual path recording — accumulate live distance ─────
           if (_manualPathRecording) {
@@ -2052,7 +2228,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                 maxLines: 3,
                 decoration: InputDecoration(
                   hintText: tr('e.g. Checked north irrigation line'),
-                  border: OutlineInputBorder(),
+                  border: const OutlineInputBorder(),
                 ),
               ),
               actions: [
@@ -2390,6 +2566,15 @@ class _DashboardScreenState extends State<DashboardScreen>
                     ]);
                   },
                 ),
+              // ── Navigation to selected field mark ───────────────────
+              // The route is built entirely from LatLngs.  The line/dots
+              // therefore follow the map projection automatically and the
+              // target cannot drift when the farmer zooms or pans.
+              // Dotted navigation guide. Every dot is geo-anchored to a
+              // LatLng; there is deliberately no screen-space drawing here.
+              if (_navigationTargetMarker != null && _userPos != null)
+                MarkerLayer(markers: _buildNavigationDots()),
+
               // ── Field markers (well, pump, tree, problem spot, etc.) ──
               // Farmer-placed points of interest — always shown regardless
               // of which analysis layer is active.
@@ -2397,22 +2582,23 @@ class _DashboardScreenState extends State<DashboardScreen>
                 MarkerLayer(
                   markers: _fieldMarkers.map((m) => Marker(
                     point: LatLng(m.lat, m.lng),
-                    // Was 40x50 with topCenter alignment — that anchored
-                    // the TOP of the pin to the coordinate, so the whole
-                    // circle+tip hung below/at the point instead of
-                    // floating above it with just the tip touching down.
-                    // bottomCenter fixes that (tip is the last/bottom
-                    // child, so it's what actually lands on the point
-                    // now) and the size increase matches the bigger pin.
-                    width: 60, height: 72,
+                    width: 38,
+                    height: 46,
                     alignment: Alignment.bottomCenter,
-                    child: FieldMarkerPin(
-                      type: m.type,
-                      onTap: () => showFieldMarkerDetail(
-                        context,
-                        marker: m,
-                        onDelete: () => _deleteFieldMarker(m.id),
-                      ),
+                    // The marker is always geo-anchored at m.lat/m.lng.
+                    // Zoom-aware sizing happens INSIDE the marker with a
+                    // bottom-center transform, so the geographic tip never
+                    // moves while the visual pin shrinks away.
+                    child: _ZoomAwareFieldMarker(
+                      marker: m,
+                      onTap: () {
+                        _selectNavigationTarget(m);
+                        showFieldMarkerDetail(
+                          context,
+                          marker: m,
+                          onDelete: () => _deleteFieldMarker(m.id),
+                        );
+                      },
                     ),
                   )).toList(),
                 ),
@@ -2592,6 +2778,34 @@ class _DashboardScreenState extends State<DashboardScreen>
           ),         // end SizedBox (expanded map)
           )),        // end OverflowBox + RepaintBoundary
         ),           // end Positioned.fill
+
+        // Navigation distance is screen UI; the actual target remains a
+        // LatLng marker on the map, so this label never affects map geometry.
+        if (_navigationTargetMarker != null)
+          Positioned(
+            top: MediaQuery.of(context).padding.top + 128,
+            left: 16,
+            child: IgnorePointer(
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
+                decoration: BoxDecoration(
+                  color: Colors.white.withOpacity(0.95),
+                  borderRadius: BorderRadius.circular(18),
+                  boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 10, offset: Offset(0, 3))],
+                ),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  const Icon(Icons.navigation_rounded, color: Color(0xFF1976D2), size: 18),
+                  const SizedBox(width: 6),
+                  Text(
+                    _navigationDistanceM == null
+                        ? 'Getting distance…'
+                        : '${_formatNavigationDistance(_navigationDistanceM!)} to ${_navigationTargetMarker!.displayLabel}',
+                    style: const TextStyle(color: Color(0xFF123A63), fontSize: 12.5, fontWeight: FontWeight.w800),
+                  ),
+                ]),
+              ),
+            ),
+          ),
 
         // ─── ATMOSPHERIC DEPTH GRADIENT (drone mode only) ────────────
         if (_droneMode)
@@ -2910,6 +3124,36 @@ class _DashboardScreenState extends State<DashboardScreen>
                                           fontWeight: FontWeight.w900,
                                           color: Colors.white,
                                           letterSpacing: -0.5)),
+                                  // Grapes-only current-stage shortcut —
+                                  // its own GestureDetector so a tap here
+                                  // opens Stages directly instead of the
+                                  // lands panel the rest of this card opens.
+                                  if (_isGrapesField && _grapeStageLabel != null) ...[
+                                    const SizedBox(height: 3),
+                                    GestureDetector(
+                                      behavior: HitTestBehavior.opaque,
+                                      onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                                          builder: (_) => DiaryCalendarScreen(
+                                              field: widget.field, startInStagesMode: true))),
+                                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                                        const Text('🍇', style: TextStyle(fontSize: 11)),
+                                        const SizedBox(width: 4),
+                                        Flexible(
+                                          child: Text(_grapeStageLabel!,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                  fontSize: 12.5,
+                                                  fontWeight: FontWeight.w700,
+                                                  color: Colors.white,
+                                                  decoration: TextDecoration.underline,
+                                                  decorationColor: Colors.white70)),
+                                        ),
+                                        const SizedBox(width: 2),
+                                        const Icon(Icons.chevron_right_rounded, size: 15, color: Colors.white70),
+                                      ]),
+                                    ),
+                                  ],
                                 ],
                               ),
                               ),
@@ -3000,75 +3244,6 @@ class _DashboardScreenState extends State<DashboardScreen>
                       ),
             ), // end GestureDetector active field tap
         ),
-
-        // ─── USER LOCATION + ACTIVITY STATUS PILL ─────────────────────
-        // Shown below the active-field badge once we have a GPS fix.
-        // Displays distance to field center + walking/still status.
-        if (_userPos != null && _plotAnalysisTileUrls.isEmpty)
-          Positioned(
-            top: 170, left: 12,
-            child: IgnorePointer(
-              child: AnimatedOpacity(
-                duration: const Duration(milliseconds: 400),
-                opacity: _userPos != null ? 1.0 : 0.0,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withOpacity(0.55),
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(
-                      color: _isMoving
-                          ? const Color(0xFF69F0AE).withOpacity(0.7)
-                          : Colors.white.withOpacity(0.2),
-                      width: 1,
-                    ),
-                  ),
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    // Pulsing dot — green when moving, blue when still
-                    Container(
-                      width: 7, height: 7,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: _isMoving
-                            ? const Color(0xFF69F0AE)
-                            : const Color(0xFF42A5F5),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    // Activity label
-                    TX(
-                      _isMoving ? 'Moving' : 'On Site',
-                      style: TextStyle(
-                        color: _isMoving
-                            ? const Color(0xFF69F0AE)
-                            : Colors.white,
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    // Distance to field
-                    if (_distance != null) ...[
-                      Container(
-                        width: 1, height: 12,
-                        margin: const EdgeInsets.symmetric(horizontal: 6),
-                        color: Colors.white24,
-                      ),
-                      const Icon(Icons.location_on_rounded,
-                          size: 11, color: Colors.white54),
-                      const SizedBox(width: 2),
-                      TX(
-                        _distance!,
-                        style: const TextStyle(
-                            color: Colors.white70,
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w600),
-                      ),
-                    ],
-                  ]),
-                ),
-              ),
-            ),
-          ),
 
         // ─── Crop suggestion banner — shown only when this plot has no
         // crop registered yet. Uses real soil data + current season;
@@ -4565,6 +4740,25 @@ class _ProfilePanelState extends State<_ProfilePanel>
   Timer? _elapsedTicker;
   Duration _elapsed = Duration.zero;
 
+  Future<void> _openFarmerCropJourney() async {
+    // Refresh server-side entitlements before deciding whether to show the
+    // premium gate. This also picks up plan changes made while the app was open.
+    try {
+      await SubscriptionService.fetchMe();
+    } catch (_) {
+      // Keep the last known plan available when the device is offline.
+    }
+    if (!mounted) return;
+    final Widget destination = SubscriptionService.cachedPlan?.isPremium == true
+        ? const FarmerCropJourneyScreen()
+        : const LockedScreenOverlay(
+            featureCode: 'blockchain_tracking',
+            featureLabel: 'Blockchain Tracking',
+            child: FarmerCropJourneyScreen(),
+          );
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => destination));
+  }
+
   // Profile photo — fetched from GET /api/farmers/profile/ on open.
   String? _profilePhotoUrl;
   bool _profileUploading = false;
@@ -4710,7 +4904,7 @@ class _ProfilePanelState extends State<_ProfilePanel>
     widget.onProfilePhotoChanged?.call(_profilePhotoUrl);
     if (updated == null) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: TX('Photo uploaded, but saving it to your profile failed — '
+          content: const TX('Photo uploaded, but saving it to your profile failed — '
               'it may not stick around after you close this screen.'),
           backgroundColor: Colors.orange.shade800));
     }
@@ -4839,10 +5033,10 @@ class _ProfilePanelState extends State<_ProfilePanel>
                     ),
 
                     // ── Streaks section header ──────────────────
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(20, 12, 20, 8),
                       child: TX('STREAKS',
-                          style: const TextStyle(
+                          style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w900,
                               color: AppColors.textLight,
@@ -4850,10 +5044,10 @@ class _ProfilePanelState extends State<_ProfilePanel>
                     ),
 
                     // ── SUBSCRIPTION summary ─────────────────────
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(20, 8, 20, 8),
                       child: TX('BLOCKCHAIN TRACKING',
-                          style: const TextStyle(
+                          style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w900,
                               color: AppColors.textLight,
@@ -4862,21 +5056,7 @@ class _ProfilePanelState extends State<_ProfilePanel>
                     Padding(
                       padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
                       child: GestureDetector(
-                        onTap: () => Navigator.of(context).push(MaterialPageRoute(
-                            builder: (_) => SubscriptionService.cachedPlan?.isPremium == true
-                                ? const BatchTrackingScreen()
-                                // Blockchain tracking isn't one of the backend's
-                                // named features (it never appears in /me/'s
-                                // features map at all) — so this checks the
-                                // plan tier directly rather than going through
-                                // isFeatureActive(), which would incorrectly
-                                // stay locked forever for every plan since the
-                                // backend has no flag for it to ever set true.
-                                : LockedScreenOverlay(
-                                    featureCode: 'blockchain_tracking',
-                                    featureLabel: 'Blockchain Tracking',
-                                    child: const BatchTrackingScreen(),
-                                  ))),
+                        onTap: _openFarmerCropJourney,
                         child: Container(
                           padding: const EdgeInsets.all(14),
                           decoration: BoxDecoration(
@@ -4906,10 +5086,10 @@ class _ProfilePanelState extends State<_ProfilePanel>
                     ),
 
                     // ── SUBSCRIPTION summary ─────────────────────
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(20, 8, 20, 8),
                       child: TX('SUBSCRIPTION',
-                          style: const TextStyle(
+                          style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w900,
                               color: AppColors.textLight,
@@ -4927,10 +5107,10 @@ class _ProfilePanelState extends State<_ProfilePanel>
                     ),
 
                     // ── CARBON CREDITS reward section ────────────
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(20, 16, 20, 8),
                       child: TX('CARBON CREDITS',
-                          style: const TextStyle(
+                          style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w900,
                               color: AppColors.textLight,
@@ -5061,10 +5241,10 @@ class _ProfilePanelState extends State<_ProfilePanel>
                     _TodaysPlanSection(field: widget.currentField),
 
                     // ── PERSONAL DIARY section ───────────────────
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+                    const Padding(
+                      padding: EdgeInsets.fromLTRB(20, 8, 20, 8),
                       child: TX('PERSONAL DIARY',
-                          style: const TextStyle(
+                          style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w900,
                               color: AppColors.textLight,
@@ -5074,7 +5254,7 @@ class _ProfilePanelState extends State<_ProfilePanel>
                       padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
                       child: GestureDetector(
                         onTap: () => Navigator.of(context).push(MaterialPageRoute(
-                            builder: (_) => const DiaryCalendarScreen())),
+                            builder: (_) => DiaryCalendarScreen(field: widget.currentField))),
                         child: Container(
                           padding: const EdgeInsets.all(14),
                           decoration: BoxDecoration(
@@ -5312,9 +5492,6 @@ class _ProfilePanelState extends State<_ProfilePanel>
                 }
                 setDlg(() => deleting = true);
                 try {
-                  // Track account deletion analytics
-                  await AnalyticsService.logAccountDelete(reason: 'user_initiated');
-                  
                   await ApiService.deleteAccount(password: pwCtrl.text.trim());
                   DiaryService.log(category: DiaryCategory.account, title: 'Account deleted');
                   if (ctx.mounted) Navigator.pop(ctx, true);
@@ -5447,6 +5624,87 @@ class _FaceEnrollFromSettings extends StatelessWidget {
 }
 
 // ═══════════════════════════════════════════════════════════════════
+// Animated meteorological wind-flow indicator used by the map's lower
+// weather readout. OpenWeather's wind.deg is the direction the wind comes
+// FROM, so the arrow is intentionally reversed to show the direction of flow.
+class _AnimatedWindFlow extends StatefulWidget {
+  final double windSpeedMs;
+  final double windFromDeg;
+  final TextStyle textStyle;
+  const _AnimatedWindFlow({
+    required this.windSpeedMs,
+    required this.windFromDeg,
+    required this.textStyle,
+  });
+
+  @override
+  State<_AnimatedWindFlow> createState() => _AnimatedWindFlowState();
+}
+
+class _AnimatedWindFlowState extends State<_AnimatedWindFlow>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+
+  static const _dirs = <String>[
+    'N','NNE','NE','ENE','E','ESE','SE','SSE',
+    'S','SSW','SW','WSW','W','WNW','NW','NNW',
+  ];
+
+  String _dir(double deg) => _dirs[(deg / 22.5).round() % 16];
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1500),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final fromDeg = ((widget.windFromDeg % 360) + 360) % 360;
+    final toDeg = (fromDeg + 180) % 360;
+    final from = _dir(fromDeg);
+    final to = _dir(toDeg);
+    final arrowAngle = (toDeg * pi / 180) - (pi / 2);
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 5),
+      child: Row(mainAxisSize: MainAxisSize.max, children: [
+        Icon(Icons.air_rounded, size: 13, color: Colors.white.withOpacity(0.9), shadows: [
+          Shadow(color: Colors.black.withOpacity(0.45), blurRadius: 6),
+        ]),
+        const SizedBox(width: 5),
+        Flexible(child: Text('${widget.windSpeedMs.toStringAsFixed(1)} m/s', maxLines: 1, overflow: TextOverflow.ellipsis, style: widget.textStyle)),
+        const SizedBox(width: 4),
+        AnimatedBuilder(
+          animation: _controller,
+          builder: (_, child) {
+            final pulse = 0.92 + (_controller.value < 0.5
+                ? _controller.value * 0.16
+                : (1 - _controller.value) * 0.16);
+            return Transform.scale(scale: pulse, child: child);
+          },
+          child: Transform.rotate(
+            angle: arrowAngle,
+            child: Icon(Icons.arrow_forward_rounded, size: 15, color: Colors.white,
+                shadows: [Shadow(color: Colors.black.withOpacity(0.5), blurRadius: 5)]),
+          ),
+        ),
+        const SizedBox(width: 3),
+        Flexible(child: Text('$from→$to', maxLines: 1, overflow: TextOverflow.ellipsis, style: widget.textStyle)),
+      ]),
+    );
+  }
+}
+
 //  MINI LAYER PREVIEW WINDOW  —  StatefulWidget with:
 //  • Polygon fills entire window (tight CameraFit)
 //  • Pinch-to-zoom + drag enabled
@@ -5747,7 +6005,8 @@ class _HourlyWeather {
   final String time;
   final double tempC;
   final int rainPct;
-  const _HourlyWeather(this.time, this.tempC, this.rainPct);
+  final int weatherCode;
+  const _HourlyWeather(this.time, this.tempC, this.rainPct, this.weatherCode);
 
   String get hourLabel {
     try {
@@ -5772,11 +6031,13 @@ class _WeatherForecastSheet extends StatefulWidget {
   final String plotName;
   final double fieldLat;
   final double fieldLon;
+  final double? initialCropOTempC;
   const _WeatherForecastSheet({
     required this.weather,
     required this.plotName,
     required this.fieldLat,
     required this.fieldLon,
+    this.initialCropOTempC,
   });
   @override
   State<_WeatherForecastSheet> createState() => _WeatherForecastSheetState();
@@ -5799,6 +6060,9 @@ class _WeatherForecastSheetState extends State<_WeatherForecastSheet> {
 
   // ── Today's UV index (from the same Open-Meteo daily call) ───────────
   double? _uvIndexToday;
+  LiveEnvironmentData? _liveEnvironment;
+  bool _liveEnvironmentLoading = false;
+  String? _liveEnvironmentError;
 
   // ── Forecast segmented control: 0 = Hourly, 1 = Weekly, 2 = Monthly ──
   int _forecastTab = 0;
@@ -5811,12 +6075,14 @@ class _WeatherForecastSheetState extends State<_WeatherForecastSheet> {
   // noticeable, not less). This refetches periodically so they track
   // real conditions instead.
   late WeatherData _liveWeather;
+  double? _liveCropOTempC;
   Timer? _weatherRefreshTimer;
 
   @override
   void initState() {
     super.initState();
     _liveWeather = widget.weather;
+    _liveCropOTempC = widget.initialCropOTempC ?? widget.weather.tempC;
     final cached = EtComputeApi.peek(widget.plotName);
     if (cached != null) {
       _etMmPerDay = cached.etMmPerDay;
@@ -5827,13 +6093,84 @@ class _WeatherForecastSheetState extends State<_WeatherForecastSheet> {
     }
     _fetchHourlyWeather();
     _fetchDailyForecast();
+    _fetchLiveEnvironment();
     _weatherRefreshTimer = Timer.periodic(
-        const Duration(minutes: 5), (_) => _refreshLiveWeather());
+        const Duration(minutes: 5), (_) {
+          _refreshLiveWeather();
+          _fetchLiveEnvironment();
+        });
+  }
+
+  Future<void> _fetchLiveEnvironment() async {
+    if (mounted) setState(() { _liveEnvironmentLoading = true; _liveEnvironmentError = null; });
+    try {
+      final result = await LiveEnvironmentService.fetch(widget.fieldLat, widget.fieldLon);
+      if (mounted) setState(() { _liveEnvironment = result; _liveEnvironmentLoading = false; });
+    } catch (e) {
+      if (mounted) setState(() { _liveEnvironmentError = e.toString(); _liveEnvironmentLoading = false; });
+    }
+  }
+
+  void _showLiveEnvironmentDetails() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (sheetContext, setSheetState) {
+          final data = _liveEnvironment;
+          return Container(
+            margin: const EdgeInsets.all(12),
+            padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF8FBFF),
+              borderRadius: BorderRadius.circular(24),
+            ),
+            child: SafeArea(
+              child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  const Icon(Icons.wb_sunny_rounded, color: Color(0xFFF59E0B), size: 26),
+                  const SizedBox(width: 10),
+                  const Expanded(child: Text('Live UV & Solar Conditions', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: Color(0xFF1F2937)))),
+                  IconButton(onPressed: () async { await _fetchLiveEnvironment(); setSheetState(() {}); }, icon: const Icon(Icons.refresh_rounded)),
+                ]),
+                const SizedBox(height: 8),
+                if (_liveEnvironmentLoading && data == null)
+                  const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator()))
+                else if (data == null)
+                  Text(_liveEnvironmentError ?? 'Live data is currently unavailable. Check your connection and retry.', style: const TextStyle(color: Colors.redAccent))
+                else ...[
+                  Text('UV level: ${data.uvLevel ?? 'Unavailable'}', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: Color(0xFF64748B))),
+                  const SizedBox(height: 12),
+                  _LiveReadingRow(label: 'Temperature', value: _liveCropOTempC == null ? 'Unavailable' : '${_liveCropOTempC!.toStringAsFixed(1)} °C', icon: Icons.thermostat_rounded),
+                  _LiveReadingRow(label: 'Humidity', value: '${_liveWeather.humidity}%', icon: Icons.water_drop_rounded),
+                  _LiveReadingRow(label: 'UV Index', value: data.uvIndex?.toStringAsFixed(1) ?? 'Unavailable', icon: Icons.wb_sunny_rounded),
+                  _LiveReadingRow(label: 'Solar Radiation', value: data.solarRadiation == null ? 'Unavailable' : '${data.solarRadiation!.toStringAsFixed(0)} ${data.solarRadiationUnit}', icon: Icons.bolt_rounded),
+                  _LiveReadingRow(label: 'Lux', value: data.lux == null ? 'Not provided by weather source' : '${data.lux!.toStringAsFixed(0)} ${data.luxUnit}', icon: Icons.light_mode_rounded),
+                  const SizedBox(height: 8),
+                  const Text('Temperature uses the CropO reading shown elsewhere in the app. UV and solar radiation are refreshed from live weather data. Lux is shown only when the source provides it.', style: TextStyle(fontSize: 11, color: Color(0xFF7C8798))),
+                ],
+              ]),
+            ),
+          );
+        },
+      ),
+    );
   }
 
   Future<void> _refreshLiveWeather() async {
-    final fresh = await WeatherService.fetchByCoords(widget.fieldLat, widget.fieldLon);
-    if (mounted && fresh != null) setState(() => _liveWeather = fresh);
+    final results = await Future.wait([
+      WeatherService.fetchByCoords(widget.fieldLat, widget.fieldLon, forceRefresh: true),
+      TemperatureApi.fetch(widget.fieldLat, widget.fieldLon, forceRefresh: true),
+    ]);
+    final fresh = results[0] as WeatherData?;
+    final crop = results[1] as TempForecastResult?;
+    if (mounted) {
+      setState(() {
+        if (fresh != null) _liveWeather = fresh;
+        _liveCropOTempC = crop?.currentTemperatureC ?? fresh?.tempC ?? _liveCropOTempC;
+      });
+    }
   }
 
   @override
@@ -5863,36 +6200,56 @@ class _WeatherForecastSheetState extends State<_WeatherForecastSheet> {
     try {
       final lat = widget.fieldLat;
       final lon = widget.fieldLon;
-      // Open-Meteo: free, no API key, reliable hourly forecast
+
+      // Temperature is exclusively CropO data. Open-Meteo is used only for
+      // the weather-condition code used by the hourly icons.
+      final crop = await TemperatureApi.fetch(lat, lon);
       final uri = Uri.parse(
         'https://api.open-meteo.com/v1/forecast'
         '?latitude=$lat&longitude=$lon'
-        '&hourly=temperature_2m,precipitation_probability'
+        '&hourly=weather_code'
         '&forecast_days=2&timezone=auto',
       );
-      final r = await http.get(uri)
-          .timeout(const Duration(seconds: 15));
+      final r = await http.get(uri).timeout(const Duration(seconds: 15));
+
+      final codeByTime = <String, int>{};
       if (r.statusCode == 200) {
         final j = jsonDecode(r.body) as Map<String, dynamic>;
-        final times  = (j['hourly']['time']                      as List).cast<String>();
-        final temps  = (j['hourly']['temperature_2m']            as List).map((e) => (e as num).toDouble()).toList();
-        final rains  = (j['hourly']['precipitation_probability'] as List).map((e) => (e as num).toInt()).toList();
-
-        // Start from the current hour so the strip shows upcoming hours
-        final nowHour = DateTime.now().toLocal().hour;
-        final nowDate = DateTime.now().toLocal();
-        final list = <_HourlyWeather>[];
-        for (int i = 0; i < times.length; i++) {
-          final dt = DateTime.parse(times[i]).toLocal();
-          // Skip past hours (keep current hour onward)
-          if (dt.isBefore(DateTime(nowDate.year, nowDate.month, nowDate.day, nowHour))) continue;
-          list.add(_HourlyWeather(times[i], temps[i], rains[i]));
-          if (list.length >= 24) break; // max 24 hours ahead
+        final hourly = j['hourly'] as Map<String, dynamic>;
+        final times = (hourly['time'] as List).cast<String>();
+        final codes = (hourly['weather_code'] as List)
+            .map((e) => (e as num).toInt()).toList();
+        for (var i = 0; i < times.length && i < codes.length; i++) {
+          codeByTime[times[i]] = codes[i];
         }
-        if (mounted) setState(() { _hourlyWeather = list; _weatherLoading = false; });
-      } else {
-        if (mounted) setState(() { _weatherError = 'Server error ${r.statusCode}'; _weatherLoading = false; });
       }
+
+      final sourceHourly = crop?.todayHourly ?? const <TempHourPoint>[];
+      if (sourceHourly.isEmpty) {
+        if (mounted) {
+          setState(() {
+          _hourlyWeather = [];
+          _weatherError = 'CropO temperature data unavailable';
+          _weatherLoading = false;
+        });
+        }
+        return;
+      }
+
+      final now = DateTime.now().toLocal();
+      final currentHour = DateTime(now.year, now.month, now.day, now.hour);
+      final list = <_HourlyWeather>[];
+      for (final h in sourceHourly) {
+        final dt = DateTime.tryParse(h.time)?.toLocal();
+        if (dt == null || dt.isBefore(currentHour)) continue;
+        // Rain probability remains the CropO value bundled with each
+        // /current-temperature point.
+        final code = codeByTime[h.time] ??
+            (h.rainPct >= 70 ? 61 : h.rainPct >= 30 ? 3 : 0);
+        list.add(_HourlyWeather(h.time, h.tempC, h.rainPct, code));
+        if (list.length >= 24) break;
+      }
+      if (mounted) setState(() { _hourlyWeather = list; _weatherLoading = false; });
     } catch (e) {
       if (mounted) setState(() { _weatherError = e.toString(); _weatherLoading = false; });
     }
@@ -5902,37 +6259,50 @@ class _WeatherForecastSheetState extends State<_WeatherForecastSheet> {
     try {
       final lat = widget.fieldLat;
       final lon = widget.fieldLon;
+
+      // Daily temperatures come from CropO. Open-Meteo supplies only the
+      // non-temperature companion data here: rain probability, condition
+      // icon code, and UV index.
+      final crop = await TemperatureApi.fetch(lat, lon);
       final uri = Uri.parse(
         'https://api.open-meteo.com/v1/forecast'
         '?latitude=$lat&longitude=$lon'
-        '&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weathercode,uv_index_max'
+        '&daily=precipitation_probability_max,weather_code,uv_index_max'
         '&forecast_days=7&timezone=auto',
       );
       final r = await http.get(uri).timeout(const Duration(seconds: 15));
-      if (r.statusCode == 200) {
-        final j = jsonDecode(r.body) as Map<String, dynamic>;
-        final dates  = (j['daily']['time'] as List).cast<String>();
-        final maxT   = (j['daily']['temperature_2m_max'] as List).map((e) => (e as num).toDouble()).toList();
-        final minT   = (j['daily']['temperature_2m_min'] as List).map((e) => (e as num).toDouble()).toList();
-        final rainP  = (j['daily']['precipitation_probability_max'] as List).map((e) => (e as num).toInt()).toList();
-        final wcode  = (j['daily']['weathercode'] as List).map((e) => (e as num).toInt()).toList();
-        final uvRaw  = (j['daily']['uv_index_max'] as List?)?.map((e) => e == null ? null : (e as num).toDouble()).toList();
-        final list   = List.generate(dates.length, (i) => _DailyForecast(
-          date: dates[i],
-          maxTempC: maxT[i],
-          minTempC: minT[i],
-          rainPct: rainP[i],
-          weatherCode: wcode[i],
-        ));
-        if (mounted) {
-          setState(() {
-          _dailyForecast = list;
-          _uvIndexToday  = (uvRaw != null && uvRaw.isNotEmpty) ? uvRaw[0] : null;
-          _dailyLoading  = false;
-        });
-        }
-      } else {
+      if (r.statusCode != 200 || crop == null || crop.days.isEmpty) {
         if (mounted) setState(() => _dailyLoading = false);
+        return;
+      }
+
+      final j = jsonDecode(r.body) as Map<String, dynamic>;
+      final daily = j['daily'] as Map<String, dynamic>;
+      final dates = (daily['time'] as List).cast<String>();
+      final rainP = (daily['precipitation_probability_max'] as List)
+          .map((e) => (e as num).toInt()).toList();
+      final wcode = (daily['weather_code'] as List)
+          .map((e) => (e as num).toInt()).toList();
+      final uvRaw = (daily['uv_index_max'] as List?)
+          ?.map((e) => e == null ? null : (e as num).toDouble()).toList();
+
+      final count = [dates.length, crop.days.length].reduce((a, b) => a < b ? a : b);
+      final list = List.generate(count, (i) {
+        final d = crop.days[i];
+        return _DailyForecast(
+          date: d.date,
+          maxTempC: d.maxTempC ?? d.avgTempC,
+          minTempC: d.minTempC ?? d.avgTempC,
+          rainPct: i < rainP.length ? rainP[i] : d.avgRainPct.round(),
+          weatherCode: i < wcode.length ? wcode[i] : 3,
+        );
+      });
+      if (mounted) {
+        setState(() {
+          _dailyForecast = list;
+          _uvIndexToday = (uvRaw != null && uvRaw.isNotEmpty) ? uvRaw[0] : null;
+          _dailyLoading = false;
+        });
       }
     } catch (_) {
       if (mounted) setState(() => _dailyLoading = false);
@@ -5997,6 +6367,7 @@ class _WeatherForecastSheetState extends State<_WeatherForecastSheet> {
               // ── Large blue weather card (35–40% top) ──
               _HeroWeatherCard(
                 weather: w,
+                cropOTempC: _liveCropOTempC,
                 plotName: widget.plotName,
                 fieldLat: widget.fieldLat,
                 fieldLon: widget.fieldLon,
@@ -6006,7 +6377,7 @@ class _WeatherForecastSheetState extends State<_WeatherForecastSheet> {
               // ── 4 metric cards in one row ──
               Row(children: [
                 Expanded(child: _MetricCard(
-                  icon: '🌡️', value: '${w.tempC.round()}°C',
+                  icon: '🌡️', value: '${(_liveCropOTempC ?? w.tempC).round()}°C',
                   label: tr('Temperature'))),
                 const SizedBox(width: 10),
                 Expanded(child: _MetricCard(
@@ -6020,10 +6391,12 @@ class _WeatherForecastSheetState extends State<_WeatherForecastSheet> {
                 const SizedBox(width: 10),
                 Expanded(child: _MetricCard(
                   icon: '☀️',
-                  value: _uvIndexToday != null
-                      ? _uvIndexToday!.toStringAsFixed(0)
-                      : '—',
-                  label: tr('UV Index'))),
+                  value: _liveEnvironment?.uvIndex != null
+                      ? _liveEnvironment!.uvIndex!.toStringAsFixed(0)
+                      : (_uvIndexToday != null ? _uvIndexToday!.toStringAsFixed(0) : '—'),
+                  label: tr('UV Index'),
+                  onTap: _showLiveEnvironmentDetails,
+                )),
               ]),
               const SizedBox(height: 16),
 
@@ -6040,16 +6413,11 @@ class _WeatherForecastSheetState extends State<_WeatherForecastSheet> {
                 segments: const ['Hourly', 'Weekly', 'Monthly'],
                 selected: _forecastTab,
                 onChanged: (i) {
-                  // Hourly (0) and Monthly (2) are Premium-only; Weekly
-                  // (1) is available from Basic up — matching direct
-                  // instruction ("hourly...for premium, daily/weekly
-                  // for basic user"), with the day-by-day tab mapped to
-                  // "daily/weekly" since that's the closest match to
-                  // what this UI actually has.
+                  // Hourly and Monthly stay Premium; Weekly is on Free.
                   final code = i == 0 ? 'weather_hourly' : i == 2 ? 'weather_monthly' : null;
                   if (code != null && !SubscriptionService.isFeatureActive(code)) {
                     showUpgradeBottomSheet(context, featureCode: code,
-                        requiredPlan: kFeatureRequiredPlan[code] ?? 'premium');
+                        requiredPlan: paywallPlanCode(kFeatureRequiredPlan[code]));
                     return;
                   }
                   setState(() => _forecastTab = i);
@@ -6190,13 +6558,29 @@ class _WeatherForecastSheetState extends State<_WeatherForecastSheet> {
     );
   }
 
+  String _weatherCodeIcon(int code, {int? hour}) {
+    final night = hour != null && (hour < 6 || hour >= 19);
+    if (code == 0) return night ? '🌙' : '☀️';
+    if (code <= 3) return night ? '☁️' : '⛅';
+    if (code <= 49) return '🌫️';
+    if (code <= 59) return '🌦️';
+    if (code <= 69) return '🌧️';
+    if (code <= 79) return '❄️';
+    if (code <= 84) return '🌧️';
+    if (code <= 94) return '⛈️';
+    return '🌩️';
+  }
+
   Widget _buildHourlyStrip(List<_HourlyWeather> hours) {
     final display = hours.take(12).toList();
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       child: Row(children: display.map((h) => _forecastCard(
         top: h.hourLabel,
-        icon: h.rainPct < 30 ? '☀️' : h.rainPct < 60 ? '⛅' : '🌧️',
+        icon: _weatherCodeIcon(
+          h.weatherCode,
+          hour: DateTime.tryParse(h.time)?.toLocal().hour,
+        ),
         temp: '${h.tempC.round()}°C',
         sub: null, // rain % removed
       )).toList()),
@@ -6293,20 +6677,24 @@ class _WeatherForecastSheetState extends State<_WeatherForecastSheet> {
   }
 
   Widget _buildFallbackHourly() {
+    // Never synthesize future temperatures. If CropO hourly data is
+    // unavailable, show only the current CropO temperature already merged
+    // into WeatherData.
     final now = DateTime.now();
+    final hour = now.hour;
+    final suffix = hour >= 12 ? 'pm' : 'am';
+    final h12 = hour % 12 == 0 ? 12 : hour % 12;
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
-      child: Row(children: List.generate(8, (i) {
-        final hour = (now.hour + i) % 24;
-        final suffix = hour >= 12 ? 'pm' : 'am';
-        final h12 = hour % 12 == 0 ? 12 : hour % 12;
-        return _forecastCard(
-          top: '$h12$suffix',
-          icon: i == 0 ? '⛅' : i < 3 ? '☀️' : '⛅',
-          temp: '${(widget.weather.tempC - i * 0.3).round()}°C',
-          sub: '${(widget.weather.rainMmLastHour ?? 0) > 0 ? (10 + i * 2) : 2}%',
-        );
-      })),
+      child: Row(children: [_forecastCard(
+        top: '$h12$suffix',
+        icon: _weatherCodeIcon(
+          widget.weather.conditionCode == 800 ? 0 : 3,
+          hour: DateTime.now().hour,
+        ),
+        temp: '${(_liveCropOTempC ?? widget.weather.tempC).round()}°C',
+        sub: null,
+      )]),
     );
   }
 }
@@ -6461,12 +6849,14 @@ Future<String> _heroCardReverseGeocode(double lat, double lon) async {
 
 class _HeroWeatherCard extends StatefulWidget {
   final WeatherData weather;
+  final double? cropOTempC;
   final String plotName;
   final double? fieldLat;
   final double? fieldLon;
   const _HeroWeatherCard({
     required this.weather,
-    this.plotName = '',
+    this.cropOTempC,
+    this.plotName = '', 
     this.fieldLat,
     this.fieldLon,
   });
@@ -6610,7 +7000,7 @@ class _HeroWeatherCardState extends State<_HeroWeatherCard> {
               mainAxisAlignment: MainAxisAlignment.end,
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                Text('${weather.tempC.round()}${tr('°C')}',
+                Text('${(widget.cropOTempC ?? weather.tempC).round()}${tr('°C')}',
                     style: const TextStyle(
                         fontSize: 64, height: 1.0,
                         fontWeight: FontWeight.w800, color: Colors.white)),
@@ -6692,16 +7082,41 @@ class _BobbingIconState extends State<_BobbingIcon>
   }
 }
 
+class _LiveReadingRow extends StatelessWidget {
+  final String label;
+  final String value;
+  final IconData icon;
+  const _LiveReadingRow({required this.label, required this.value, required this.icon});
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 8),
+    child: Row(children: [
+      Container(width: 36, height: 36, decoration: BoxDecoration(color: const Color(0xFFE6F0FF), borderRadius: BorderRadius.circular(12)), child: Icon(icon, color: const Color(0xFF3979C9), size: 20)),
+      const SizedBox(width: 12),
+      Expanded(child: Text(label, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Color(0xFF475569)))),
+      const SizedBox(width: 8),
+      Flexible(child: Text(value, textAlign: TextAlign.right, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: Color(0xFF1F2937)))),
+    ]),
+  );
+}
+
 /// Compact glassmorphism metric card (white bg, soft shadow, rounded).
 class _MetricCard extends StatelessWidget {
   final String icon;
   final String value;
   final String label;
+  final VoidCallback? onTap;
   const _MetricCard({
-    required this.icon, required this.value, required this.label});
+    required this.icon, required this.value, required this.label, this.onTap});
   @override
   Widget build(BuildContext context) {
-    return Container(
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(20),
+        child: Container(
       padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 6),
       decoration: BoxDecoration(
         color: Colors.white.withOpacity(0.85),
@@ -6724,6 +7139,8 @@ class _MetricCard extends StatelessWidget {
                 fontSize: 12, fontWeight: FontWeight.w600,
                 color: Color(0xFF7C8798))),
       ]),
+        ),
+      ),
     );
   }
 }
@@ -6889,7 +7306,7 @@ class _EtGraphCard extends StatelessWidget {
                   final hh = v.toInt();
                   if (hh % 4 != 0) return const SizedBox.shrink();
                   return Padding(padding: const EdgeInsets.only(top: 4),
-                    child: Text('${hh}${tr('h')}', style: const TextStyle(fontSize: 12,
+                    child: Text('$hh${tr('h')}', style: const TextStyle(fontSize: 12,
                         color: Color(0xFF9CA3AF), fontWeight: FontWeight.w600)));
                 },
               )),
@@ -7629,7 +8046,7 @@ class _SubscriptionSummaryCard extends StatelessWidget {
 
     return GestureDetector(
       onTap: () => Navigator.of(context).push(MaterialPageRoute(
-          builder: (_) => const PaywallScreen())),
+          builder: (_) => const OffersScreen())),
       child: Container(
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
@@ -9113,8 +9530,8 @@ class _AlertPinState extends State<_AlertPin>
         animation: _bounce,
         builder: (_, __) => Transform.translate(
           offset: Offset(0, _bounce.value),
-          child: CustomPaint(
-            size: const Size(100, 130),
+          child: const CustomPaint(
+            size: Size(100, 130),
             painter: _DownArrowPainter(color: _color),
           ),
         ),
@@ -9259,19 +9676,41 @@ class _ExpandableFabState extends State<_ExpandableFab>
                           : Colors.white24,
                       width: 1.5),
                   label: widget.windEnabled
-                      ? '${context.findAncestorStateOfType<_DashboardScreenState>()?._weather?.windSpeedMs.toStringAsFixed(1) ?? '--'} m/s'
+                      ? (() {
+                          final weather = context
+                              .findAncestorStateOfType<_DashboardScreenState>()
+                              ?._weather;
+                          final speed = weather?.windSpeedMs.toStringAsFixed(1) ?? '--';
+                          final deg = weather?.windDeg ?? 270.0;
+                          const dirs = [
+                            'N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE',
+                            'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'
+                          ];
+                          // Meteorological wind direction is the direction the
+                          // wind comes FROM. The arrow should point where it
+                          // actually travels TO, i.e. 180° opposite.
+                          final from = dirs[(deg / 22.5).round() % 16];
+                          final to = dirs[((deg + 180) / 22.5).round() % 16];
+                          return '$speed m/s  $from → $to';
+                        })()
                       : 'WIND OFF',
                   labelColor: widget.windEnabled
                       ? Colors.white
                       : Colors.white54,
                   labelBg: Colors.black.withOpacity(0.6),
                   child: AnimatedRotation(
-                    turns: (widget.windEnabled
-                        ? (context
-                            .findAncestorStateOfType<_DashboardScreenState>()
-                            ?._weather?.windDeg ?? 270)
-                        : 270) / 360,
-                    duration: const Duration(milliseconds: 500),
+                    // windDeg is the direction the wind comes FROM; rotate the
+                    // flow arrow by 180° so it points in the direction it blows.
+                    turns: widget.windEnabled
+                        ? (((context
+                                    .findAncestorStateOfType<_DashboardScreenState>()
+                                    ?._weather?.windDeg ?? 270) +
+                                180) %
+                            360) /
+                        360
+                        : 270 / 360,
+                    duration: const Duration(milliseconds: 700),
+                    curve: Curves.easeInOut,
                     child: Icon(Icons.navigation_rounded,
                         color: widget.windEnabled
                             ? Colors.white
@@ -9372,20 +9811,66 @@ class _FabItem extends StatelessWidget {
           child: Center(child: child),
         ),
         const SizedBox(width: 8),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-          decoration: BoxDecoration(
-            color: labelBg ?? Colors.white.withOpacity(0.92),
-            borderRadius: BorderRadius.circular(10),
-            boxShadow: [BoxShadow(
-                color: Colors.black.withOpacity(0.12), blurRadius: 4)],
+        ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width < 420 ? 190 : 240),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(
+              color: labelBg ?? Colors.white.withOpacity(0.92),
+              borderRadius: BorderRadius.circular(10),
+              boxShadow: [BoxShadow(
+                  color: Colors.black.withOpacity(0.12), blurRadius: 4)],
+            ),
+            child: TX(label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                    fontSize: 12, fontWeight: FontWeight.w900,
+                    color: labelColor, letterSpacing: 0.5)),
           ),
-          child: TX(label,
-              style: TextStyle(
-                  fontSize: 12, fontWeight: FontWeight.w900,
-                  color: labelColor, letterSpacing: 0.5)),
         ),
       ]),
+    );
+  }
+}
+
+
+
+/// Keeps farmer-placed pins visually tied to their geographic anchor while
+/// zooming out.  FlutterMap positions the Marker itself from LatLng, and the
+/// child is scaled around its bottom tip so that tip never shifts away from
+/// that coordinate.
+class _ZoomAwareFieldMarker extends StatelessWidget {
+  final FieldMarker marker;
+  final VoidCallback onTap;
+
+  const _ZoomAwareFieldMarker({
+    required this.marker,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final zoom = MapCamera.of(context).zoom;
+
+    // Normal field view is around z18.5.  Over the next four zoom levels
+    // the pin progressively shrinks: 100% -> 75% -> 50% -> 25% -> gone.
+    // This prevents a large screen-sized pin from visually floating away
+    // from its real-world point when the satellite map is zoomed out.
+    const fullSizeZoom = 18.5;
+    const hideZoom = 14.5;
+    final scale = ((zoom - hideZoom) / (fullSizeZoom - hideZoom))
+        .clamp(0.0, 1.0);
+
+    if (scale <= 0.0) return const SizedBox.shrink();
+
+    return Transform.scale(
+      scale: scale,
+      alignment: Alignment.bottomCenter,
+      child: FieldMarkerPin(
+        type: marker.type,
+        onTap: onTap,
+      ),
     );
   }
 }
