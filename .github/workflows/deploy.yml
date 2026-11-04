@@ -41,55 +41,47 @@ jobs:
           mkdir -p $GITHUB_WORKSPACE/android
           echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 --decode > $GITHUB_WORKSPACE/android/keystore.jks
 
-      # ── 5. Inject ALL secrets into assets/.env ───────────────────────────────
-      #    Uses printf instead of sed — safe for keys containing special chars
-      - name: Inject API keys into assets/.env
-        env:
-          GEMINI_KEY:    ${{ secrets.GEMINI_API_KEY }}
-          WEATHER_KEY:   ${{ secrets.OPENWEATHER_API_KEY }}
-          AGMARKNET_KEY: ${{ secrets.AGMARKNET_API_KEY }}
-          PLACES_KEY:    ${{ secrets.GOOGLE_PLACES_API_KEY }}
-          ACCESS_TOKEN:  ${{ secrets.ACCESS_TOKEN }}
-          ENABLE_DOCS:   ${{ secrets.ENABLE_DOCS }}
-        run: |
-          # Admin/plot-layer APIs require Authorization: Bearer <ACCESS_TOKEN>.
-          # An empty secret ships a broken release that 401s on water/soil/etc.
-          if [ -z "${ACCESS_TOKEN// }" ]; then
-            echo "::error::GitHub secret ACCESS_TOKEN is empty. Set it in repo Settings → Secrets to the same value as backend ACCESS_TOKEN, then re-run deploy."
-            exit 1
-          fi
-          DOCS_FLAG="${ENABLE_DOCS:-true}"
-          echo "ACCESS_TOKEN present (length ${#ACCESS_TOKEN}); ENABLE_DOCS=${DOCS_FLAG}"
-          printf "GEMINI_API_KEY=%s\n"         "$GEMINI_KEY"    >  $GITHUB_WORKSPACE/assets/app.env
-          printf "OPENWEATHER_API_KEY=%s\n"    "$WEATHER_KEY"   >> $GITHUB_WORKSPACE/assets/app.env
-          printf "AGMARKNET_API_KEY=%s\n"      "$AGMARKNET_KEY" >> $GITHUB_WORKSPACE/assets/app.env
-          printf "GOOGLE_PLACES_API_KEY=%s\n"  "$PLACES_KEY"    >> $GITHUB_WORKSPACE/assets/app.env
-          printf "ACCESS_TOKEN=%s\n"           "$ACCESS_TOKEN"  >> $GITHUB_WORKSPACE/assets/app.env
-          printf "ENABLE_DOCS=%s\n"            "$DOCS_FLAG"     >> $GITHUB_WORKSPACE/assets/app.env
-          printf "API_BASE_URL=%s\n"           "https://cropeye-mobilebackend-production.up.railway.app" >> $GITHUB_WORKSPACE/assets/app.env
-          printf "PLOT_LAYER_BASE_URL=%s\n"    "https://cropoappapis.up.railway.app"  >> $GITHUB_WORKSPACE/assets/app.env
-          printf "SOIL_PARAM_API_URL=%s\n"     "https://cropoappapis.up.railway.app"  >> $GITHUB_WORKSPACE/assets/app.env
-          printf "NOTIFICATIONS_API_BASE_URL=%s\n" "https://cropeye-mobilebackend-production.up.railway.app" >> $GITHUB_WORKSPACE/assets/app.env
-          printf "FIELD_BOUNDARY_BASE_URL=%s\n" "https://cropeye-mobilebackend-production.up.railway.app" >> $GITHUB_WORKSPACE/assets/app.env
-          printf "HF_SCANNER_BASE_URL=%s\n"    "https://api.crop-o.com" >> $GITHUB_WORKSPACE/assets/app.env
-          printf "CHATBOT_URL=%s\n"            "https://planetdevm-mobile-chatbot.hf.space" >> $GITHUB_WORKSPACE/assets/app.env
-          echo "app.env written (values redacted):"
-          sed 's/=.*/=***/' "$GITHUB_WORKSPACE/assets/app.env"
-
-      # ── 6. Install dependencies ───────────────────────────────────────────────
+      # ── 5. Install dependencies ───────────────────────────────────────────────
       - name: Flutter pub get
         run: flutter pub get
 
-      # ── 7. Build release AAB ─────────────────────────────────────────────────
-      - name: Build App Bundle (AAB)
+      # ── 6. Build release AAB with secrets compiled in ─────────────────────────
+      - name: Build App Bundle (AAB) with secure secrets
         env:
           KEY_ALIAS:      ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD:   ${{ secrets.KEY_PASSWORD }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEYSTORE_PATH:  ${{ github.workspace }}/android/keystore.jks
-        run: flutter build appbundle --release --build-number=${{ github.run_number }}
+          # API Keys
+          GEMINI_KEY:    ${{ secrets.GEMINI_API_KEY }}
+          WEATHER_KEY:   ${{ secrets.OPENWEATHER_API_KEY }}
+          AGMARKNET_KEY: ${{ secrets.AGMARKNET_API_KEY }}
+          PLACES_KEY:    ${{ secrets.GOOGLE_PLACES_API_KEY }}
+          ACCESS_TOKEN:  ${{ secrets.ACCESS_TOKEN }}
+          SARVAM_KEY:    ${{ secrets.SARVAM_API_KEY }}
+          GOOGLE_TTS_KEY: ${{ secrets.GOOGLE_TTS_API_KEY }}
+        run: |
+          # Validate critical secret
+          if [ -z "${ACCESS_TOKEN// }" ]; then
+            echo "::error::GitHub secret ACCESS_TOKEN is empty. Set it in repo Settings → Secrets."
+            exit 1
+          fi
+          echo "✅ ACCESS_TOKEN present (length ${#ACCESS_TOKEN})"
+          
+          # Build AAB with secrets compiled into binary (NOT in assets/app.env file)
+          flutter build appbundle --release \
+            --build-number=${{ github.run_number }} \
+            --dart-define=GEMINI_API_KEY="$GEMINI_KEY" \
+            --dart-define=OPENWEATHER_API_KEY="$WEATHER_KEY" \
+            --dart-define=AGMARKNET_API_KEY="$AGMARKNET_KEY" \
+            --dart-define=GOOGLE_PLACES_API_KEY="$PLACES_KEY" \
+            --dart-define=ACCESS_TOKEN="$ACCESS_TOKEN" \
+            --dart-define=SARVAM_API_KEY="$SARVAM_KEY" \
+            --dart-define=GOOGLE_TTS_API_KEY="$GOOGLE_TTS_KEY" \
+            --obfuscate \
+            --split-debug-info=build/debug-info
 
-      # ── 8. Deploy to Google Play (alpha track) ────────────────────────────────
+      # ── 7. Deploy to Google Play (production track) ────────────────────────────
       - name: Deploy to Google Play
         uses: r0adkll/upload-google-play@v1
         with:
