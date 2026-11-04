@@ -6,6 +6,7 @@ import '../constants/app_constants.dart';
 import '../constants/crop_data.dart';
 import '../services/api_service.dart';
 import '../widgets/common_widgets.dart';
+import '../widgets/cropo_registering_overlay.dart';
 import '../widgets/photo_picker_field.dart';
 import 'map_plot_screen.dart';
 import 'face_auth_screen.dart';
@@ -251,26 +252,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
           onComplete: _loading ? (_, __) {} : _onMapDone,
           onBack: () => setState(() => _showMap = false),
         ),
-        if (_loading)
-          Positioned.fill(
-            child: Container(
-              color: Colors.black.withOpacity(0.55),
-              child: Center(
-                child: Container(
-                  margin: const EdgeInsets.symmetric(horizontal: 36),
-                  padding: const EdgeInsets.all(24),
-                  decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
-                  child: Column(mainAxisSize: MainAxisSize.min, children: [
-                    const CircularProgressIndicator(color: AppColors.primary),
-                    const SizedBox(height: 16),
-                    TX(tr('Creating your account and farm profile…'),
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-                  ]),
-                ),
-              ),
-            ),
-          ),
+        if (_loading) const CropORegisteringOverlay(),
       ]);
     }
 
