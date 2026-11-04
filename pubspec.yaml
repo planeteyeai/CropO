@@ -61,7 +61,6 @@ flutter_launcher_icons:
 flutter:
   uses-material-design: true
   assets:
-    - assets/app.env
     - assets/app.env.example
     - assets/audio/festival_crackers.wav
     - assets/data/micronutrient_schedule.json

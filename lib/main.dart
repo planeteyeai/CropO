@@ -6,7 +6,6 @@ import 'dart:ui' show ImageFilter;
 import 'dart:developer' as dev;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'firebase_options.dart';
@@ -87,7 +86,7 @@ Future<void> main() async {
     dev.log('Firebase.initializeApp failed (platform not configured?): $e');
   }
 
-  await dotenv.load(fileName: 'assets/app.env', isOptional: true);
+  // Secrets now loaded via --dart-define at compile time (not from assets/app.env)
   // Length only — never log the raw ACCESS_TOKEN. Empty => Admin APIs 401.
   final gateLen = AppEnv.accessToken.length;
   dev.log(
