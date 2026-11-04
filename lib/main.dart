@@ -10,6 +10,7 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'firebase_options.dart';
+import 'config/app_env.dart';
 import 'constants/app_constants.dart';
 import 'screens/onboarding_screen.dart';
 import 'screens/registration_screen.dart';
@@ -87,6 +88,13 @@ Future<void> main() async {
   }
 
   await dotenv.load(fileName: 'assets/app.env', isOptional: true);
+  // Length only — never log the raw ACCESS_TOKEN. Empty => Admin APIs 401.
+  final gateLen = AppEnv.accessToken.length;
+  dev.log(
+    gateLen > 0
+        ? 'Admin ACCESS_TOKEN loaded (length $gateLen)'
+        : 'Admin ACCESS_TOKEN MISSING — plot-layer/water/soil calls will 401',
+  );
   SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   SystemChrome.setSystemUIOverlayStyle(const SystemUiOverlayStyle(
     statusBarColor: Colors.transparent,

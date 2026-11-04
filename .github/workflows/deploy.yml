@@ -51,6 +51,13 @@ jobs:
           PLACES_KEY:    ${{ secrets.GOOGLE_PLACES_API_KEY }}
           ACCESS_TOKEN:  ${{ secrets.ACCESS_TOKEN }}
         run: |
+          # Admin/plot-layer APIs require Authorization: Bearer <ACCESS_TOKEN>.
+          # An empty secret ships a broken release that 401s on water/soil/etc.
+          if [ -z "${ACCESS_TOKEN// }" ]; then
+            echo "::error::GitHub secret ACCESS_TOKEN is empty. Set it in repo Settings → Secrets to the same value as backend ACCESS_TOKEN, then re-run deploy."
+            exit 1
+          fi
+          echo "ACCESS_TOKEN present (length ${#ACCESS_TOKEN})"
           printf "GEMINI_API_KEY=%s\n"         "$GEMINI_KEY"    >  $GITHUB_WORKSPACE/assets/app.env
           printf "OPENWEATHER_API_KEY=%s\n"    "$WEATHER_KEY"   >> $GITHUB_WORKSPACE/assets/app.env
           printf "AGMARKNET_API_KEY=%s\n"      "$AGMARKNET_KEY" >> $GITHUB_WORKSPACE/assets/app.env
@@ -86,6 +93,6 @@ jobs:
           serviceAccountJsonPlainText: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
           packageName: com.cropeye.app
           releaseFiles: build/app/outputs/bundle/release/app-release.aab
-          track: production
+          tracks: production
           status: completed
           inAppUpdatePriority: 2
