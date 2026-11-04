@@ -50,6 +50,7 @@ jobs:
           AGMARKNET_KEY: ${{ secrets.AGMARKNET_API_KEY }}
           PLACES_KEY:    ${{ secrets.GOOGLE_PLACES_API_KEY }}
           ACCESS_TOKEN:  ${{ secrets.ACCESS_TOKEN }}
+          ENABLE_DOCS:   ${{ secrets.ENABLE_DOCS }}
         run: |
           # Admin/plot-layer APIs require Authorization: Bearer <ACCESS_TOKEN>.
           # An empty secret ships a broken release that 401s on water/soil/etc.
@@ -57,12 +58,14 @@ jobs:
             echo "::error::GitHub secret ACCESS_TOKEN is empty. Set it in repo Settings → Secrets to the same value as backend ACCESS_TOKEN, then re-run deploy."
             exit 1
           fi
-          echo "ACCESS_TOKEN present (length ${#ACCESS_TOKEN})"
+          DOCS_FLAG="${ENABLE_DOCS:-true}"
+          echo "ACCESS_TOKEN present (length ${#ACCESS_TOKEN}); ENABLE_DOCS=${DOCS_FLAG}"
           printf "GEMINI_API_KEY=%s\n"         "$GEMINI_KEY"    >  $GITHUB_WORKSPACE/assets/app.env
           printf "OPENWEATHER_API_KEY=%s\n"    "$WEATHER_KEY"   >> $GITHUB_WORKSPACE/assets/app.env
           printf "AGMARKNET_API_KEY=%s\n"      "$AGMARKNET_KEY" >> $GITHUB_WORKSPACE/assets/app.env
           printf "GOOGLE_PLACES_API_KEY=%s\n"  "$PLACES_KEY"    >> $GITHUB_WORKSPACE/assets/app.env
           printf "ACCESS_TOKEN=%s\n"           "$ACCESS_TOKEN"  >> $GITHUB_WORKSPACE/assets/app.env
+          printf "ENABLE_DOCS=%s\n"            "$DOCS_FLAG"     >> $GITHUB_WORKSPACE/assets/app.env
           printf "API_BASE_URL=%s\n"           "https://cropeye-mobilebackend-production.up.railway.app" >> $GITHUB_WORKSPACE/assets/app.env
           printf "PLOT_LAYER_BASE_URL=%s\n"    "https://cropoappapis.up.railway.app"  >> $GITHUB_WORKSPACE/assets/app.env
           printf "SOIL_PARAM_API_URL=%s\n"     "https://cropoappapis.up.railway.app"  >> $GITHUB_WORKSPACE/assets/app.env
