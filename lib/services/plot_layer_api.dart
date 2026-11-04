@@ -96,7 +96,8 @@ class HotspotDetector {
   /// red-channel value (risk heatmaps encode risk as red intensity).
   static Future<_BestPixel?> _scanTile(
       String url, int tileX, int tileY, int zoom) async {
-    final resp = await http.get(Uri.parse(url))
+    final resp = await http
+        .get(Uri.parse(url), headers: AppEnv.adminApiAuthHeaders())
         .timeout(const Duration(seconds: 10));
     if (resp.statusCode != 200) return null;
 

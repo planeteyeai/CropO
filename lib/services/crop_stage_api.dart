@@ -241,7 +241,7 @@ class CropStageApi {
       final scheduleUri = Uri.parse('$baseUrl/grapes-schedule/$plot');
       dev.log('► GRAPES SCHEDULE GET $scheduleUri');
       final r = await http
-          .get(scheduleUri, headers: const {'accept': 'application/json'})
+          .get(scheduleUri, headers: AppEnv.adminApiAuthHeaders(baseUrl))
           .timeout(const Duration(seconds: 20));
       dev.log('◄ GRAPES SCHEDULE ${r.statusCode}  ${r.body}');
       if (r.statusCode == 200) {
@@ -275,7 +275,7 @@ class CropStageApi {
     http.Response r;
     try {
       r = await http
-          .get(uri, headers: const {'accept': 'application/json'})
+          .get(uri, headers: AppEnv.adminApiAuthHeaders(baseUrl))
           .timeout(const Duration(seconds: 30));
     } on TimeoutException {
       dev.log('◄ GRAPES STAGES timed out');

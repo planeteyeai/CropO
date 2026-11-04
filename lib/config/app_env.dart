@@ -83,8 +83,9 @@ class AppEnv {
       _webSafeApi(_trimmed('API_BASE_URL') ?? _defaultApi);
 
   /// Shared app gate from `ACCESS_TOKEN` in assets/app.env.
-  /// This is not a farmer login JWT — it only blocks casual unauthenticated
-  /// hits. Anyone can extract it from the app bundle.
+  /// Not a farmer login JWT. Same value as backend `ACCESS_TOKEN`.
+  /// Used as `Authorization: Bearer …` on CropEye Admin / plot-layer hosts
+  /// (`PLOT_LAYER_BASE_URL`, soil, water, recommendations). Keep out of git.
   static String get accessToken => _trimmed('ACCESS_TOKEN') ?? '';
 
   /// Mirrors backend `ENABLE_DOCS`. The Flutter client does not serve Swagger;
@@ -94,20 +95,37 @@ class AppEnv {
     return v == '1' || v == 'true' || v == 'yes' || v == 'on';
   }
 
-  /// Auth headers for the farmer Django API.
+  /// Auth headers for the farmer Django API (`API_BASE_URL`).
   ///
   /// [Authorization] is only the logged-in farmer JWT. Never put
-  /// [accessToken] (`ACCESS_TOKEN` from app.env) in Bearer — Django
-  /// SimpleJWT then returns "Given token not valid for any token type"
-  /// on login and other unauthenticated calls.
+  /// [accessToken] in Bearer here — Django SimpleJWT then returns
+  /// "Given token not valid for any token type" on login.
   ///
-  /// The shared gate is sent as [X-Access-Token] when set.
+  /// The shared gate is still sent as [X-Access-Token] when set (farmer
+  /// host gate). Admin / plot-layer hosts use [adminApiAuthHeaders] instead.
   static Map<String, String> farmerApiAuthHeaders({String? farmerJwt}) {
     final farmer = farmerJwt?.trim() ?? '';
     final gate = accessToken;
     return {
       if (farmer.isNotEmpty) 'Authorization': 'Bearer $farmer',
       if (gate.isNotEmpty) 'X-Access-Token': gate,
+    };
+  }
+
+  /// Auth headers for CropEye Admin / hosted plot-layer APIs
+  /// (`plotLayerBaseUrl`, soil NPK, water-remain, recommendations, tiles).
+  ///
+  /// After farmer login, these hosts still authorize with the static
+  /// [accessToken], not the farmer JWT:
+  /// `Authorization: Bearer <ACCESS_TOKEN>`.
+  static Map<String, String> adminApiAuthHeaders([String? url]) {
+    final target = url ?? plotLayerBaseUrl;
+    final gate = accessToken;
+    return {
+      'Accept': 'application/json',
+      'Content-Type': 'application/json',
+      if (gate.isNotEmpty) 'Authorization': 'Bearer $gate',
+      if (isNgrokUrl(target)) 'ngrok-skip-browser-warning': 'true',
     };
   }
 
@@ -179,14 +197,10 @@ class AppEnv {
     return host.contains('ngrok');
   }
 
-  /// JSON Accept header plus the ngrok interstitial skip when needed.
-  static Map<String, String> jsonHeaders([String? url]) {
-    final target = url ?? plotLayerBaseUrl;
-    return {
-      'Accept': 'application/json',
-      if (isNgrokUrl(target)) 'ngrok-skip-browser-warning': 'true',
-    };
-  }
+  /// Headers for Admin / plot-layer HTTP calls (includes Bearer ACCESS_TOKEN).
+  /// Prefer [adminApiAuthHeaders]; this alias keeps existing call sites working.
+  static Map<String, String> jsonHeaders([String? url]) =>
+      adminApiAuthHeaders(url);
 
   /// AI Scan (plant health) backend — a separate service from the
   /// PLOT_LAYER_BASE_URL / Railway APIs used everywhere else. Confirmed
