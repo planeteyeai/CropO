@@ -45,16 +45,17 @@ class _ChatbotScreenState extends State<ChatbotScreen>
         vsync: this, duration: const Duration(milliseconds: 600))
       ..repeat(reverse: true);
 
-    // Welcome message
+    // Welcome message — keep brand "CropO" outside tr() so translation
+    // cache cannot resurrect the old CropEye name.
     _messages.add(_ChatMessage(
-      text: tr('🌾 नमस्ते! I\'m your CropO Assistant.\n\n'
-          'I can help you with:\n'
-          '• Field water & irrigation analysis\n'
-          '• Crop health & NDVI data\n'
-          '• Soil nutrients & fertilizer advice\n'
-          '• Pest risk & weather info\n'
-          '• How to use any feature in the app\n\n'
-          'Ask me anything in English, Hindi, Marathi or Kannada! 🙏'),
+      text: '🌾 ${tr('नमस्ते!')} I\'m your CropO Assistant.\n\n'
+          '${tr('I can help you with:')}\n'
+          '• ${tr('Field water & irrigation analysis')}\n'
+          '• ${tr('Crop health & NDVI data')}\n'
+          '• ${tr('Soil nutrients & fertilizer advice')}\n'
+          '• ${tr('Pest risk & weather info')}\n'
+          '• ${tr('How to use any feature in the app')}\n\n'
+          '${tr('Ask me anything in English, Hindi, Marathi or Kannada!')} 🙏',
       isUser: false,
       timestamp: DateTime.now(),
     ));
@@ -309,7 +310,8 @@ class _ChatbotScreenState extends State<ChatbotScreen>
               Expanded(child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const TX('CropO Assistant',
+                  // Plain Text — brand must not go through Translator.
+                  const Text('CropO Assistant',
                       style: TextStyle(color: Colors.white,
                           fontWeight: FontWeight.w900, fontSize: 16)),
                   TX(widget.field.name,

@@ -53,7 +53,8 @@ class Translator extends ChangeNotifier {
   Translator._();
   static final Translator instance = Translator._();
 
-  static const _cacheKey = 'gemini_translation_cache_v1';
+  // v2: invalidate caches that still contained old "CropEye" brand strings.
+  static const _cacheKey = 'gemini_translation_cache_v2';
   static const _flushDelay = Duration(milliseconds: 450);
   static const _maxBatchSize = 60;
   static const _maxEntriesPerLanguage = 800;
@@ -77,14 +78,26 @@ class Translator extends ChangeNotifier {
     appLocale.addListener(_onLocaleChanged);
     try {
       final prefs = await SharedPreferences.getInstance();
+      // Drop the old v1 cache so leftover CropEye branding cannot resurface.
+      await prefs.remove('gemini_translation_cache_v1');
       final raw = prefs.getString(_cacheKey);
       if (raw != null && raw.isNotEmpty) {
         final decoded = jsonDecode(raw) as Map<String, dynamic>;
         decoded.forEach((lang, map) {
           if (map is Map) {
-            _cache[lang] = map.map(
-              (k, v) => MapEntry(k.toString(), v.toString()),
-            );
+            final cleaned = <String, String>{};
+            map.forEach((k, v) {
+              final key = k.toString();
+              final val = v.toString();
+              if (key.contains('CropEye') ||
+                  key.contains('cropeye') ||
+                  val.contains('CropEye') ||
+                  val.contains('cropeye')) {
+                return;
+              }
+              cleaned[key] = val;
+            });
+            _cache[lang] = cleaned;
           }
         });
       }
@@ -115,28 +128,38 @@ class Translator extends ChangeNotifier {
     final trimmed = source.trim();
     if (trimmed.isEmpty) return source;
 
+    // Never let translations rewrite the product name back to CropEye.
+    final scrubbed = source
+        .replaceAll('CropEye', 'CropO')
+        .replaceAll('CROPEYE', 'CROPO')
+        .replaceAll('cropeye', 'cropo');
+
     final lang = languageCode;
-    if (lang == 'en') return source;
+    if (lang == 'en') return scrubbed;
 
     // Nothing to TRANSLATE if there's no letter in it at all (pure
     // numbers, percentages, units, currency, counts like "9+") — but the
     // digits themselves still get converted to the native numeral set
     // below. Skips wasted Gemini calls on values with unbounded
     // cardinality that carry no language content anyway.
-    if (!_hasLetter(trimmed)) return _convertDigits(source, lang);
+    if (!_hasLetter(trimmed)) return _convertDigits(scrubbed, lang);
 
     final langCache = _cache[lang];
-    final cached = langCache?[source];
+    final cached = langCache?[scrubbed];
     if (cached != null) {
-      _touch(langCache!, source, cached);
-      return _convertDigits(cached, lang);
+      final safe = cached
+          .replaceAll('CropEye', 'CropO')
+          .replaceAll('CROPEYE', 'CROPO')
+          .replaceAll('cropeye', 'cropo');
+      _touch(langCache!, scrubbed, safe);
+      return _convertDigits(safe, lang);
     }
 
-    if (!_pending.contains(source) && !_inFlight.contains(source)) {
-      _pending.add(source);
+    if (!_pending.contains(scrubbed) && !_inFlight.contains(scrubbed)) {
+      _pending.add(scrubbed);
       _scheduleFlush();
     }
-    return _convertDigits(source, lang);
+    return _convertDigits(scrubbed, lang);
   }
 
   /// Native digit sets for each supported language. Not every language
