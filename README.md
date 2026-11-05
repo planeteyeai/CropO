@@ -1,6 +1,6 @@
-# CropEye Flutter App — Complete Edition
+# CropO Flutter App — Complete Edition
 
-A pixel-perfect Flutter conversion of the CropEye Google AI Studio design.
+A pixel-perfect Flutter conversion of the CropO Google AI Studio design.
 
 ## 📱 Screens Included
 

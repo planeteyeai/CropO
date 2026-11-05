@@ -8,7 +8,7 @@ import 'paywall_screen.dart';
 
 import '../widgets/tx.dart';
 // ═══════════════════════════════════════════════════════════════════════════
-//  CROPEYE CHATBOT SCREEN
+//  CROPO CHATBOT SCREEN
 //  Connects to FastAPI /api/v1/chat endpoint
 //  Supports English, Hindi, Marathi, Kannada
 // ═══════════════════════════════════════════════════════════════════════════
@@ -47,7 +47,7 @@ class _ChatbotScreenState extends State<ChatbotScreen>
 
     // Welcome message
     _messages.add(_ChatMessage(
-      text: tr('🌾 नमस्ते! I\'m your CropEye Assistant.\n\n'
+      text: tr('🌾 नमस्ते! I\'m your CropO Assistant.\n\n'
           'I can help you with:\n'
           '• Field water & irrigation analysis\n'
           '• Crop health & NDVI data\n'
@@ -309,7 +309,7 @@ class _ChatbotScreenState extends State<ChatbotScreen>
               Expanded(child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const TX('CropEye Assistant',
+                  const TX('CropO Assistant',
                       style: TextStyle(color: Colors.white,
                           fontWeight: FontWeight.w900, fontSize: 16)),
                   TX(widget.field.name,

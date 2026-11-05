@@ -11,7 +11,7 @@ import 'package:cropo/main.dart';
 
 void main() {
   testWidgets('CropO app builds', (WidgetTester tester) async {
-    await tester.pumpWidget(const CropEyeApp());
+    await tester.pumpWidget(const CropOApp());
     await tester.pump();
     expect(find.byType(MaterialApp), findsOneWidget);
   });

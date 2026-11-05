@@ -63,7 +63,7 @@ class AppEnv {
 
   /// Shared app gate from `ACCESS_TOKEN` in assets/app.env.
   /// Not a farmer login JWT. Same value as backend `ACCESS_TOKEN`.
-  /// Used as `Authorization: Bearer …` on CropEye Admin / plot-layer hosts
+  /// Used as `Authorization: Bearer …` on CropO Admin / plot-layer hosts
   /// (`PLOT_LAYER_BASE_URL`, soil, water, recommendations). Keep out of git.
   static const String accessToken = String.fromEnvironment('ACCESS_TOKEN', defaultValue: '');
 
@@ -92,7 +92,7 @@ class AppEnv {
     };
   }
 
-  /// Auth headers for CropEye Admin / hosted plot-layer APIs
+  /// Auth headers for CropO Admin / hosted plot-layer APIs
   /// (`plotLayerBaseUrl`, soil NPK, water-remain, recommendations, tiles).
   ///
   /// After farmer login, these hosts still authorize with the static

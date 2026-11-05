@@ -9,7 +9,7 @@ import '../config/app_env.dart';
 //  public, no-auth endpoint (any role — farmer, warehouse, transporter,
 //  wholesaler, or a QR-scanning consumer — can look up any batch).
 //
-//  This mirrors the on-chain BatchStatus enum from CropEyeSupplyChain.sol
+//  This mirrors the on-chain BatchStatus enum from CropOSupplyChain.sol
 //  exactly (0-9), so the tracking UI's stepper reflects the real
 //  immutable ledger state, not a guess.
 // ═══════════════════════════════════════════════════════════════════════════

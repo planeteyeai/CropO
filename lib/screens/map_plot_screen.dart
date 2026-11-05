@@ -124,7 +124,7 @@ class _NominatimService {
     });
     try {
       final res = await http
-          .get(uri, headers: {'User-Agent': 'CropEyeApp/1.0'})
+          .get(uri, headers: {'User-Agent': 'CropOApp/1.0'})
           .timeout(const Duration(seconds: 8));
       if (res.statusCode != 200) return [];
       final list = jsonDecode(res.body) as List<dynamic>;
@@ -148,7 +148,7 @@ class _NominatimService {
     });
     try {
       final res = await http
-          .get(uri, headers: {'User-Agent': 'CropEyeApp/1.0'})
+          .get(uri, headers: {'User-Agent': 'CropOApp/1.0'})
           .timeout(const Duration(seconds: 8));
       if (res.statusCode != 200) return null;
       final j = jsonDecode(res.body) as Map<String, dynamic>;

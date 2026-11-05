@@ -21,7 +21,7 @@ import '../widgets/tx.dart';
 //    • Voice input (speech_to_text) — ask questions verbally
 //    • Language switcher: English / Hindi / Marathi / Kannada
 //    • Chat history with animated messages
-//    • CropEye-branded dark UI matching the React app aesthetic
+//    • CropO-branded dark UI matching the React app aesthetic
 // ═══════════════════════════════════════════════════════════════════════════
 
 class ScreenSharePanel extends StatefulWidget {
@@ -85,7 +85,7 @@ class _ScreenSharePanelState extends State<ScreenSharePanel>
     _initSpeech();
 
     // Welcome message
-    _addMsg('🌾 CropEye Vision is ready.\n\n'
+    _addMsg('🌾 CropO Vision is ready.\n\n'
         'Point your camera at your field and tap **Analyse** for instant CropO insights.\n'
         'Or turn on **Auto-Explain** for continuous monitoring.\n\n'
         'You can also speak your question in English, Hindi, Marathi or Kannada.',
@@ -380,7 +380,7 @@ class _ScreenSharePanelState extends State<ScreenSharePanel>
         const SizedBox(width: 12),
         // Title
         Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const TX('CropEye Vision',
+          const TX('CropO Vision',
               style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900,
                   color: Colors.white, letterSpacing: 0.3)),
           Text('${tr('CropO · ')}${widget.field.name}',
@@ -620,7 +620,7 @@ class _ScreenSharePanelState extends State<ScreenSharePanel>
                   color: const Color(0xFF00BCD4).withOpacity(0.2))),
         ),
         child: const Row(children: [
-          TX('CropEye Expert',
+          TX('CropO Expert',
               style: TextStyle(fontSize: 13, fontWeight: FontWeight.w900,
                   color: Color(0xFF00BCD4), letterSpacing: 0.5)),
           Spacer(),

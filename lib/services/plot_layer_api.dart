@@ -399,7 +399,7 @@ class SoilMoistureResult {
       stack.isEmpty ? 0.0 : stack.map((d) => d.soilMoisture).reduce((a, b) => a + b) / stack.length;
 }
 
-/// Railway CropEye analysis APIs → GeoJSON FeatureCollection with `tile_url`
+/// Railway CropO analysis APIs → GeoJSON FeatureCollection with `tile_url`
 /// on the first feature's properties.
 class PlotLayerApi {
   static String get baseUrl => AppEnv.plotLayerBaseUrl;

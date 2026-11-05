@@ -33,12 +33,12 @@
         <string>UIInterfaceOrientationPortrait</string>
     </array>
     <key>NSLocationWhenInUseUsageDescription</key>
-    <string>CropEye needs your location to show your farm on the map.</string>
+    <string>CropO needs your location to show your farm on the map.</string>
     <key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-    <string>CropEye needs your location to show your farm on the map.</string>
+    <string>CropO needs your location to show your farm on the map.</string>
     <key>NSMicrophoneUsageDescription</key>
-    <string>CropEye uses the microphone for voice commands in the AI assistant.</string>
+    <string>CropO uses the microphone for voice commands in the AI assistant.</string>
     <key>NSSpeechRecognitionUsageDescription</key>
-    <string>CropEye uses speech recognition for voice commands in the AI assistant.</string>
+    <string>CropO uses speech recognition for voice commands in the AI assistant.</string>
 </dict>
 </plist>

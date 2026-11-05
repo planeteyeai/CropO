@@ -458,7 +458,7 @@ class _ChatTabState extends State<_ChatTab> {
   void initState() {
     super.initState();
     _speech.initialize();
-    _addMsg('🌾 नमस्ते! I\'m your CropEye field assistant.\n'
+    _addMsg('🌾 नमस्ते! I\'m your CropO field assistant.\n'
         'Ask me anything about ${widget.field.name} '
         '(${widget.field.crop}) in English, Hindi, Marathi or Kannada.',
         isUser: false);

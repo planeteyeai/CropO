@@ -107,7 +107,7 @@ Future<void> main() async {
   // persisted above, and start listening for future language changes.
   await Translator.instance.init();
 
-  runApp(const CropEyeApp());
+  runApp(const CropOApp());
 
   // Defer heavy notification setup so first frame paints quickly on mobile.
   unawaited(_initNotifications());
@@ -122,8 +122,8 @@ Future<void> _initNotifications() async {
   }
 }
 
-class CropEyeApp extends StatelessWidget {
-  const CropEyeApp({super.key});
+class CropOApp extends StatelessWidget {
+  const CropOApp({super.key});
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<Locale>(
     valueListenable: appLocale,

@@ -144,7 +144,7 @@ class StreakService {
     if (daysMissed == 1) {
       messages = [
         '🌿 Your farm misses you! Come check on your crops before the day ends.',
-        '🔥 Don\'t break your streak! Open CropEye today to keep it alive.',
+        '🔥 Don\'t break your streak! Open CropO today to keep it alive.',
         '🌾 Your fields are waiting. One tap keeps your $currentStreak-day streak going!',
         '👀 Quick check on your farm? Your streak resets at midnight!',
         '🚜 Your crops are growing — are you watching? Check in now!',
@@ -152,7 +152,7 @@ class StreakService {
     } else if (daysMissed == 2) {
       messages = [
         '😟 You\'ve missed 2 days! Your streak is gone, but you can start fresh today.',
-        '🌱 A new streak starts with one visit. Your farm needs you — open CropEye!',
+        '🌱 A new streak starts with one visit. Your farm needs you — open CropO!',
         '🌧️ 2 days away from your fields? Come back and build that streak again!',
         '🪴 Crops don\'t wait. Your streak reset — let\'s build a new one today!',
         '📉 2-day absence detected. Jump back in — your fields are depending on you!',
@@ -167,10 +167,10 @@ class StreakService {
       ];
     } else {
       messages = [
-        '🚨 $daysMissed days since your last visit! Your farm needs attention — open CropEye now.',
+        '🚨 $daysMissed days since your last visit! Your farm needs attention — open CropO now.',
         '😮 Wow, $daysMissed days away? Your crops can\'t wait any longer. Come back!',
         '🌾 $daysMissed days missed! A lot can change on a farm. Check in before it\'s too late.',
-        '⚡ Big comeback time! $daysMissed days away — open CropEye and start a new streak!',
+        '⚡ Big comeback time! $daysMissed days away — open CropO and start a new streak!',
         '🌱 The farm never sleeps. $daysMissed days have passed — your crops need a check-up!',
       ];
     }

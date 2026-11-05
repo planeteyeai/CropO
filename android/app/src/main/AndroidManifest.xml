@@ -75,7 +75,7 @@
             android:resource="@color/notification_accent"/>
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_channel_id"
-            android:value="cropeye_farm_alerts"/>
+            android:value="cropo_farm_alerts"/>
     </application>
 
     <queries>

@@ -44,7 +44,7 @@ Future<String> _reverseGeocode(double lat, double lng) async {
     final uri = Uri.parse('https://nominatim.openstreetmap.org/reverse').replace(
       queryParameters: {'lat': lat.toString(), 'lon': lng.toString(), 'format': 'json'},
     );
-    final res = await http.get(uri, headers: {'User-Agent': 'CropEyeApp/1.0'})
+    final res = await http.get(uri, headers: {'User-Agent': 'CropOApp/1.0'})
         .timeout(const Duration(seconds: 6));
     if (res.statusCode == 200) {
       final data = jsonDecode(res.body) as Map<String, dynamic>;

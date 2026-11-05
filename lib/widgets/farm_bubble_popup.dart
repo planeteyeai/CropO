@@ -15,7 +15,7 @@ import 'tx.dart';
 
 // ─── Source enum ─────────────────────────────────────────────────────────────
 /// Which UI element the bubble tail points toward.
-/// Position constants tuned to CropEye dashboard layout.
+/// Position constants tuned to CropO dashboard layout.
 enum BubbleSource {
   market, // top marquee bar       → below bar, top-left
   weather, // active field badge    → below badge, left side

@@ -73,7 +73,7 @@ class NotificationService {
   StreamSubscription<String>? _tokenRefreshSubscription;
   StreamSubscription<RemoteMessage>? _foregroundMessageSubscription;
 
-  static const _chRemote = 'cropeye_farm_alerts';
+  static const _chRemote = 'cropo_farm_alerts';
 
   static const _kFcmTokenKey = 'fcm_device_token';
 
