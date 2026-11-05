@@ -38,7 +38,7 @@ class CropJourneyService {
       body = null;
     }
     if (r.statusCode < 200 || r.statusCode >= 300) {
-      String message = 'Request failed (HTTP ${r.statusCode}).';
+      String message = 'Request failed. Please try again.';
       final backendMessage = body is Map
           ? (body['error'] ?? body['message'] ?? body['detail'])
                 ?.toString()
