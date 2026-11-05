@@ -989,7 +989,7 @@ class _WSDashboardState extends State<_WSDashboard>
 
   Widget _paymentOverview() {
     final known = _orders.where((o) => o.containsKey('payment_status') || o.containsKey('paid_amount') || o.containsKey('amount_due')).toList();
-    if (known.isEmpty) return Container(padding: const EdgeInsets.all(14), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14)), child: const Text('Payment details are not yet included in the order API response. No payment values are estimated or fabricated.', style: TextStyle(color: Color(0xFF78909C))));
+    if (known.isEmpty) return Container(padding: const EdgeInsets.all(14), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14)), child: const Text('Payment details are not available for this order yet.', style: TextStyle(color: Color(0xFF78909C))));
     final paidAmount = known.fold<double>(0, (sum, o) => sum + (double.tryParse('${o['paid_amount'] ?? 0}') ?? 0));
     final dueAmount = known.fold<double>(0, (sum, o) => sum + (double.tryParse('${o['amount_due'] ?? 0}') ?? 0));
     return Container(padding: const EdgeInsets.all(14), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14)), child: Row(children: [Expanded(child: _info('Paid', '₹${paidAmount.toStringAsFixed(2)}', '✅')), Expanded(child: _info('Due', '₹${dueAmount.toStringAsFixed(2)}', '🧾'))]));
@@ -1018,7 +1018,7 @@ class _WSDashboardState extends State<_WSDashboard>
       )),
       Expanded(child: _showWarehouseLots
         ? (_loadI ? const Center(child: CircularProgressIndicator()) : _inventoryError != null && _inventory.isEmpty ? _loadError(_inventoryError!, _fetchInventory) : lots.isEmpty ? _empty('No matching warehouse stock', '🏬', 'Try another crop or refresh inventory. The backend inventory endpoint must return current available lots.') : RefreshIndicator(color: const Color(0xFFE65100), onRefresh: _fetchInventory, child: ListView(padding: const EdgeInsets.all(16), children: lots.map(_inventoryLotCard).toList())))
-        : (_loadF ? const Center(child: CircularProgressIndicator()) : farmerRows.isEmpty ? _empty('No matching farmers', '🧑‍🌾', 'Try a different crop name. Farmer listings need crop details from the API.') : ListView(padding: const EdgeInsets.all(16), children: farmerRows.map(_farmerCard).toList()))),
+        : (_loadF ? const Center(child: CircularProgressIndicator()) : farmerRows.isEmpty ? _empty('No matching farmers', '🧑‍🌾', 'Try a different crop name. Crop details may still be updating for some farmers.') : ListView(padding: const EdgeInsets.all(16), children: farmerRows.map(_farmerCard).toList()))),
     ]);
   }
 

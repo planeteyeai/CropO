@@ -6181,7 +6181,7 @@ class FieldDetailScreenState extends State<FieldDetailScreen>
         }
       } else {
         setState(() {
-          _aiFertError = 'Could not load fertilizer recommendation (${res.statusCode}).';
+          _aiFertError = 'Could not load fertilizer recommendation. Please try again.';
           _aiFertLoading = false;
         });
       }
@@ -6282,7 +6282,7 @@ class FieldDetailScreenState extends State<FieldDetailScreen>
           setState(() { _aiWaterText = combined; _aiWaterLoading = false; _aiWaterError = null; });
         }
       } else {
-        setState(() { _aiWaterError = 'Could not load irrigation recommendation (${res.statusCode}).'; _aiWaterLoading = false; });
+        setState(() { _aiWaterError = 'Could not load irrigation recommendation. Please try again.'; _aiWaterLoading = false; });
       }
     } catch (e) {
       if (mounted) setState(() { _aiWaterError = 'Could not load irrigation recommendation. Please check your connection.'; _aiWaterLoading = false; });
@@ -6333,7 +6333,7 @@ class FieldDetailScreenState extends State<FieldDetailScreen>
           setState(() { _aiPestText = combined; _aiPestLoading = false; _aiPestError = null; });
         }
       } else {
-        setState(() { _aiPestError = 'Could not load pest recommendation (${res.statusCode}).'; _aiPestLoading = false; });
+        setState(() { _aiPestError = 'Could not load pest recommendation. Please try again.'; _aiPestLoading = false; });
       }
     } catch (e) {
       if (mounted) setState(() { _aiPestError = 'Could not load pest recommendation. Please check your connection.'; _aiPestLoading = false; });
@@ -6377,7 +6377,7 @@ class FieldDetailScreenState extends State<FieldDetailScreen>
           setState(() { _aiWeatherText = combined; _aiWeatherLoading = false; _aiWeatherError = null; });
         }
       } else {
-        setState(() { _aiWeatherError = 'Could not load weather recommendation (${res.statusCode}).'; _aiWeatherLoading = false; });
+        setState(() { _aiWeatherError = 'Could not load weather recommendation. Please try again.'; _aiWeatherLoading = false; });
       }
     } catch (e) {
       if (mounted) setState(() { _aiWeatherError = 'Could not load weather recommendation. Please check your connection.'; _aiWeatherLoading = false; });
@@ -7098,10 +7098,10 @@ class FieldDetailScreenState extends State<FieldDetailScreen>
                           color: Colors.white, height: 1.2)),
                   const SizedBox(height: 4),
                   TX(
-                    apiType == 'water'   ? 'Live data · Water Uptake API' :
-                    apiType == 'pest'    ? 'Live data · Pest Detection API' :
-                    apiType == 'weather' ? 'Live data · Real-time climate' :
-                                           'Analysis · Soil nutrient data',
+                    apiType == 'water'   ? 'Live irrigation insights' :
+                    apiType == 'pest'    ? 'Live pest & disease insights' :
+                    apiType == 'weather' ? 'Live climate insights' :
+                                           'Live soil nutrient insights',
                     style: TextStyle(fontSize: 13,
                         color: Colors.white.withOpacity(0.65),
                         fontWeight: FontWeight.w600),

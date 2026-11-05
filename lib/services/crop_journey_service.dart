@@ -47,7 +47,7 @@ class CropJourneyService {
       if (backendMessage != null && backendMessage.isNotEmpty) {
         message = backendMessage;
       } else if (r.statusCode == 404) {
-        message = 'This crop journey API is not available on the backend yet.';
+        message = 'Crop journey tracking is not available yet. Please try again later.';
       } else if (r.statusCode == 403) {
         message = 'Your account is not authorized to access this crop journey.';
       } else if (r.statusCode == 401) {

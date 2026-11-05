@@ -357,13 +357,19 @@ class ApiService {
         msg.contains('is not valid JSON') || msg.contains('Unexpected character')) {
       return 'Received an unexpected response. Please try again.';
     }
-    // Show the exception message but strip class prefixes — never show raw URLs
-    final clean = msg
+    // Show the exception message but strip class prefixes — never show raw
+    // URLs, hostnames, HTTP codes, or "API" jargon to farmers.
+    var clean = msg
         .replaceFirst('Exception: ', '')
-        .replaceFirst('ClientException: ', '');
-    // If what's left still looks like a URL or hostname, hide it completely
+        .replaceFirst('ClientException: ', '')
+        .replaceAll(RegExp(r'HTTPS?\s*\d{3}', caseSensitive: false), '')
+        .replaceAll(RegExp(r'\bAPI\b', caseSensitive: false), '')
+        .replaceAll(RegExp(r'\s{2,}'), ' ')
+        .trim();
     if (clean.contains('://') || clean.contains('uri=') ||
-        clean.contains('.app') || clean.contains('.railway')) {
+        clean.contains('.app') || clean.contains('.railway') ||
+        clean.contains('.env') || clean.contains('GEMINI') ||
+        RegExp(r'\d{3}').hasMatch(clean) && clean.toLowerCase().contains('http')) {
       return 'Something went wrong. Please try again.';
     }
     return clean.isNotEmpty ? clean : 'Something went wrong. Please try again.';

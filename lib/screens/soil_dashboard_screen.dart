@@ -559,7 +559,7 @@ class _SoilDashboardScreenState extends State<SoilDashboardScreen> {
   Future<void> _analyzeSoilPhoto(Uint8List bytes, String mime) async {
     if (AppEnv.geminiApiKey.isEmpty) {
       setState(() {
-        _soilPhotoError = 'Add GEMINI_API_KEY in assets/app.env for visual soil analysis.';
+        _soilPhotoError = 'Visual soil analysis is temporarily unavailable. Please try again later.';
         _soilPhotoAnalyzing = false;
       });
       return;

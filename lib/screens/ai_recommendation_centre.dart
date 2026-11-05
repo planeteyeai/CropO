@@ -216,7 +216,7 @@ class _AlertsTabState extends State<_AlertsTab> {
     } catch (_) {
       if (mounted) {
         setState(() {
-        _recs[alert.id] = 'Could not fetch recommendation. Check CHATBOT_URL in .env';
+        _recs[alert.id] = 'Could not fetch recommendation. Please try again later.';
         _loading[alert.id] = false;
       });
       }
@@ -776,7 +776,7 @@ class _VisionTabState extends State<_VisionTab> {
       if (apiKey.isEmpty) {
         setState(() {
           _results.insert(0, _VisionResult(
-            analysis: '⚠️ Add GEMINI_API_KEY to .env to use Vision AI',
+            analysis: '⚠️ AI vision is temporarily unavailable. Please try again later.',
             timestamp: DateTime.now(),
           ));
           _processing = false;

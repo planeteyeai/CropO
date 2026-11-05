@@ -201,7 +201,7 @@ class _ScreenSharePanelState extends State<ScreenSharePanel>
       final response = await _callGeminiVision(frame, question);
       _addMsg(response, isUser: false);
     } catch (e) {
-      _addMsg('⚠️ Could not analyse image. Check your Gemini API key in .env', isUser: false);
+      _addMsg('⚠️ Could not analyse image. Please try again later.', isUser: false);
     }
 
     setState(() => _processing = false);
@@ -240,7 +240,7 @@ class _ScreenSharePanelState extends State<ScreenSharePanel>
   Future<String> _callGeminiVision(String base64Image, String prompt) async {
     final apiKey = AppEnv.geminiApiKey;
     if (apiKey.isEmpty) {
-      return '⚠️ Gemini API key not set. Add GEMINI_API_KEY to your .env file.';
+      return '⚠️ AI vision is temporarily unavailable. Please try again later.';
     }
 
     final url = 'https://generativelanguage.googleapis.com/v1beta/models/'
@@ -283,7 +283,7 @@ class _ScreenSharePanelState extends State<ScreenSharePanel>
   // ── Gemini Text API call (no image) ──────────────────────────────
   Future<String> _callGeminiText(String prompt) async {
     final apiKey = AppEnv.geminiApiKey;
-    if (apiKey.isEmpty) return '⚠️ Gemini API key not set.';
+    if (apiKey.isEmpty) return '⚠️ AI vision is temporarily unavailable.';
 
     final url = 'https://generativelanguage.googleapis.com/v1beta/models/'
         'gemini-2.0-flash:generateContent?key=$apiKey';

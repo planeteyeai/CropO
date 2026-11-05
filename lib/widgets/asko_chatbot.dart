@@ -584,7 +584,7 @@ class _AskOSheetState extends State<AskOSheet>
         .where((s) => !s.contains('unavailable')).length;
 
     _messages.add(_AskOMessage(
-      text: tr('✅ Farm data loaded ($loaded/5 APIs)! I now have:\n'
+      text: tr('✅ Farm data loaded ($loaded/5 sources)! I now have:\n'
           '• 🌿 Soil NPK (Nitrogen, Phosphorus, Potassium)\n'
           '• 💧 Water uptake & NDMI\n'
           '• 🌡️ ET (Evapotranspiration) today\n'
@@ -779,7 +779,7 @@ Do NOT give generic advice — always connect to the actual numbers from the far
       }
       final apiKey = AppEnv.geminiApiKey;
       if (apiKey.isEmpty) {
-        _addBot('⚠️ Gemini API key not configured. Please add GEMINI_API_KEY to your .env file.');
+        _addBot('⚠️ AI assistant is temporarily unavailable. Please try again later.');
         return;
       }
 

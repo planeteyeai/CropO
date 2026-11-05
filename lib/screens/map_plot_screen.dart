@@ -35,7 +35,7 @@ class _FieldBoundaryService {
             body: body)
         .timeout(const Duration(seconds: 30));
     if (r.statusCode != 200) {
-      throw Exception('Boundary API returned ${r.statusCode}');
+      throw Exception('Could not detect field boundary. Please try again.');
     }
     return _parseGeoJson(jsonDecode(r.body));
   }
@@ -67,7 +67,7 @@ class _FieldBoundaryService {
     }
 
     if (coords == null || coords.isEmpty) {
-      throw Exception('No polygon found in API response');
+      throw Exception('Could not find a field boundary in this image. Try again.');
     }
 
     // GeoJSON is [lng, lat] — convert to LatLng

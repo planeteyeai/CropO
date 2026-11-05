@@ -3329,7 +3329,9 @@ class _DashboardScreenState extends State<DashboardScreen>
             position: _slideRight,
             child: GestureDetector(
             onTap: () => setState(() => _showProfile = true),
-            onLongPress: () => setState(() => _showDebug = true),
+            onLongPress: kDebugMode
+                ? () => setState(() => _showDebug = true)
+                : null,
             child: Stack(
               clipBehavior: Clip.none,
               children: [
@@ -3899,8 +3901,8 @@ class _DashboardScreenState extends State<DashboardScreen>
             ),
           ),
 
-        // ─── API DEBUG PANEL (long-press FP avatar to open) ───────
-        if (_showDebug)
+        // Debug-only panel (long-press avatar). Hidden in release/Play builds.
+        if (kDebugMode && _showDebug)
           Positioned.fill(
             child: GestureDetector(
               onTap: () => setState(() => _showDebug = false),

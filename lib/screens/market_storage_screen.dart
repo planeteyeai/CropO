@@ -79,7 +79,9 @@ class _PlacesService {
   static Future<List<PlaceResult>> search(
       double lat, double lng, int radiusM, String category,
       {String customKeyword = ''}) async {
-    if (_key.isEmpty) throw Exception('Google Places API key not set in .env');
+    if (_key.isEmpty) {
+      throw Exception('Location search is temporarily unavailable.');
+    }
 
     final keyword = customKeyword.isNotEmpty ? customKeyword : _keyword(category);
     final uri = Uri.https('maps.googleapis.com',
@@ -91,15 +93,19 @@ class _PlacesService {
     });
 
     final r = await http.get(uri).timeout(const Duration(seconds: 20));
-    if (r.statusCode != 200) throw Exception('Places API: HTTP ${r.statusCode}');
+    if (r.statusCode != 200) {
+      throw Exception('Location search failed. Please try again.');
+    }
 
     final j = jsonDecode(r.body) as Map<String, dynamic>;
     final status = j['status'] as String? ?? '';
     if (status == 'REQUEST_DENIED') {
-      throw Exception('API key rejected: ${j['error_message'] as String? ?? status}');
+      throw Exception('Location search is temporarily unavailable.');
     }
     if (status == 'ZERO_RESULTS') return [];
-    if (status != 'OK') throw Exception('Places API: $status');
+    if (status != 'OK') {
+      throw Exception('Location search failed. Please try again.');
+    }
 
     final raw = j['results'] as List? ?? [];
     return raw.map((e) {

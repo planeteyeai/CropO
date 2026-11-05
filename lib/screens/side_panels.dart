@@ -3236,7 +3236,7 @@ class _ChatPanelState extends State<ChatPanel> {
           _history.add({
             'role': 'a',
             'text':
-                '🌾 Add GEMINI_API_KEY in assets/app.env (see app.env.example) to use the AI assistant.',
+                '🌾 AI assistant is temporarily unavailable. Please try again later.',
           });
           _loading = false;
         });
@@ -4498,7 +4498,7 @@ class _ScanPanelState extends State<ScanPanel>
   Future<void> _analyzeFruitsGemini(Uint8List bytes, String mime) async {
     if (AppEnv.geminiApiKey.isEmpty) {
       setState(() {
-        _error = 'Add GEMINI_API_KEY in assets/app.env for fruit analysis.';
+        _error = 'Fruit analysis is temporarily unavailable. Please try again later.';
         _step = _ScanStep.idle;
       });
       return;
@@ -4546,7 +4546,7 @@ class _ScanPanelState extends State<ScanPanel>
   Future<void> _analyzeFruitsYoloAndGemini(Uint8List bytes, String mime) async {
     if (AppEnv.geminiApiKey.isEmpty) {
       setState(() {
-        _error = 'Add GEMINI_API_KEY in assets/app.env for fruit analysis.';
+        _error = 'Fruit analysis is temporarily unavailable. Please try again later.';
         _step = _ScanStep.idle;
       });
       return;
@@ -7656,7 +7656,7 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
           await Future.delayed(Duration(seconds: attempt == 1 ? 20 : 25));
           continue;
         }
-        _showSnack('Analysis failed (HTTP ${s.statusCode}).');
+        _showSnack('Analysis failed. Please try again.');
         return null;
       } catch (e) {
         debugPrint('[fruit count] request threw: $e');
