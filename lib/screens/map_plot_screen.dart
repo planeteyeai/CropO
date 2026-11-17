@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../utils/mixpanel_events.dart';
 import 'dart:convert';
 import 'dart:math';
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -465,6 +466,9 @@ class _MapPlotScreenState extends State<MapPlotScreen>
   @override
   void initState() {
     super.initState();
+    // Track screen view
+    MixpanelEvents.trackScreenViewed(screenName: 'Plot Map');
+    
     _pulseCtrl = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1400),

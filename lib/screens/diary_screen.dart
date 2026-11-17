@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../utils/mixpanel_events.dart';
 import '../services/diary_service.dart';
 
 import '../widgets/tx.dart';
@@ -27,6 +28,9 @@ class _DiaryScreenState extends State<DiaryScreen> {
   @override
   void initState() {
     super.initState();
+    // Track screen view
+    MixpanelEvents.trackScreenViewed(screenName: 'Farm Diary');
+    
     _load();
   }
 

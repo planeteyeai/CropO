@@ -1,4 +1,5 @@
 import 'dart:convert';
+import '../utils/mixpanel_events.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import '../constants/app_constants.dart';
@@ -41,6 +42,9 @@ class _ChatbotScreenState extends State<ChatbotScreen>
   @override
   void initState() {
     super.initState();
+    // Track screen view
+    MixpanelEvents.trackScreenViewed(screenName: 'Chatbot');
+    
     _typingCtrl = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 600))
       ..repeat(reverse: true);

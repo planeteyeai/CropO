@@ -71,6 +71,7 @@ import '../services/crop_suggestion_service.dart';
 import '../config/app_env.dart';
 import 'alert_feed_screen.dart' show ActionableAlert;
 import '../widgets/farmer_animations.dart';
+import '../utils/mixpanel_events.dart';
 
 import '../widgets/tx.dart';
 class DashboardScreen extends StatefulWidget {
@@ -389,6 +390,10 @@ class _DashboardScreenState extends State<DashboardScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    
+    // ✅ MIXPANEL: Track dashboard screen view
+    _trackDashboardView();
+    
     _cinemaCtrl = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 320));
     _slideLeft  = Tween<Offset>(begin: Offset.zero, end: const Offset(-1.5, 0))
@@ -2433,6 +2438,26 @@ class _DashboardScreenState extends State<DashboardScreen>
     final shortest = MediaQuery.sizeOf(context).shortestSide;
     final scale = (shortest / 390).clamp(0.72, 1.0);
     return (base * scale).clamp(120.0, base);
+  }
+
+  // ✅ MIXPANEL: Track dashboard view with metrics
+  Future<void> _trackDashboardView() async {
+    try {
+      await MixpanelEvents.trackScreenViewed(
+        screenName: 'Dashboard',
+        screenProperties: {
+          'Plot Count': widget.fields.length,
+          'Active Alerts': widget.alerts.length,
+          'Current Plot': widget.field.name,
+          'Streak': widget.streak,
+          'Longest Streak': widget.longestStreak,
+          'Is First Time': widget.isFirstTime,
+          'Has Weather Data': _weather != null,
+        },
+      );
+    } catch (e) {
+      debugPrint('Mixpanel tracking error: $e');
+    }
   }
 
   @override

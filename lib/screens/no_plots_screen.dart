@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
+import '../utils/mixpanel_events.dart';
 import '../constants/app_constants.dart';
 
 import '../widgets/tx.dart';
-class NoPlotsScreen extends StatelessWidget {
+class NoPlotsScreen extends StatefulWidget {
   final VoidCallback onAddPlot;
   final VoidCallback onLogout;
   final VoidCallback? onRefresh;
@@ -13,6 +14,17 @@ class NoPlotsScreen extends StatelessWidget {
     required this.onLogout,
     this.onRefresh,
   });
+
+  @override
+  State<NoPlotsScreen> createState() => _NoPlotsScreenState();
+}
+
+class _NoPlotsScreenState extends State<NoPlotsScreen> {
+  @override
+  void initState() {
+    super.initState();
+    MixpanelEvents.trackScreenViewed(screenName: 'No Plots');
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -62,11 +74,11 @@ class NoPlotsScreen extends StatelessWidget {
                 ]),
               ),
               const Spacer(),
-              if (onRefresh != null) ...[
+              if (widget.onRefresh != null) ...[
                 SizedBox(
                   width: double.infinity,
                   child: OutlinedButton.icon(
-                    onPressed: onRefresh,
+                    onPressed: widget.onRefresh,
                     icon: const Icon(Icons.refresh_rounded, size: 20),
                     label: const TX('Refresh Plots',
                         style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
@@ -84,7 +96,7 @@ class NoPlotsScreen extends StatelessWidget {
               SizedBox(
                 width: double.infinity,
                 child: ElevatedButton(
-                  onPressed: onAddPlot,
+                  onPressed: widget.onAddPlot,
                   style: ElevatedButton.styleFrom(
                     backgroundColor: AppColors.primary,
                     foregroundColor: Colors.white,
@@ -107,7 +119,7 @@ class NoPlotsScreen extends StatelessWidget {
               SizedBox(
                 width: double.infinity,
                 child: OutlinedButton(
-                  onPressed: onLogout,
+                  onPressed: widget.onLogout,
                   style: OutlinedButton.styleFrom(
                     foregroundColor: AppColors.textMedium,
                     side: const BorderSide(color: AppColors.borderLight, width: 2),

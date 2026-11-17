@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../utils/mixpanel_events.dart';
 import 'package:latlong2/latlong.dart';
 import '../constants/app_constants.dart';
 import 'map_plot_screen.dart';
@@ -67,6 +68,9 @@ class _EditPlotScreenState extends State<EditPlotScreen> {
   @override
   void initState() {
     super.initState();
+    // Track screen view
+    MixpanelEvents.trackScreenViewed(screenName: 'Edit Plot');
+    
     _nameCtrl = TextEditingController(text: widget.field.name);
     _rowSpacingCtrl = TextEditingController(
         text: widget.field.rowSpacingM > 0 ? widget.field.rowSpacingM.toString() : '');

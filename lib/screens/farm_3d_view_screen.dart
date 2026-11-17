@@ -1,4 +1,5 @@
 import 'dart:convert';
+import '../utils/mixpanel_events.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -68,6 +69,9 @@ class _Farm3DViewScreenState extends State<Farm3DViewScreen> {
   @override
   void initState() {
     super.initState();
+    // Track screen view
+    MixpanelEvents.trackScreenViewed(screenName: '3D Farm View');
+    
     SystemChrome.setPreferredOrientations(
         [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
 

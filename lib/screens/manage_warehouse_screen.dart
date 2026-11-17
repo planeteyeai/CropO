@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../utils/mixpanel_events.dart';
 import 'package:image_picker/image_picker.dart';
 import '../services/crop_journey_service.dart';
 
@@ -22,6 +23,9 @@ class _ManageWarehouseScreenState extends State<ManageWarehouseScreen> {
   @override
   void initState() {
     super.initState();
+    // Track screen view
+    MixpanelEvents.trackScreenViewed(screenName: 'Warehouse Management');
+    
     _load();
   }
 
@@ -264,6 +268,9 @@ class _RelationshipBatchesSheetState extends State<_RelationshipBatchesSheet> {
   @override
   void initState() {
     super.initState();
+    // Track screen view
+    MixpanelEvents.trackScreenViewed(screenName: 'Warehouse Management');
+    
     _load();
   }
 
@@ -443,6 +450,9 @@ class _WarehouseJourneySheetState extends State<_WarehouseJourneySheet> {
   @override
   void initState() {
     super.initState();
+    // Track screen view
+    MixpanelEvents.trackScreenViewed(screenName: 'Warehouse Management');
+    
     _load();
   }
 

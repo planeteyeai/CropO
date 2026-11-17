@@ -1,4 +1,5 @@
 import 'dart:convert';
+import '../utils/mixpanel_events.dart';
 import 'package:flutter/material.dart';
 import '../constants/app_constants.dart' show AppColors, FieldModel;
 import '../services/satellite_imagery_service.dart';
@@ -49,6 +50,9 @@ class _Farm3DLayoutScreenState extends State<Farm3DLayoutScreen> {
   @override
   void initState() {
     super.initState();
+    // Track screen view
+    MixpanelEvents.trackScreenViewed(screenName: '3D Farm Layout');
+    
     _load();
   }
 

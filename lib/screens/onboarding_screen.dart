@@ -1,4 +1,5 @@
 import 'dart:ui';
+import '../utils/mixpanel_events.dart';
 import 'package:flutter/material.dart';
 import '../services/api_service.dart';
 import 'warehouse_manager_screen.dart';
@@ -45,6 +46,9 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   @override
   void initState() {
     super.initState();
+    // Track screen view
+    MixpanelEvents.trackScreenViewed(screenName: 'Onboarding');
+    
     _panelCtrl = AnimationController(vsync: this,
         duration: const Duration(milliseconds: 420));
     _panelSlide = Tween<Offset>(begin: const Offset(0, 1), end: Offset.zero)

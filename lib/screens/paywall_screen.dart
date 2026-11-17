@@ -8,6 +8,8 @@ import '../widgets/subscription/current_plan_card.dart';
 import '../widgets/subscription/plan_celebration_overlay.dart';
 import 'my_features_screen.dart';
 import '../widgets/tx.dart';
+import '../utils/mixpanel_events.dart';
+import '../services/mixpanel_service.dart';
 
 // ═══════════════════════════════════════════════════════════════════════════
 //  PAYWALL SCREEN
@@ -161,6 +163,18 @@ class _PaywallScreenState extends State<PaywallScreen> {
     if (!mounted) return;
 
     setState(() { _paying = true; _payingPlanCode = plan.code; _verifyError = null; _paymentStep = 1; });
+    
+    // ✅ MIXPANEL: Track payment initiated
+    try {
+      await MixpanelEvents.trackPaymentInitiated(
+        paymentType: 'subscription',
+        amount: price,
+        currency: 'INR',
+      );
+    } catch (e) {
+      debugPrint('Mixpanel tracking error: $e');
+    }
+    
     try {
       debugPrint('[Paywall] Step 1/4 — calling POST /create-order/ for plan=premium billing=$billingStr');
       final order = await SubscriptionService.createOrder(
@@ -259,6 +273,33 @@ class _PaywallScreenState extends State<PaywallScreen> {
         orElse: () => SubscriptionPlan(code: _lastPlanCode!, name: _lastPlanCode!,
             priceMonthly: 0, priceAnnual: 0, currency: 'INR', features: const []),
       ).name;
+      
+      // ✅ MIXPANEL: Track payment completed
+      try {
+        final billing = _billing == _Billing.monthly ? 'monthly' : 'annual';
+        final plan = _plans.firstWhere((p) => p.code == _lastPlanCode);
+        final amount = billing == 'monthly' ? plan.priceMonthly : plan.priceAnnual;
+        
+        await MixpanelEvents.trackPaymentCompleted(
+          paymentType: 'subscription',
+          amount: amount,
+          currency: 'INR',
+          paymentMethod: 'razorpay',
+        );
+
+        // Update user subscription properties
+        await MixpanelService().updateUserProperties({
+          'Is Paid User': true,
+          'Subscription Plan': planName,
+          'Subscription Amount': amount,
+          'Subscription Billing': billing,
+          'Subscription Date': DateTime.now().toIso8601String(),
+          'Unlocked Features': unlocked.join(', '),
+        });
+      } catch (e) {
+        debugPrint('Mixpanel tracking error: $e');
+      }
+      
       setState(() { _paymentStep = 4; _successPlanName = planName; _lastUnlocked = unlocked; });
       // The celebration overlay itself now handles dismissal (its "Start
       // Exploring" button), rather than auto-popping on a timer — a
@@ -279,6 +320,17 @@ class _PaywallScreenState extends State<PaywallScreen> {
 
   void _onPaymentError(PaymentFailureResponse response) {
     debugPrint('[Paywall] onPaymentError FIRED — code=${response.code} message=${response.message}');
+    
+    // ✅ MIXPANEL: Track payment failed
+    try {
+      MixpanelEvents.trackPaymentFailed(
+        paymentType: 'subscription',
+        reason: response.message ?? 'Payment error code: ${response.code}',
+      );
+    } catch (e) {
+      debugPrint('Mixpanel tracking error: $e');
+    }
+    
     setState(() { _paying = false; _payingPlanCode = null; _paymentStep = 0; });
     // Razorpay's own SDK error code 2 is a user-initiated cancel. The
     // backend guide says a cancel should leave the feature locked with

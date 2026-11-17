@@ -34,6 +34,8 @@ import 'services/diary_service.dart';
 import 'widgets/crop_field_overlay.dart' show classifyCropFamily, CropFamily;
 
 import 'widgets/tx.dart';
+import 'services/mixpanel_service.dart';
+import 'utils/mixpanel_events.dart';
 // Global locale notifier — persisted in SharedPreferences
 final ValueNotifier<Locale> appLocale = ValueNotifier(const Locale('en'));
 
@@ -84,6 +86,24 @@ Future<void> main() async {
     );
   } catch (e) {
     dev.log('Firebase.initializeApp failed (platform not configured?): $e');
+  }
+
+  // Initialize Mixpanel with your project token
+  // Replace 'YOUR_MIXPANEL_PROJECT_TOKEN' with your actual token
+  try {
+    await MixpanelService().initialize('cee6ce1687dbe49424098f11c1792728');
+    // Send test event to verify Mixpanel is working
+    await MixpanelService().trackEvent(
+      eventName: 'App Launched',
+      properties: {
+        'Platform': 'Android',
+        'App Version': '1.0.0',
+        'Launch Time': DateTime.now().toIso8601String(),
+      },
+    );
+    dev.log('Mixpanel test event sent: App Launched');
+  } catch (e) {
+    dev.log('Mixpanel initialization failed: $e');
   }
 
   // Secrets now loaded via --dart-define at compile time (not from assets/app.env)
@@ -834,6 +854,18 @@ class _AppNavigatorState extends State<AppNavigator> with WidgetsBindingObserver
     final fullName  = '$firstName $lastName'.trim();
     if (fullName.isNotEmpty) _userName = fullName;
 
+    // Track user login in Mixpanel
+    final userId = (user?['id'] ?? farmer?['id'] ?? data['id'] ?? '').toString();
+    if (userId.isNotEmpty) {
+      MixpanelEvents.trackUserLogin(userId: userId);
+      MixpanelService().identifyUser(
+        userId: userId,
+        email: (user?['email'] ?? data['email'] ?? '').toString(),
+        phoneNumber: (user?['phone_number'] ?? data['phone_number'] ?? '').toString(),
+        userName: fullName,
+      );
+    }
+
     setState(() => _loading = true);
     // CRITICAL: restore farmerId FIRST before clearing cache
     // so the API call uses the correct farmer filter
@@ -1278,6 +1310,13 @@ class _AppNavigatorState extends State<AppNavigator> with WidgetsBindingObserver
     // Must happen BEFORE ApiService.logout() clears the access token —
     // this call needs it for its own Authorization header.
     await NotificationService.instance.removeFcmRegistration();
+    
+    // Track logout in Mixpanel (get userId before logout clears it)
+    final userId = ApiService.farmerId?.toString() ?? '';
+    if (userId.isNotEmpty) {
+      MixpanelEvents.trackLogout(userId: userId);
+    }
+    
     await ApiService.logout();
     SubscriptionService.clearSessionCache();
     setState(() {

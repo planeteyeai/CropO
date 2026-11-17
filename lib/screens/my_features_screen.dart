@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../utils/mixpanel_events.dart';
 import '../constants/app_constants.dart' show AppColors;
 import '../services/subscription_service.dart';
 import '../widgets/subscription/farm_report_checkout.dart';
@@ -14,8 +15,19 @@ import 'paywall_screen.dart';
 //  it always reflects the real backend state, never a hardcoded list.
 // ═══════════════════════════════════════════════════════════════════════════
 
-class MyFeaturesScreen extends StatelessWidget {
+class MyFeaturesScreen extends StatefulWidget {
   const MyFeaturesScreen({super.key});
+
+  @override
+  State<MyFeaturesScreen> createState() => _MyFeaturesScreenState();
+}
+
+class _MyFeaturesScreenState extends State<MyFeaturesScreen> {
+  @override
+  void initState() {
+    super.initState();
+    MixpanelEvents.trackScreenViewed(screenName: 'My Features');
+  }
 
   @override
   Widget build(BuildContext context) {

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../utils/mixpanel_events.dart';
 import '../services/api_service.dart';
 
 enum _FpStep { request, verify, reset }
@@ -28,6 +29,12 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
 
   // Per spec: contains '@' -> email lookup; otherwise -> phone identifier.
   bool get _isEmail => _identifierCtrl.text.trim().contains('@');
+
+  @override
+  void initState() {
+    super.initState();
+    MixpanelEvents.trackScreenViewed(screenName: 'Forgot Password');
+  }
 
   @override
   void dispose() {

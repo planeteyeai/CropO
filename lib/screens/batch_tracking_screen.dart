@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../utils/mixpanel_events.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../constants/app_constants.dart' show AppColors;
 import '../services/api_service.dart' show ApiService;
@@ -55,6 +56,9 @@ class _BatchTrackingScreenState extends State<BatchTrackingScreen> {
   @override
   void initState() {
     super.initState();
+    // Track screen view
+    MixpanelEvents.trackScreenViewed(screenName: 'Batch Tracking');
+    
     if (widget.initialBatchId != null && widget.initialBatchId!.isNotEmpty) {
       _controller.text = widget.initialBatchId!;
       _search();

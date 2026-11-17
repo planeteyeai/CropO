@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../utils/mixpanel_events.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -63,6 +64,9 @@ class _FaceAuthScreenState extends State<FaceAuthScreen>
   @override
   void initState() {
     super.initState();
+    // Track screen view
+    MixpanelEvents.trackScreenViewed(screenName: 'Face Authentication');
+    
     _mode = widget.mode;
     _pulseCtrl = AnimationController(
         vsync: this, duration: const Duration(seconds: 2))

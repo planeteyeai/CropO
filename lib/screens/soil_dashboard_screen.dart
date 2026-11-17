@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../utils/mixpanel_events.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:http/http.dart' as http;
@@ -95,6 +96,15 @@ class _SoilDashboardScreenState extends State<SoilDashboardScreen> {
   @override
   void initState() {
     super.initState();
+    
+    // Track screen view
+    MixpanelEvents.trackScreenViewed(
+      screenName: 'Soil Dashboard',
+      screenProperties: {
+        'Plot Name': widget.plotName,
+      },
+    );
+    
     _fetchAll();
   }
 

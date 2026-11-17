@@ -2,6 +2,7 @@ import 'dart:math' show Random, min, max;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import '../utils/mixpanel_events.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:intl/intl.dart';
 import 'package:latlong2/latlong.dart';
@@ -620,6 +621,9 @@ class _AlertFeedScreenState extends State<AlertFeedScreen>
   @override
   void initState() {
     super.initState();
+    // Track screen view
+    MixpanelEvents.trackScreenViewed(screenName: 'Alert Feed');
+    
     _liveAlerts = List.from(widget.alerts);
     _entryCtrl = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 400))..forward();
@@ -980,6 +984,9 @@ class _AnimatedAlertEntryState extends State<_AnimatedAlertEntry>
   @override
   void initState() {
     super.initState();
+    // Track screen view
+    MixpanelEvents.trackScreenViewed(screenName: 'Alert Feed');
+    
     _ctrl = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 420));
     _fade = CurvedAnimation(parent: _ctrl, curve: Curves.easeOut);
@@ -1029,6 +1036,9 @@ class _AlertCardState extends State<_AlertCard> {
   @override
   void initState() {
     super.initState();
+    // Track screen view
+    MixpanelEvents.trackScreenViewed(screenName: 'Alert Feed');
+    
   }
 
   @override

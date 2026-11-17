@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../utils/mixpanel_events.dart';
 import '../constants/app_constants.dart';
 import '../services/diary_service.dart';
 import '../services/diary_pdf_service.dart';
@@ -44,6 +45,9 @@ class _DayDiaryScreenState extends State<DayDiaryScreen> {
   @override
   void initState() {
     super.initState();
+    // Track screen view
+    MixpanelEvents.trackScreenViewed(screenName: 'Day Diary');
+    
     _load();
   }
 
@@ -393,6 +397,9 @@ class _EntryFormSheetState extends State<_EntryFormSheet> {
   @override
   void initState() {
     super.initState();
+    // Track screen view
+    MixpanelEvents.trackScreenViewed(screenName: 'Day Diary');
+    
     final e = widget.existing;
     _category = e?.category ?? DiaryCategory.irrigation;
     _titleCtrl = TextEditingController(text: e?.title ?? '');

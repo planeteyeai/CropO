@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../utils/mixpanel_events.dart';
 import '../constants/app_constants.dart';
 import '../services/notification_center_service.dart';
 import '../services/notification_api_service.dart';
@@ -23,6 +24,9 @@ class _NotificationCenterScreenState extends State<NotificationCenterScreen> {
   @override
   void initState() {
     super.initState();
+    // Track screen view
+    MixpanelEvents.trackScreenViewed(screenName: 'Notification Center');
+    
     _load();
   }
 

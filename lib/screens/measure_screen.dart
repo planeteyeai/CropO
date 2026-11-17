@@ -1,4 +1,5 @@
 import 'dart:math';
+import '../utils/mixpanel_events.dart';
 import '../services/path_log_service.dart';
 import '../services/api_service.dart';
 import 'package:flutter/material.dart';
@@ -62,6 +63,9 @@ class _MeasureScreenState extends State<MeasureScreen>
   @override
   void initState() {
     super.initState();
+    // Track screen view
+    MixpanelEvents.trackScreenViewed(screenName: 'Measure Tool');
+    
     _pulseCtrl = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 900))
       ..repeat(reverse: true);

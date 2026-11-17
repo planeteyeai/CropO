@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../utils/mixpanel_events.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../services/api_service.dart';
 import 'shipment_event_sheets.dart';
@@ -25,7 +26,10 @@ class _LogisticsScreenState extends State<LogisticsScreen> {
   Map<String,dynamic> _profile = {};
 
   @override
-  void initState() { super.initState(); _view = widget.startView; }
+  void initState() { super.initState();
+    // Track screen view
+    MixpanelEvents.trackScreenViewed(screenName: 'Logistics');
+     _view = widget.startView; }
 
   @override
   Widget build(BuildContext context) => switch (_view) {
@@ -397,6 +401,9 @@ class _ProfileViewState extends State<_ProfileView> {
   @override
   void initState() {
     super.initState();
+    // Track screen view
+    MixpanelEvents.trackScreenViewed(screenName: 'Logistics');
+    
     _profile = widget.profile;
     _availabilityActive = _readAvailability(_profile);
     _fetchProfile();
@@ -979,6 +986,9 @@ class _TransportJobsScreenState extends State<_TransportJobsScreen> {
   @override
   void initState() {
     super.initState();
+    // Track screen view
+    MixpanelEvents.trackScreenViewed(screenName: 'Logistics');
+    
     _load();
   }
 

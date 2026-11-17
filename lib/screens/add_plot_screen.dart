@@ -8,6 +8,7 @@ import '../services/api_service.dart';
 import '../widgets/common_widgets.dart';
 import '../widgets/crop_field_overlay.dart' show classifyCropFamily, CropFamily;
 import 'map_plot_screen.dart';
+import '../utils/mixpanel_events.dart';
 
 import '../widgets/tx.dart';
 class AddPlotScreen extends StatefulWidget {
@@ -178,7 +179,7 @@ class _AddPlotScreenState extends State<AddPlotScreen> {
       }
 
       // Pass everything back — main.dart will re-fetch the full list
-      widget.onComplete({
+      final completeData = {
         'name':            name,
         'cropType':        _cropType,
         'cropVariety':     _cropVariety,
@@ -196,7 +197,38 @@ class _AddPlotScreenState extends State<AddPlotScreen> {
         'siltPct':         _soilPresets[_soilType]!['silt'],
         'clayPct':         _soilPresets[_soilType]!['clay'],
         'location':        locationLabel,
-      });
+      };
+
+      // ✅ MIXPANEL: Track plot addition
+      if (serverPlotId != null) {
+        try {
+          await MixpanelEvents.trackPlotAddition(
+            plotId: serverPlotId,
+            plotName: name,
+            cropType: _cropType.isNotEmpty ? _cropType : 'Not specified',
+            areaInHectares: areaMetrics?.hectares ?? 0.0,
+            soilType: _soilType,
+          );
+
+          // Track feature usage
+          await MixpanelEvents.trackFeatureUsed(
+            featureName: 'Add Plot',
+            featureCategory: 'Plot Management',
+            additionalData: {
+              'Crop Variety': _cropVariety,
+              'Irrigation Type': _irrigation,
+              'Plantation Date': dateStr,
+              'Has Location': locationLabel != null && locationLabel.isNotEmpty,
+              'Area (acres)': areaMetrics?.acres ?? 0.0,
+            },
+          );
+        } catch (e) {
+          // Don't block plot creation if analytics fails
+          debugPrint('Mixpanel tracking error: $e');
+        }
+      }
+
+      widget.onComplete(completeData);
     } catch (e) {
       setState(() {
         _loading = false;
