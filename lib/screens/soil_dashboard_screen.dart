@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../utils/mixpanel_events.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:http/http.dart' as http;

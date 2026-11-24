@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../utils/mixpanel_events.dart';
 import 'package:image_picker/image_picker.dart';
 import '../services/crop_journey_service.dart';
 import '../utils/mixpanel_events.dart';

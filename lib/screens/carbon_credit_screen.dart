@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../utils/mixpanel_events.dart';
 import '../constants/app_constants.dart' show AppColors, FieldModel;
 import '../services/carbon_credit_service.dart';
 import '../services/diary_service.dart';

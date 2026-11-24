@@ -1,4 +1,5 @@
 import 'dart:ui';
+import '../utils/mixpanel_events.dart';
 import 'package:flutter/material.dart';
 import '../services/api_service.dart';
 import 'warehouse_manager_screen.dart';

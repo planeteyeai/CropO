@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../utils/mixpanel_events.dart';
 import '../constants/app_constants.dart';
 import '../services/diary_service.dart';
 import '../services/diary_pdf_service.dart';

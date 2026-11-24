@@ -1,4 +1,5 @@
 import 'dart:convert';
+import '../utils/mixpanel_events.dart';
 import 'package:flutter/material.dart';
 import '../constants/app_constants.dart' show AppColors, FieldModel;
 import '../services/satellite_imagery_service.dart';

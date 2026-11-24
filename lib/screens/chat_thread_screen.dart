@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../services/chat_service.dart';
+import '../utils/mixpanel_events.dart';
 
 import '../widgets/tx.dart';
 import '../utils/mixpanel_events.dart';

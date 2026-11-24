@@ -2,6 +2,7 @@ import 'dart:math' show Random, min, max;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import '../utils/mixpanel_events.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:intl/intl.dart';
 import 'package:latlong2/latlong.dart';

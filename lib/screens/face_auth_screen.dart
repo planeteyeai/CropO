@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../utils/mixpanel_events.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';

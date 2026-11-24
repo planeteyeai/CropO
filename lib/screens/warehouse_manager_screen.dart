@@ -11,6 +11,7 @@ import '../services/api_service.dart';
 import '../services/crop_journey_service.dart';
 import '../services/diary_service.dart';
 import '../utils/vehicle_helpers.dart';
+import '../utils/mixpanel_events.dart';
 import '../widgets/photo_picker_field.dart';
 import '../widgets/crop_batch_dropdown.dart';
 import 'chat_thread_screen.dart';
@@ -41,6 +42,7 @@ class _WarehouseManagerScreenState extends State<WarehouseManagerScreen> {
     MixpanelEvents.trackScreenViewed(screenName: 'Warehouse Manager');
     _view    = widget.startView;
     _profile = widget.profile; // pre-set profile from bottom-sheet login
+    MixpanelEvents.trackScreenViewed(screenName: 'Warehouse Manager');
   }
 
   @override

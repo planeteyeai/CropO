@@ -1,4 +1,5 @@
 import 'dart:math';
+import '../utils/mixpanel_events.dart';
 import '../services/path_log_service.dart';
 import '../services/api_service.dart';
 import 'package:flutter/material.dart';

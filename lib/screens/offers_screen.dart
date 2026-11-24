@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import '../utils/mixpanel_events.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../utils/mixpanel_events.dart';
 import '../services/subscription_service.dart';

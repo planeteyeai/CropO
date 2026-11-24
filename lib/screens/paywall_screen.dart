@@ -10,6 +10,8 @@ import 'my_features_screen.dart';
 import '../utils/mixpanel_events.dart';
 import '../services/mixpanel_service.dart';
 import '../widgets/tx.dart';
+import '../utils/mixpanel_events.dart';
+import '../services/mixpanel_service.dart';
 
 // ═══════════════════════════════════════════════════════════════════════════
 //  PAYWALL SCREEN
