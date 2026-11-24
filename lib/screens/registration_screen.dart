@@ -10,6 +10,8 @@ import '../widgets/cropo_registering_overlay.dart';
 import '../widgets/photo_picker_field.dart';
 import 'map_plot_screen.dart';
 import 'face_auth_screen.dart';
+import '../utils/mixpanel_events.dart';
+import '../services/mixpanel_service.dart';
 
 import '../widgets/tx.dart';
 class RegistrationScreen extends StatefulWidget {
@@ -151,6 +153,53 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
             response['plot_id']?.toString() ??
             response['field_id']?.toString(),
       };
+
+      // ✅ MIXPANEL: Track user registration
+      if (farmerId != null) {
+        try {
+          await MixpanelEvents.trackUserSignup(
+            userId: farmerId.toString(),
+            email: _email.text.trim(),
+            phoneNumber: _phone.text.trim(),
+            farmerType: 'Farmer',
+            region: '${_district.text.trim()}, ${_state.text.trim()}',
+          );
+
+          await MixpanelService().updateUserProperties({
+            'First Name': _first.text.trim(),
+            'Last Name': _last.text.trim(),
+            'Username': _user.text.trim(),
+            'Village': _village.text.trim(),
+            'Taluka': _taluka.text.trim(),
+            'District': _district.text.trim(),
+            'State': _state.text.trim(),
+            'Crop Type': _cropType,
+            'Crop Variety': _cropVariety,
+            'Irrigation Type': _irrigation,
+            'Soil Type': _soilType,
+            'Has Profile Photo': _profilePhoto.s3Key != null && _profilePhoto.s3Key!.isNotEmpty,
+            'Profile Complete': true,
+            'Profile Completion %': 100,
+          });
+
+          if (serverPlotId != null) {
+            final plotNameStr = effectiveLocation != null
+                ? '${_cropType.isNotEmpty ? _cropType : "Main"} — $effectiveLocation'
+                : '${_cropType.isNotEmpty ? _cropType : "Main"} Plot';
+
+            await MixpanelEvents.trackPlotAddition(
+              plotId: serverPlotId,
+              plotName: plotNameStr,
+              cropType: _cropType.isNotEmpty ? _cropType : 'Not specified',
+              areaInHectares: areaMetrics?.hectares ?? 0.0,
+              soilType: _soilType,
+            );
+          }
+        } catch (e) {
+          // Don't block registration if analytics fails
+          debugPrint('Mixpanel tracking error: $e');
+        }
+      }
 
       // ── Step 3: Proceed directly to dashboard — skip face enroll at registration
       // User can register face later from Profile Settings.

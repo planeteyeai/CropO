@@ -4,6 +4,7 @@ import '../utils/vehicle_helpers.dart';
 import '../widgets/crop_batch_dropdown.dart';
 
 import '../widgets/tx.dart';
+import '../utils/mixpanel_events.dart';
 // ═══════════════════════════════════════════════════════════════════════════
 //  FarmerRackBookingScreen
 //  ─ Browse available racks (GET /warehouse/available-racks/)
@@ -26,6 +27,7 @@ class _FarmerRackBookingScreenState extends State<FarmerRackBookingScreen>
   @override
   void initState() {
     super.initState();
+    MixpanelEvents.trackScreenViewed(screenName: 'Rack Booking');
     _tabCtrl = TabController(length: 2, vsync: this);
     _loadNotifCount();
   }
@@ -127,7 +129,11 @@ class _AvailableRacksTabState extends State<_AvailableRacksTab> {
   bool _loading = true;
   String? _error;
 
-  @override void initState() { super.initState(); _load(); }
+  @override void initState() {
+    super.initState();
+    MixpanelEvents.trackScreenViewed(screenName: 'Rack Booking');
+    _load();
+  }
 
   Future<void> _load() async {
     setState(() { _loading = true; _error = null; });
@@ -373,7 +379,11 @@ class _AvailableVehiclesTabState extends State<_AvailableVehiclesTab> {
   String? _error;
   int? _booking;
 
-  @override void initState() { super.initState(); _load(); }
+  @override void initState() {
+    super.initState();
+    MixpanelEvents.trackScreenViewed(screenName: 'Rack Booking');
+    _load();
+  }
 
   Future<void> _load() async {
     setState(() { _loading = true; _error = null; });
@@ -546,6 +556,7 @@ class _VehicleBookingFormSheetState extends State<_VehicleBookingFormSheet> {
   @override
   void initState() {
     super.initState();
+    MixpanelEvents.trackScreenViewed(screenName: 'Rack Booking');
     final avail = widget.vehicle['available_date']?.toString();
     _date = DateTime.tryParse(avail ?? '') ?? DateTime.now();
   }
@@ -655,7 +666,11 @@ class _MyBookingsTabState extends State<_MyBookingsTab> {
   bool _loading = true;
   String? _error;
 
-  @override void initState() { super.initState(); _load(); }
+  @override void initState() {
+    super.initState();
+    MixpanelEvents.trackScreenViewed(screenName: 'Rack Booking');
+    _load();
+  }
 
   Future<void> _load() async {
     setState(() { _loading = true; _error = null; });
@@ -857,7 +872,11 @@ class _NotificationsTabState extends State<_NotificationsTab> {
   bool _loading = true;
   String? _error;
 
-  @override void initState() { super.initState(); _load(); }
+  @override void initState() {
+    super.initState();
+    MixpanelEvents.trackScreenViewed(screenName: 'Rack Booking');
+    _load();
+  }
 
   Future<void> _load() async {
     setState(() { _loading = true; _error = null; });
@@ -961,7 +980,11 @@ class _VehicleNotificationsSheetState extends State<_VehicleNotificationsSheet> 
   bool _loading = true;
   String? _error;
 
-  @override void initState() { super.initState(); _load(); }
+  @override void initState() {
+    super.initState();
+    MixpanelEvents.trackScreenViewed(screenName: 'Rack Booking');
+    _load();
+  }
 
   Future<void> _load() async {
     setState(() { _loading = true; _error = null; });

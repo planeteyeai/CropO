@@ -5,6 +5,7 @@ import 'warehouse_manager_screen.dart';
 import 'wholesaler_screen.dart';
 import 'logistics_screen.dart';
 import 'forgot_password_screen.dart';
+import '../utils/mixpanel_events.dart';
 
 import '../widgets/tx.dart';
 // ═══════════════════════════════════════════════════════════════════════════
@@ -45,6 +46,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   @override
   void initState() {
     super.initState();
+    MixpanelEvents.trackScreenViewed(screenName: 'Onboarding');
     _panelCtrl = AnimationController(vsync: this,
         duration: const Duration(milliseconds: 420));
     _panelSlide = Tween<Offset>(begin: const Offset(0, 1), end: Offset.zero)

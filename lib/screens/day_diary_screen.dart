@@ -4,6 +4,7 @@ import '../services/diary_service.dart';
 import '../services/diary_pdf_service.dart';
 
 import '../widgets/tx.dart';
+import '../utils/mixpanel_events.dart';
 // ═══════════════════════════════════════════════════════════════════════════
 //  DAY DIARY — everything recorded for one date: pesticide/fertilizer
 //  applications, spraying, irrigation, recommendations followed, sensor
@@ -44,6 +45,7 @@ class _DayDiaryScreenState extends State<DayDiaryScreen> {
   @override
   void initState() {
     super.initState();
+    MixpanelEvents.trackScreenViewed(screenName: 'Day Diary');
     _load();
   }
 
@@ -393,6 +395,7 @@ class _EntryFormSheetState extends State<_EntryFormSheet> {
   @override
   void initState() {
     super.initState();
+    MixpanelEvents.trackScreenViewed(screenName: 'Day Diary');
     final e = widget.existing;
     _category = e?.category ?? DiaryCategory.irrigation;
     _titleCtrl = TextEditingController(text: e?.title ?? '');

@@ -3302,7 +3302,8 @@ class _ChatPanelState extends State<ChatPanel> {
   Widget build(BuildContext context) {
     final canPop = Navigator.of(context).canPop();
     return Column(children: [
-      _FullScreenHeader(title: 'CropO Assistant', onClose: widget.onClose,
+      _FullScreenHeader(title: 'CropO Assistant', onClose: widget.onClose, // brand: CropO (not CropEye)
+
           useBackArrow: canPop, accentColor: AppColors.primary),
       Expanded(child: ListView.builder(
         controller: _scroll,
@@ -6158,14 +6159,13 @@ enum _GrapeMode { idle, camera, recording, video, processing }
 
 /// Per-fruit counter routing.
 ///
-/// The PlanetEye Farm-AI service exposes 13 endpoints of the shape
-/// `/<fruit>/image` and `/<fruit>/video`. Which fruit is chosen comes from
-/// the plot's `cropName` (set in the registration form) — resolved through
-/// an alias table so spellings/plurals/localised names all map cleanly.
+/// api.crop-o.com exposes dedicated `/<fruit>/image` and `/<fruit>/video`
+/// endpoints for trained models (mango, banana, guava, papaya, pomegranate,
+/// lemon, orange, cabbage, chilli, plus generic /fruits). Which fruit is
+/// chosen comes from the farmer's explicit pick (or plot cropName aliases).
 ///
-/// If the plot crop isn't in the supported set the panel shows a friendly
-/// "Detector not yet trained for X" notice and the action buttons stay
-/// disabled until the user opens AI CAM from a plot with a supported crop.
+/// Fruits without a dedicated model still appear in the picker and route
+/// to `/fruits/image|video` via `_availableSlugs` fallback.
 /// Parsed shape of every /*/image and /*/video response — confirmed against
 /// the live Swagger docs: {"fruit":"...", "counts":{...}, "total":N,
 /// "annotated_image_base64":"..."}. Same shape for dedicated (mango, banana,
@@ -6294,7 +6294,8 @@ class _FruitDetector {
   final String emoji;
   const _FruitDetector(this.slug, this.display, this.emoji);
 
-  /// Master list — matches the 13 endpoints in the OpenAPI spec.
+  /// Master list — UI options for CROPO Cam. Dedicated `/<slug>/image|video`
+  /// routing is controlled by `_availableSlugs` (must match api.crop-o.com).
   static const all = <_FruitDetector>[
     _FruitDetector('mango',        'Mango',        '🥭'),
     _FruitDetector('chikoo',       'Chikoo',       '🟤'),
@@ -6307,6 +6308,8 @@ class _FruitDetector {
     _FruitDetector('apple',        'Apple',        '🍎'),
     _FruitDetector('orange',       'Orange',       '🍊'),
     _FruitDetector('lemon',        'Lemon',        '🍋'),
+    _FruitDetector('cabbage',      'Cabbage',      '🥬'),
+    _FruitDetector('chilli',       'Chilli',       '🌶️'),
     _FruitDetector('watermelon',   'Watermelon',   '🍉'),
     _FruitDetector('strawberry',   'Strawberry',   '🍓'),
     // Grapes is the legacy detector — kept under the same routing so the
@@ -6353,6 +6356,13 @@ class _FruitDetector {
       // lemon / lime
       'lemon': 'lemon', 'lemons': 'lemon', 'nimbu': 'lemon',
       'lime': 'lemon', 'limes': 'lemon',
+      // cabbage
+      'cabbage': 'cabbage', 'cabbages': 'cabbage',
+      'bandgobhi': 'cabbage', 'patagobhi': 'cabbage', 'gobhi': 'cabbage',
+      // chilli / chili / pepper
+      'chilli': 'chilli', 'chili': 'chilli', 'chillies': 'chilli',
+      'chilis': 'chilli', 'mirchi': 'chilli', 'mirch': 'chilli',
+      'lalmirch': 'chilli', 'greenchilli': 'chilli', 'redchilli': 'chilli',
       // watermelon
       'watermelon': 'watermelon', 'watermelons': 'watermelon',
       'tarbooz': 'watermelon', 'tarbuj': 'watermelon',
@@ -6393,6 +6403,8 @@ const Map<String, _FruitReference> _fruitReferenceFigures = {
   'apple':        _FruitReference(150, 40,  200),
   'orange':       _FruitReference(150, 60,  150),
   'lemon':        _FruitReference(80,  40,  200),
+  'cabbage':      _FruitReference(1200, 2,   12000),
+  'chilli':       _FruitReference(8,   0.8, 12000),
   'watermelon':   _FruitReference(4000, 15, 1000),
   'strawberry':   _FruitReference(20,  0.4, 15000),
   // Grapes are counted by cluster, not individual berry.
@@ -6442,12 +6454,18 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
 
   // ── HF API endpoints ──────────────────────────────────────────────────
   static String get _apiBase => AppEnv.scannerApiBase;
-  // Models that ACTUALLY have a trained .pt file on the HF space right now
-  // (per the repo file list: mango.pt, banana.pt, guava.pt, papaya.pt,
-  // grape.pt, plus the generic fruits.pt). Every other fruit the model
-  // doesn't have yet routes to fruits.pt automatically.
+  // Dedicated models currently live on https://api.crop-o.com/docs
+  // (/<slug>/image + /<slug>/video). Anything else falls back to /fruits.
   static const Set<String> _availableSlugs = {
-    'mango', 'banana', 'guava', 'papaya', 'grape',
+    'mango',
+    'banana',
+    'guava',
+    'papaya',
+    'pomegranate',
+    'lemon',
+    'orange',
+    'cabbage',
+    'chilli',
   };
   String get _resolvedSlug {
     final slug = _detector?.slug ?? '';

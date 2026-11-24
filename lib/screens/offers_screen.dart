@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../utils/mixpanel_events.dart';
 import '../services/subscription_service.dart';
 import '../services/api_service.dart';
 import '../widgets/tx.dart';
@@ -29,6 +30,7 @@ class _OffersScreenState extends State<OffersScreen> {
   @override
   void initState() {
     super.initState();
+    MixpanelEvents.trackScreenViewed(screenName: 'Offers');
     final cached = SubscriptionService.cachedOffers;
     if (cached != null) {
       _offers = cached;

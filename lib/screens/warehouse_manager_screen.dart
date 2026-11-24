@@ -18,6 +18,7 @@ import 'manage_warehouse_screen.dart';
 import '../services/chat_service.dart';
 
 import '../widgets/tx.dart';
+import '../utils/mixpanel_events.dart';
 enum WMView { roleChoice, register, login, dashboard }
 
 class WarehouseManagerScreen extends StatefulWidget {
@@ -37,6 +38,7 @@ class _WarehouseManagerScreenState extends State<WarehouseManagerScreen> {
   @override
   void initState() {
     super.initState();
+    MixpanelEvents.trackScreenViewed(screenName: 'Warehouse Manager');
     _view    = widget.startView;
     _profile = widget.profile; // pre-set profile from bottom-sheet login
   }

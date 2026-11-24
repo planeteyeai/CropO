@@ -6,6 +6,7 @@ import '../services/blockchain_service.dart';
 import '../services/shipment_service.dart';
 import '../widgets/tx.dart';
 import 'shipment_event_sheets.dart';
+import '../utils/mixpanel_events.dart';
 
 // ═══════════════════════════════════════════════════════════════════════════
 //  BATCH TRACKING SCREEN
@@ -55,6 +56,7 @@ class _BatchTrackingScreenState extends State<BatchTrackingScreen> {
   @override
   void initState() {
     super.initState();
+    MixpanelEvents.trackScreenViewed(screenName: 'Batch Tracking');
     if (widget.initialBatchId != null && widget.initialBatchId!.isNotEmpty) {
       _controller.text = widget.initialBatchId!;
       _search();

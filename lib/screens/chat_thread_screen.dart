@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../services/chat_service.dart';
 
 import '../widgets/tx.dart';
+import '../utils/mixpanel_events.dart';
 // ═══════════════════════════════════════════════════════════════════════════
 //  CHAT THREAD SCREEN
 //
@@ -70,6 +71,7 @@ class _ChatThreadScreenState extends State<ChatThreadScreen> {
   @override
   void initState() {
     super.initState();
+    MixpanelEvents.trackScreenViewed(screenName: 'Chat Thread');
     _resolveRoom();
   }
 

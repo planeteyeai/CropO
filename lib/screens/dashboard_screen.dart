@@ -43,7 +43,6 @@ import '../models/field_marker.dart';
 import '../services/field_marker_service.dart';
 import '../widgets/field_marker_widgets.dart';
 import 'face_auth_screen.dart';
-import 'chatbot_screen.dart';
 import 'measure_screen.dart';
 import '../widgets/api_debug_panel.dart';
 import '../main.dart' show appLocale, saveLocale;
@@ -71,6 +70,7 @@ import '../services/crop_suggestion_service.dart';
 import '../config/app_env.dart';
 import 'alert_feed_screen.dart' show ActionableAlert;
 import '../widgets/farmer_animations.dart';
+import '../utils/mixpanel_events.dart';
 
 import '../widgets/tx.dart';
 class DashboardScreen extends StatefulWidget {
@@ -389,6 +389,8 @@ class _DashboardScreenState extends State<DashboardScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // ✅ MIXPANEL: Track dashboard screen view
+    _trackDashboardView();
     _cinemaCtrl = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 320));
     _slideLeft  = Tween<Offset>(begin: Offset.zero, end: const Offset(-1.5, 0))
@@ -691,9 +693,18 @@ class _DashboardScreenState extends State<DashboardScreen>
         title: 'Ask CropO',
         message: '${tr('Get personalised advice for ')}$crop${tr(' in Hindi, Marathi or English.')}',
         ctaLabel: 'Open Chat',
-        onCta: () => _pushFullScreen(context, ChatbotScreen(
-            field: widget.field,
-            sessionId: ApiService.farmerId?.toString() ?? widget.field.id)),
+        onCta: () => showModalBottomSheet(
+          context: context,
+          isScrollControlled: true,
+          backgroundColor: Colors.transparent,
+          builder: (_) => SubscriptionService.isFeatureActive('ai_chatbot')
+              ? AskOSheet(
+                  field: widget.field,
+                  weather: _weather,
+                  alerts: widget.actionableAlerts,
+                )
+              : lockedChatSheet(context, featureLabel: 'AI Chatbot'),
+        ),
         source: BubbleSource.aiHelp,
       ),
 
@@ -2376,7 +2387,11 @@ class _DashboardScreenState extends State<DashboardScreen>
 
   Future<void> _warmSubscriptionCache() async {
     try {
-      await SubscriptionService.fetchMe();
+      // Force a fresh /me/ so a just-upgraded Premium plan is not missed
+      // because of a stale in-memory Free/trial cache from earlier in the
+      // process lifetime.
+      await SubscriptionService.fetchMe(force: true);
+      if (SubscriptionService.hasFullAccess) return;
       if (await SubscriptionService.shouldShowTrialExpiryNotice() && mounted) {
         _showTrialExpiredPopup();
       }
@@ -2433,6 +2448,26 @@ class _DashboardScreenState extends State<DashboardScreen>
     final shortest = MediaQuery.sizeOf(context).shortestSide;
     final scale = (shortest / 390).clamp(0.72, 1.0);
     return (base * scale).clamp(120.0, base);
+  }
+
+  // ✅ MIXPANEL: Track dashboard view with metrics
+  Future<void> _trackDashboardView() async {
+    try {
+      await MixpanelEvents.trackScreenViewed(
+        screenName: 'Dashboard',
+        screenProperties: {
+          'Plot Count': widget.fields.length,
+          'Active Alerts': widget.alerts.length,
+          'Current Plot': widget.field.name,
+          'Streak': widget.streak,
+          'Longest Streak': widget.longestStreak,
+          'Is First Time': widget.isFirstTime,
+          'Has Weather Data': _weather != null,
+        },
+      );
+    } catch (e) {
+      debugPrint('Mixpanel tracking error: $e');
+    }
   }
 
   @override
@@ -2762,8 +2797,8 @@ class _DashboardScreenState extends State<DashboardScreen>
                 MarkerLayer(markers: [
                   Marker(
                     point: _alertPinPos!,
-                    width: 100,
-                    height: 130,
+                    width: 44,
+                    height: 58,
                     alignment: Alignment.bottomCenter,
                     child: _AlertPin(type: _alertPinType ?? 'pest',
                         onDismiss: () => setState(() {
@@ -9517,7 +9552,7 @@ class _AlertPinState extends State<_AlertPin>
     _ctrl = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 750))
       ..repeat(reverse: true);
-    _bounce = Tween<double>(begin: 0.0, end: -12.0).animate(
+    _bounce = Tween<double>(begin: 0.0, end: -6.0).animate(
         CurvedAnimation(parent: _ctrl, curve: Curves.easeInOut));
   }
 
@@ -9533,7 +9568,7 @@ class _AlertPinState extends State<_AlertPin>
         builder: (_, __) => Transform.translate(
           offset: Offset(0, _bounce.value),
           child: const CustomPaint(
-            size: Size(100, 130),
+            size: Size(36, 48),
             painter: _DownArrowPainter(color: _color),
           ),
         ),

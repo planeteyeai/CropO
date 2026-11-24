@@ -31,9 +31,12 @@ import 'services/streak_service.dart';
 import 'services/notification_service.dart';
 import 'services/translator.dart';
 import 'services/diary_service.dart';
+import 'services/crop_stage_api.dart';
 import 'widgets/crop_field_overlay.dart' show classifyCropFamily, CropFamily;
 
 import 'widgets/tx.dart';
+import 'services/mixpanel_service.dart';
+import 'utils/mixpanel_events.dart';
 // Global locale notifier — persisted in SharedPreferences
 final ValueNotifier<Locale> appLocale = ValueNotifier(const Locale('en'));
 
@@ -84,6 +87,26 @@ Future<void> main() async {
     );
   } catch (e) {
     dev.log('Firebase.initializeApp failed (platform not configured?): $e');
+  }
+
+  // Initialize Mixpanel (token overridable via --dart-define=MIXPANEL_TOKEN=...)
+  try {
+    const mixpanelToken = String.fromEnvironment(
+      'MIXPANEL_TOKEN',
+      defaultValue: 'cee6ce1687dbe49424098f11c1792728',
+    );
+    await MixpanelService().initialize(mixpanelToken);
+    await MixpanelService().trackEvent(
+      eventName: 'App Launched',
+      properties: {
+        'Platform': 'Android',
+        'App Version': '1.0.0',
+        'Launch Time': DateTime.now().toIso8601String(),
+      },
+    );
+    dev.log('Mixpanel test event sent: App Launched');
+  } catch (e) {
+    dev.log('Mixpanel initialization failed: $e');
   }
 
   // Secrets now loaded via --dart-define at compile time (not from assets/app.env)
@@ -621,6 +644,7 @@ class _AppNavigatorState extends State<AppNavigator> with WidgetsBindingObserver
         cropDetails = {
           'crop_type':       firstCrop['crop_type_name'] ?? firstCrop['crop_type'],
           'crop_variety':    firstCrop['crop_variety_name'] ?? firstCrop['crop_variety'],
+          'crop_id':         firstCrop['crop_id'] ?? firstCrop['farmer_crop_id'] ?? firstCrop['id'],
           'plantation_date': firstCrop['plantation_date'],
           // Grapes-only season anchors — not every crop's row has these,
           // so they'll just come through null for anything else.
@@ -661,6 +685,18 @@ class _AppNavigatorState extends State<AppNavigator> with WidgetsBindingObserver
                         cropDetails?['crop_variety']       ??
                         p['crop_variety_name']             ??
                         p['crop_variety']                  ?? p['variety'];
+    final cropList = p['crops'];
+    final firstCrop = cropList is List && cropList.isNotEmpty && cropList.first is Map
+        ? Map<String, dynamic>.from(cropList.first as Map)
+        : null;
+    final cropId = cropDetails?['crop_id'] ??
+        cropDetails?['farmer_crop_id'] ??
+        cropDetails?['id'] ??
+        p['crop_id'] ??
+        p['farmer_crop_id'] ??
+        firstCrop?['crop_id'] ??
+        firstCrop?['farmer_crop_id'] ??
+        firstCrop?['id'];
     final plantDate   = cropDetails?['plantation_date'] ?? p['plantation_date'];
     final foundationPruningDate =
         cropDetails?['foundation_pruning_date'] ?? p['foundation_pruning_date'];
@@ -690,6 +726,7 @@ class _AppNavigatorState extends State<AppNavigator> with WidgetsBindingObserver
       crop:           cropType.toString(),
       hasCrop:        hasCrop,
       cropVariety:    cropVariety?.toString(),
+      cropId:         cropId?.toString(),
       plantationDate: plantDate?.toString(),
       foundationPruningDate: foundationPruningDate?.toString(),
       fruitPruningDate:      fruitPruningDate?.toString(),
@@ -833,6 +870,18 @@ class _AppNavigatorState extends State<AppNavigator> with WidgetsBindingObserver
     final lastName  = (farmer?['last_name']  ?? user?['last_name']  ?? data['last_name']  ?? '').toString();
     final fullName  = '$firstName $lastName'.trim();
     if (fullName.isNotEmpty) _userName = fullName;
+
+    // Track user login in Mixpanel
+    final userId = (user?['id'] ?? farmer?['id'] ?? data['id'] ?? '').toString();
+    if (userId.isNotEmpty) {
+      MixpanelEvents.trackUserLogin(userId: userId);
+      MixpanelService().identifyUser(
+        userId: userId,
+        email: (user?['email'] ?? data['email'] ?? '').toString(),
+        phoneNumber: (user?['phone_number'] ?? data['phone_number'] ?? '').toString(),
+        userName: fullName,
+      );
+    }
 
     setState(() => _loading = true);
     // CRITICAL: restore farmerId FIRST before clearing cache
@@ -1033,6 +1082,7 @@ class _AppNavigatorState extends State<AppNavigator> with WidgetsBindingObserver
       crop:           rawCropType ?? '',
       hasCrop:        hasCrop,
       cropVariety:    data['cropVariety']?.toString(),
+      cropId:         data['cropId']?.toString(),
       plantationDate: data['plantationDate']?.toString(),
       foundationPruningDate: data['foundationPruningDate']?.toString(),
       fruitPruningDate:      data['fruitPruningDate']?.toString(),
@@ -1196,6 +1246,7 @@ class _AppNavigatorState extends State<AppNavigator> with WidgetsBindingObserver
           required String soilType,
           required double rowSpacingM,
           required double plantSpacingM,
+          required Map<String, String?> pruningDateChanges,
         }) async {
           // Name + boundary — real backend support, confirmed via the
           // same PUT endpoint _renameField already uses successfully.
@@ -1211,6 +1262,24 @@ class _AppNavigatorState extends State<AppNavigator> with WidgetsBindingObserver
             sand: preset['sand']!, silt: preset['silt']!, clay: preset['clay']!,
           );
 
+          // Grape pruning dates → PATCH /api/farmers/crops/{crop_id}/pruning-dates/
+          // with farmer Bearer + only the changed YYYY-MM-DD fields (null clears).
+          var pruningDatesOk = true;
+          if (pruningDateChanges.isNotEmpty) {
+            final cropId = field.cropId?.trim() ?? '';
+            pruningDatesOk = cropId.isNotEmpty &&
+                await ApiService.updateCropPruningDates(
+                  cropId: cropId,
+                  changes: pruningDateChanges,
+                );
+            if (pruningDatesOk) {
+              // Stages calendar caches schedule+stages for hours; force
+              // a fresh read after dates change.
+              CropStageApi.clearCache(field.plotNameForAnalysis);
+              CropStageApi.clearCache(field.name);
+            }
+          }
+
           // Spacing — no backend field exists for this at all yet, so
           // this is local-only. Saved here so it's at least remembered
           // for the rest of this install; a full fix needs a real
@@ -1222,21 +1291,41 @@ class _AppNavigatorState extends State<AppNavigator> with WidgetsBindingObserver
             await prefs.setDouble('plot_plant_spacing_$id', plantSpacingM);
           } catch (_) {}
 
-          if (!mounted) return nameOk && soilOk;
-          if (nameOk) {
+          if (!mounted) return nameOk && soilOk && pruningDatesOk;
+          if (nameOk || pruningDatesOk) {
             setState(() => _fields = _fields.map((f) => f.id == id
                 ? f.copyWith(
-                    name: name, polygon: polygon, center: center,
-                    rowSpacingM: rowSpacingM, plantSpacingM: plantSpacingM,
+                    name: nameOk ? name : null,
+                    polygon: nameOk ? polygon : null,
+                    center: nameOk ? center : null,
+                    rowSpacingM: nameOk ? rowSpacingM : null,
+                    plantSpacingM: nameOk ? plantSpacingM : null,
+                    foundationPruningDate:
+                        pruningDateChanges['foundation_pruning_date'],
+                    updateFoundationPruningDate: pruningDatesOk &&
+                        pruningDateChanges
+                            .containsKey('foundation_pruning_date'),
+                    fruitPruningDate:
+                        pruningDateChanges['fruit_pruning_date'],
+                    updateFruitPruningDate: pruningDatesOk &&
+                        pruningDateChanges.containsKey('fruit_pruning_date'),
                   )
                 : f).toList());
+          }
+          if (nameOk || pruningDatesOk) {
+            final pruningDetail = pruningDatesOk && pruningDateChanges.isNotEmpty
+                ? 'pruning: ${pruningDateChanges.entries.map((e) => '${e.key}=${e.value ?? 'cleared'}').join(', ')}'
+                : null;
             DiaryService.log(
               category: DiaryCategory.plot,
               title: 'Plot details updated',
-              detail: '$name — soil: $soilType',
+              detail: [
+                if (nameOk) '$name — soil: $soilType',
+                if (pruningDetail != null) pruningDetail,
+              ].join(' · '),
             );
           }
-          return nameOk && soilOk;
+          return nameOk && soilOk && pruningDatesOk;
         },
       ),
     ));
@@ -1278,6 +1367,13 @@ class _AppNavigatorState extends State<AppNavigator> with WidgetsBindingObserver
     // Must happen BEFORE ApiService.logout() clears the access token —
     // this call needs it for its own Authorization header.
     await NotificationService.instance.removeFcmRegistration();
+
+    // Track logout in Mixpanel (get userId before logout clears it)
+    final userId = ApiService.farmerId?.toString() ?? '';
+    if (userId.isNotEmpty) {
+      MixpanelEvents.trackLogout(userId: userId);
+    }
+
     await ApiService.logout();
     SubscriptionService.clearSessionCache();
     setState(() {

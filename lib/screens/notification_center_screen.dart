@@ -5,6 +5,7 @@ import '../services/notification_api_service.dart';
 import 'day_diary_screen.dart';
 
 import '../widgets/tx.dart';
+import '../utils/mixpanel_events.dart';
 // ═══════════════════════════════════════════════════════════════════════════
 //  NOTIFICATION CENTER SCREEN — opened by tapping the bell icon.
 // ═══════════════════════════════════════════════════════════════════════════
@@ -23,6 +24,7 @@ class _NotificationCenterScreenState extends State<NotificationCenterScreen> {
   @override
   void initState() {
     super.initState();
+    MixpanelEvents.trackScreenViewed(screenName: 'Notification Center');
     _load();
   }
 

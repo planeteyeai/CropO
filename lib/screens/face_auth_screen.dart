@@ -13,6 +13,7 @@ import '../constants/app_constants.dart';
 import '../services/api_service.dart';
 
 import '../widgets/tx.dart';
+import '../utils/mixpanel_events.dart';
 enum FaceAuthMode { verify, enroll }
 
 class FaceAuthScreen extends StatefulWidget {
@@ -63,6 +64,7 @@ class _FaceAuthScreenState extends State<FaceAuthScreen>
   @override
   void initState() {
     super.initState();
+    MixpanelEvents.trackScreenViewed(screenName: 'Face Authentication');
     _mode = widget.mode;
     _pulseCtrl = AnimationController(
         vsync: this, duration: const Duration(seconds: 2))

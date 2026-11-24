@@ -37,11 +37,12 @@ flutter run -d chrome
 
 `assets/app.env` points the main API, notifications, and field-boundary
 requests at `https://dill-skillful-tag.ngrok-free.dev`. Login and authenticated
-data requests use that same backend host.
+data requests use that same backend host. The CropO chatbot uses the separate
+`CHATBOT_BACKEND_URL` service configured at build time.
 
 ### CROPO CAM / AI Scan server and the optional Chrome proxy
 
-CROPO CAM (fruit / grape counter) and AI Scan (plant health) both use **https://api.crop-o.com** (`HF_SCANNER_BASE_URL` and `PLANT_HEALTH_API_URL` in `assets/app.env`). Phones and Chrome call it directly. The full-screen chatbot uses a different address (`CHATBOT_URL`) and must not point at api.crop-o.com.
+CROPO CAM (fruit / grape counter) and AI Scan (plant health) both use **https://api.crop-o.com** (`HF_SCANNER_BASE_URL` and `PLANT_HEALTH_API_URL` in `assets/app.env`). Phones and Chrome call it directly. The CropO chatbot uses the separate `CHATBOT_BACKEND_URL` service.
 
 **Only if Chrome blocks the call with a CORS error** (DevTools > Network shows the request as "CORS error"), the server must allow browser requests, or you can route Chrome through a local proxy:
 

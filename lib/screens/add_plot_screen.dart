@@ -8,6 +8,7 @@ import '../services/api_service.dart';
 import '../widgets/common_widgets.dart';
 import '../widgets/crop_field_overlay.dart' show classifyCropFamily, CropFamily;
 import 'map_plot_screen.dart';
+import '../utils/mixpanel_events.dart';
 
 import '../widgets/tx.dart';
 class AddPlotScreen extends StatefulWidget {
@@ -141,6 +142,7 @@ class _AddPlotScreenState extends State<AddPlotScreen> {
 
     try {
       String? serverPlotId;
+      String? serverCropId;
 
       // Use prop farmerId first, then fall back to globally stored one
       final fid = widget.farmerId ?? ApiService.farmerId;
@@ -166,6 +168,24 @@ class _AddPlotScreenState extends State<AddPlotScreen> {
           irrigationType: _irrigation,
         );
         serverPlotId = result['id']?.toString();
+        final crops = result['crops'];
+        if (crops is List && crops.isNotEmpty && crops.first is Map) {
+          final firstCrop = Map<String, dynamic>.from(crops.first as Map);
+          serverCropId =
+              (firstCrop['crop_id'] ??
+                      firstCrop['farmer_crop_id'] ??
+                      firstCrop['id'])
+                  ?.toString();
+        }
+        serverCropId ??= result['crop_id']?.toString();
+        final cropDetails = result['crop_details'];
+        if (serverCropId == null && cropDetails is Map) {
+          serverCropId =
+              (cropDetails['crop_id'] ??
+                      cropDetails['farmer_crop_id'] ??
+                      cropDetails['id'])
+                  ?.toString();
+        }
         // Removed the follow-up soil PATCH that used to run here — it
         // was a defensive workaround ("in case addPlot doesn't persist
         // it") for uncertainty about whether the create endpoint
@@ -175,6 +195,34 @@ class _AddPlotScreenState extends State<AddPlotScreen> {
         // deleting ApiService.updatePlotSoil() itself, just not calling
         // it here anymore, in case it's still useful for editing an
         // existing plot's soil separately later.
+      }
+
+      // ✅ MIXPANEL: Track plot addition
+      if (serverPlotId != null) {
+        try {
+          await MixpanelEvents.trackPlotAddition(
+            plotId: serverPlotId,
+            plotName: name,
+            cropType: _cropType.isNotEmpty ? _cropType : 'Not specified',
+            areaInHectares: areaMetrics?.hectares ?? 0.0,
+            soilType: _soilType,
+          );
+
+          await MixpanelEvents.trackFeatureUsed(
+            featureName: 'Add Plot',
+            featureCategory: 'Plot Management',
+            additionalData: {
+              'Crop Variety': _cropVariety,
+              'Irrigation Type': _irrigation,
+              'Plantation Date': dateStr,
+              'Has Location': locationLabel != null && locationLabel.isNotEmpty,
+              'Area (acres)': areaMetrics?.acres ?? 0.0,
+            },
+          );
+        } catch (e) {
+          // Don't block plot creation if analytics fails
+          debugPrint('Mixpanel tracking error: $e');
+        }
       }
 
       // Pass everything back — main.dart will re-fetch the full list
@@ -188,6 +236,7 @@ class _AddPlotScreenState extends State<AddPlotScreen> {
         'irrigationType':  _irrigation,
         'polygon':         polygon,
         'plot_id':         serverPlotId,
+        'cropId':          serverCropId,
         'area':            areaLabel,
         'rowSpacingM':     _rowSpacingM,
         'plantSpacingM':   _plantSpacingM,

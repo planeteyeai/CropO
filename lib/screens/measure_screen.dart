@@ -8,6 +8,7 @@ import 'package:latlong2/latlong.dart';
 import '../widgets/crop_field_overlay.dart';
 
 import '../widgets/tx.dart';
+import '../utils/mixpanel_events.dart';
 // ══════════════════════════════════════════════════════════════════════════
 //  MeasureScreen — tap-to-measure field tools
 //
@@ -62,6 +63,7 @@ class _MeasureScreenState extends State<MeasureScreen>
   @override
   void initState() {
     super.initState();
+    MixpanelEvents.trackScreenViewed(screenName: 'Measure Tool');
     _pulseCtrl = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 900))
       ..repeat(reverse: true);

@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import '../constants/app_constants.dart' show AppColors;
+import '../utils/mixpanel_events.dart';
 
 // ═══════════════════════════════════════════════════════════════════════════
 //  FARM 3D VIEW SCREEN
@@ -68,6 +69,7 @@ class _Farm3DViewScreenState extends State<Farm3DViewScreen> {
   @override
   void initState() {
     super.initState();
+    MixpanelEvents.trackScreenViewed(screenName: '3D Farm View');
     SystemChrome.setPreferredOrientations(
         [DeviceOrientation.landscapeLeft, DeviceOrientation.landscapeRight]);
 

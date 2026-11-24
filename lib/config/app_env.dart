@@ -25,9 +25,9 @@ class AppEnv {
   /// Field Boundary Detector API base URL
   static String get fieldBoundaryBaseUrl =>
       _webSafeApi(const String.fromEnvironment('FIELD_BOUNDARY_BASE_URL',
-          defaultValue: 'https://cropeye-mobilebackend-production.up.railway.app'));
+          defaultValue: _defaultApi));
 
-  // Hosted farmer Django API (Railway). assets/app.env usually overrides.
+  // Main farmer Django API. Override with API_BASE_URL when the backend host changes.
   static const _defaultApi =
       'https://cropeye-mobilebackend-production.up.railway.app';
   static const _defaultPlotLayer =
@@ -140,9 +140,6 @@ class AppEnv {
     ).toString();
   }
 
-  static const String chatbotUrl = String.fromEnvironment('CHATBOT_URL', 
-      defaultValue: 'https://planetdevm-mobile-chatbot.hf.space');
-
   static const String soilParamApiUrl = String.fromEnvironment('SOIL_PARAM_API_URL', 
       defaultValue: _defaultPlotLayer);
 
@@ -164,7 +161,7 @@ class AppEnv {
   /// isn't set for some reason.
   static String get notificationsApiBaseUrl =>
       _webSafeApi(const String.fromEnvironment('NOTIFICATIONS_API_BASE_URL',
-          defaultValue: 'https://cropeye-mobilebackend-production.up.railway.app'));
+          defaultValue: _defaultApi));
 
   /// SAR Index Mapping API — recommendations, soil moisture, plot layers, NPK.
   /// Hosted Railway FastAPI. Chrome talks to it directly (do not send it

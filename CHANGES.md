@@ -10,7 +10,7 @@ untouched; only the 5 below changed.
 | `fruit_proxy_server.js` | **Bug fix.** It only loaded Node's `http` module, so the first upload to any `https` host (every real scanner address) threw `ERR_INVALID_PROTOCOL` and crashed the proxy. It now uses `https` for https targets. It also defaults to `https://api.crop-o.com` (was the old Hugging Face space), reads `HF_SCANNER_BASE_URL` from `assets/app.env` (the old README promised a `.env` the script never read), strips the browser `Origin` header, echoes the preflight request headers, and returns a clean 502 instead of dying if the scanner is down. |
 | `lib/screens/side_panels.dart` | CROPO CAM sent a custom `ngrok-skip-browser-warning` header on every request. Only ngrok needs it. On Chrome a custom header forces a CORS preflight, which can make the browser block the call. It is now sent only to ngrok hosts. |
 | `lib/config/app_env.dart` | **CROPO CAM now uses https://api.crop-o.com in Chrome too.** In a browser it was forced to `http://localhost:3001/api/fruit` (a local proxy); if the proxy wasn't running every scan failed with "Unable to connect". The proxy is now opt-in: used on web only if `FRUIT_PROXY_BASE_URL` is set. |
-| `assets/app.env` | `CHATBOT_URL` no longer points at api.crop-o.com (back to its previous value, also the app's default). `HF_SCANNER_BASE_URL` (CROPO CAM) and `PLANT_HEALTH_API_URL` (AI Scan) stay on api.crop-o.com. Added explanatory comments. |
+| `assets/app.env` | Scanner and AI Scan configuration stays separate from the chatbot backend. |
 | `README.md` | The proxy section was out of date; rewritten to match how it actually works. |
 
 ## Left out on purpose
@@ -30,6 +30,12 @@ Both call https://api.crop-o.com directly — nothing to start. If Chrome shows 
 | `GOOGLE_PLACES_API_KEY` | placeholder | Market and warehouse search unavailable. |
 
 The old `assets/.env` holds values for three of these (Agmarknet, Gemini, Places); copy them into `assets/app.env`. OpenWeather is empty in both files.
+
+## CropO chatbot routing
+
+- The dashboard's “Ask CropO” popup opens the same CropO AskO sheet as the chatbot button.
+- Chat messages and AI recommendation requests use `CHATBOT_BACKEND_URL` and the CropO `/chat` SSE endpoint.
+- Removed the separate legacy chatbot screen, endpoint, and Gradio fallback.
 
 `FIELD_BOUNDARY_BASE_URL` points at the Django backend, but the app calls `POST /detect` there, and the backend source reviewed contains no such route — boundary auto-detection will likely get a 404 until it points at the server that actually hosts the boundary detector.
 

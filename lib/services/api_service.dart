@@ -863,6 +863,58 @@ class ApiService {
     }
   }
 
+  /// PATCH /api/farmers/crops/{crop_id}/pruning-dates/
+  ///
+  /// Auth: farmer Bearer JWT via [_authHeaders].
+  /// Body: only changed keys among `foundation_pruning_date` /
+  /// `fruit_pruning_date`, each as `YYYY-MM-DD` or JSON `null` to clear.
+  static Future<bool> updateCropPruningDates({
+    required String cropId,
+    required Map<String, String?> changes,
+  }) async {
+    final id = cropId.trim();
+    if (id.isEmpty) {
+      dev.log('updateCropPruningDates: empty cropId — aborting');
+      return false;
+    }
+    if (accessToken == null || accessToken!.isEmpty) {
+      dev.log('updateCropPruningDates: no farmer Bearer token — aborting');
+      return false;
+    }
+
+    const allowedFields = {
+      'foundation_pruning_date',
+      'fruit_pruning_date',
+    };
+    // Keep null values in the map so jsonEncode emits `"field": null`
+    // (clear). Do not omit keys that the caller explicitly changed.
+    final body = <String, dynamic>{};
+    for (final entry in changes.entries) {
+      if (!allowedFields.contains(entry.key)) continue;
+      final value = entry.value;
+      if (value != null && value.trim().isEmpty) {
+        body[entry.key] = null;
+      } else {
+        body[entry.key] = value;
+      }
+    }
+    if (body.isEmpty) return true;
+
+    final url = '$baseUrl/api/farmers/crops/${Uri.encodeComponent(id)}/pruning-dates/';
+    final encoded = jsonEncode(body);
+    try {
+      dev.log('► PATCH pruning-dates crop=$id body=$encoded');
+      final response = await _patch(url, body)
+          .timeout(const Duration(seconds: 20));
+      dev.log(
+          '◄ PATCH pruning-dates ${response.statusCode} crop=$id ${response.body}');
+      return response.statusCode >= 200 && response.statusCode < 300;
+    } catch (e) {
+      dev.log('updateCropPruningDates failed for crop $id: $e');
+      return false;
+    }
+  }
+
   // ─────────────────────────────────────────────────────────────────
   // LIST PLOTS  GET /api/farmers/plots/list/
   // The server uses JWT auth to return only the logged-in farmer's plots.

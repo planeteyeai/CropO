@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../services/diary_service.dart';
 
 import '../widgets/tx.dart';
+import '../utils/mixpanel_events.dart';
 // ═══════════════════════════════════════════════════════════════════════════
 //  PERSONAL DIARY — full-screen, chronological log of everything the app
 //  has automatically recorded for this farmer: sensor readings, path
@@ -27,6 +28,7 @@ class _DiaryScreenState extends State<DiaryScreen> {
   @override
   void initState() {
     super.initState();
+    MixpanelEvents.trackScreenViewed(screenName: 'Farm Diary');
     _load();
   }
 

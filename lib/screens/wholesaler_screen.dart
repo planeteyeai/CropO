@@ -3,6 +3,7 @@ import '../services/api_service.dart';
 import '../services/crop_journey_service.dart';
 
 import '../widgets/tx.dart';
+import '../utils/mixpanel_events.dart';
 
 // ═══════════════════════════════════════════════════════════════════════════
 //  WHOLESALER  —  Register / Login / Dashboard
@@ -26,6 +27,7 @@ class _WholesalerScreenState extends State<WholesalerScreen> {
   @override
   void initState() {
     super.initState();
+    MixpanelEvents.trackScreenViewed(screenName: 'Wholesaler');
     _view = widget.startView;
   }
 
@@ -183,6 +185,7 @@ class _WSRegisterViewState extends State<_WSRegisterView> {
   @override
   void initState() {
     super.initState();
+    MixpanelEvents.trackScreenViewed(screenName: 'Wholesaler');
     _loadCropTypes();
   }
 
@@ -625,6 +628,7 @@ class _WSDashboardState extends State<_WSDashboard>
   @override
   void initState() {
     super.initState();
+    MixpanelEvents.trackScreenViewed(screenName: 'Wholesaler');
     _tabs = TabController(length: 6, vsync: this);
     _fetchFarmers();
     _fetchCrops();

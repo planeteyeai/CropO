@@ -16,6 +16,7 @@ import '../services/water_remain_api.dart';
 import '../services/plot_layer_api.dart';
 import '../services/fertilizer_schedule_service.dart';
 import '../services/diary_service.dart';
+import '../services/cropo_chatbot_service.dart';
 import '../main.dart' show appLocale;
 
 import 'tx.dart';
@@ -954,7 +955,6 @@ ${text.trim().isNotEmpty ? text.trim() : 'Analyze this image. If it shows sky/cl
   /// layered on later once the basic integration is confirmed working.
   Future<void> _sendViaBackend(String text) async {
     try {
-      final url = '${AppEnv.chatbotBackendUrl}/chat';
       final history = _messages
           .where((m) => m.imageBytes == null) // backend has no image support to give history context about
           .map((m) => {'role': m.isUser ? 'user' : 'assistant', 'content': m.text})
@@ -965,50 +965,13 @@ ${text.trim().isNotEmpty ? text.trim() : 'Analyze this image. If it shows sky/cl
 
       final langCode = _selectedLang.split('-').first; // 'en-IN' -> 'en'
 
-      final request = http.Request('POST', Uri.parse(url));
-      request.headers['Content-Type'] = 'application/json';
-      request.headers['Accept'] = 'text/event-stream';
-      request.body = jsonEncode({
-        'plot_id': widget.field.id,
-        'message': text.isNotEmpty ? text : 'Analyze my farm',
-        'history': history,
-        'language': langCode,
-        'session_id': _sessionId,
-        'response_mode': 'normal',
-      });
-
-      final streamed = await request.send().timeout(const Duration(seconds: 60));
-
-      if (streamed.statusCode != 200) {
-        _addBot('⚠️ Chatbot backend error (${streamed.statusCode}). Please try again.');
-        return;
-      }
-
-      final buffer = StringBuffer();
-      await for (final chunk in streamed.stream.transform(utf8.decoder)) {
-        for (final rawLine in chunk.split('\n')) {
-          final line = rawLine.trim();
-          if (line.isEmpty || !line.startsWith('data:')) continue;
-          final payload = line.substring(5).trim();
-          if (payload.isEmpty || payload == '[DONE]') continue;
-          // Try common SSE token field names; fall back to raw text if
-          // the payload isn't JSON or doesn't match a known shape — the
-          // exact format isn't confirmed against the real backend yet.
-          try {
-            final decoded = jsonDecode(payload);
-            if (decoded is Map) {
-              final token = decoded['token'] ?? decoded['text'] ??
-                  decoded['content'] ?? decoded['delta'];
-              if (token != null) { buffer.write(token.toString()); continue; }
-            }
-            buffer.write(payload);
-          } catch (_) {
-            buffer.write(payload);
-          }
-        }
-      }
-
-      final fullReply = buffer.toString();
+      final fullReply = await CropOChatbotService.sendMessage(
+        plotId: widget.field.id,
+        message: text.isNotEmpty ? text : 'Analyze my farm',
+        history: history,
+        language: langCode,
+        sessionId: _sessionId,
+      );
       if (fullReply.trim().isEmpty) {
         _addBot('⚠️ No response received. Please try again.');
         return;

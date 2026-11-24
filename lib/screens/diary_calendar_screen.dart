@@ -9,6 +9,7 @@ import '../widgets/crop_field_overlay.dart' show classifyCropFamily, CropFamily;
 import 'day_diary_screen.dart';
 
 import '../widgets/tx.dart';
+import '../utils/mixpanel_events.dart';
 // ═══════════════════════════════════════════════════════════════════════════
 //  DIARY CALENDAR — the Profile entry point for the farmer's personal diary.
 //  A clean month calendar; days with recorded activity show small colored
@@ -167,6 +168,7 @@ class _DiaryCalendarScreenState extends State<DiaryCalendarScreen> {
   @override
   void initState() {
     super.initState();
+    MixpanelEvents.trackScreenViewed(screenName: 'Diary Calendar');
     _loadMonth();
     if (widget.startInStagesMode && _plotIsGrapes) {
       _mode = _CalendarMode.stages;

@@ -109,7 +109,8 @@ class ActivePlanStatus {
   });
 
   factory ActivePlanStatus.fromJson(Map<String, dynamic> j) => ActivePlanStatus(
-    code: j['code']?.toString() ?? 'free',
+    // Backends have sent either `code` or `plan_code`.
+    code: (j['code'] ?? j['plan_code'])?.toString() ?? 'free',
     name: j['name']?.toString() ?? 'Free',
     status: j['status']?.toString() ?? 'active',
     source: j['source']?.toString() ?? 'plan',
@@ -118,7 +119,7 @@ class ActivePlanStatus {
     endsAt: DateTime.tryParse(j['ends_at']?.toString() ?? ''),
   );
 
-  bool get isFree => code == 'free';
+  bool get isFree => code.trim().toLowerCase() == 'free';
 
   /// Whole days left until endsAt, or null if this plan never expires
   /// (free plan, or the backend didn't send an end date). Never negative
@@ -130,7 +131,21 @@ class ActivePlanStatus {
   }
 
   bool get isExpired => endsAt != null && DateTime.now().isAfter(endsAt!);
-  bool get isPremium => code == 'premium';
+  bool get isPremium {
+    final c = code.trim().toLowerCase();
+    return c == 'premium' || c.contains('premium');
+  }
+
+  /// Status strings vary by backend / promo grants — treat common paid
+  /// values as active, and only reject clear cancelled/expired labels.
+  bool get isActivelyPaid {
+    if (isExpired) return false;
+    final s = status.trim().toLowerCase();
+    if (s == 'cancelled' || s == 'canceled' || s == 'expired' || s == 'inactive') {
+      return false;
+    }
+    return true;
+  }
 }
 
 /// From GET /me/'s "trial" block — lifetime trial eligibility plus the
@@ -562,11 +577,11 @@ class SubscriptionService {
   };
 
   /// True when GET /me/ says this farmer already has full access.
-  /// Trial window OR an active Premium plan — never inferred from dates.
+  /// Trial window OR a paid Premium plan — never inferred from dates alone.
   static bool get hasFullAccess {
     if (cachedTrial?.isTrialActive == true) return true;
     final plan = cachedPlan;
-    return plan != null && plan.code == 'premium' && plan.status == 'active';
+    return plan != null && plan.isPremium && plan.isActivelyPaid;
   }
 
   static bool isFeatureActive(String featureCode) =>
@@ -674,8 +689,13 @@ class SubscriptionService {
   /// True exactly once per trial expiry: the trial was used, is no
   /// longer active (window passed), and this specific expiry timestamp
   /// hasn't already triggered the popup.
+  ///
+  /// Never show for Premium / full-access users — `show_plans` can lag
+  /// true on the backend after a successful upgrade.
   static Future<bool> shouldShowTrialExpiryNotice() async {
     if (hasFullAccess) return false;
+    final plan = cachedPlan;
+    if (plan != null && plan.isPremium && plan.isActivelyPaid) return false;
     final trial = cachedTrial;
     if (trial == null || !trial.trialUsed || trial.isTrialActive) return false;
     if (trial.showPlans != true) return false;
@@ -849,8 +869,7 @@ class SubscriptionService {
   // This does NOT return the actual AI reply — its own documented
   // example response is a stub ("Chatbot is unlocked. Message
   // received: ..."), separate from the real conversational chatbot
-  // this app already calls at a different backend entirely
-  // (ChatbotScreen's own _chatbotUrl). This endpoint's job is purely
+  // this app calls at the CropO chatbot backend. This endpoint's job is purely
   // quota enforcement: call it first, and only proceed to the real
   // chat backend if it doesn't come back with a quota/lock error.
   // Successful calls also refresh cachedChatUsage from the response's

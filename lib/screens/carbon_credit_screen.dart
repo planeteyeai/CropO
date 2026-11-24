@@ -5,6 +5,7 @@ import '../services/diary_service.dart';
 import '../services/fertilizer_advisor.dart';
 import '../widgets/crop_field_overlay.dart' show classifyCropFamily, CropFamily;
 import '../widgets/tx.dart';
+import '../utils/mixpanel_events.dart';
 
 // ═══════════════════════════════════════════════════════════════════════════
 //  CARBON CREDIT SCREEN
@@ -37,6 +38,7 @@ class _CarbonCreditScreenState extends State<CarbonCreditScreen> {
   @override
   void initState() {
     super.initState();
+    MixpanelEvents.trackScreenViewed(screenName: 'Carbon Credits');
     _isRice = classifyCropFamily(widget.field.crop, widget.field.name) == CropFamily.rice;
     _areaHectares = FertilizerAdvisor.parseAreaHectares(
         widget.field.area.isNotEmpty ? widget.field.area : '1 Ac');

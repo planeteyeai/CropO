@@ -11,6 +11,7 @@ import '../services/soil_param_api.dart';
 import '../services/weather_service.dart';
 import '../services/fertilizer_advisor.dart';
 import 'insights_screen.dart' show TimedLayerPreview;
+import '../utils/mixpanel_events.dart';
 
 import '../widgets/tx.dart';
 // ═══════════════════════════════════════════════════════════════════════════
@@ -95,6 +96,12 @@ class _SoilDashboardScreenState extends State<SoilDashboardScreen> {
   @override
   void initState() {
     super.initState();
+    MixpanelEvents.trackScreenViewed(
+      screenName: 'Soil Dashboard',
+      screenProperties: {
+        'Plot Name': widget.plotName,
+      },
+    );
     _fetchAll();
   }
 

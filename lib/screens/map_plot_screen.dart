@@ -12,6 +12,7 @@ import '../constants/app_constants.dart';
 import '../utils/map_tile_provider.dart';
 
 import '../widgets/tx.dart';
+import '../utils/mixpanel_events.dart';
 // ── Field Boundary Detector API ──────────────────────────────────────────
 class _FieldBoundaryService {
   static String get _base => AppEnv.fieldBoundaryBaseUrl;
@@ -465,6 +466,7 @@ class _MapPlotScreenState extends State<MapPlotScreen>
   @override
   void initState() {
     super.initState();
+    MixpanelEvents.trackScreenViewed(screenName: 'Plot Map');
     _pulseCtrl = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1400),

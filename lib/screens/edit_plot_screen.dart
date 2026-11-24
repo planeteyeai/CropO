@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:latlong2/latlong.dart';
 import '../constants/app_constants.dart';
 import 'map_plot_screen.dart';
+import '../utils/mixpanel_events.dart';
 import '../widgets/tx.dart';
+import '../widgets/crop_field_overlay.dart' show classifyCropFamily, CropFamily;
 
 // ═══════════════════════════════════════════════════════════════════════════
 //  EDIT PLOT SCREEN
@@ -26,6 +29,11 @@ import '../widgets/tx.dart';
 //  - Crop type/variety/plantation date/irrigation type: NO update
 //    endpoint exists anywhere — only ever settable at plot creation.
 //    Not editable here; the UI says so rather than silently omitting it.
+//  - Grape foundation/fruit pruning dates (grapes only):
+//    PATCH /api/farmers/crops/{crop_id}/pruning-dates/ with the farmer
+//    Bearer token. Body sends only changed keys —
+//    foundation_pruning_date / fruit_pruning_date as YYYY-MM-DD, or
+//    null to clear. Requires FieldModel.cropId from the plots API.
 // ═══════════════════════════════════════════════════════════════════════════
 
 class EditPlotScreen extends StatefulWidget {
@@ -40,6 +48,7 @@ class EditPlotScreen extends StatefulWidget {
     required String soilType,
     required double rowSpacingM,
     required double plantSpacingM,
+    required Map<String, String?> pruningDateChanges,
   }) onSave;
 
   const EditPlotScreen({super.key, required this.field, required this.onSave});
@@ -63,15 +72,32 @@ class _EditPlotScreenState extends State<EditPlotScreen> {
   late List<double> _center;
   String _soilType = 'Clay Loam';
   bool _saving = false;
+  late final DateTime? _initialFoundationPruningDate;
+  late final DateTime? _initialFruitPruningDate;
+  DateTime? _foundationPruningDate;
+  DateTime? _fruitPruningDate;
+
+  bool get _isGrapes =>
+      classifyCropFamily(widget.field.crop, widget.field.name) == CropFamily.grape;
+
+  DateTime? _parseDate(String? value) {
+    final parsed = value == null ? null : DateTime.tryParse(value.trim());
+    return parsed == null ? null : DateTime(parsed.year, parsed.month, parsed.day);
+  }
 
   @override
   void initState() {
     super.initState();
+    MixpanelEvents.trackScreenViewed(screenName: 'Edit Plot');
     _nameCtrl = TextEditingController(text: widget.field.name);
     _rowSpacingCtrl = TextEditingController(
         text: widget.field.rowSpacingM > 0 ? widget.field.rowSpacingM.toString() : '');
     _plantSpacingCtrl = TextEditingController(
         text: widget.field.plantSpacingM > 0 ? widget.field.plantSpacingM.toString() : '');
+    _initialFoundationPruningDate = _parseDate(widget.field.foundationPruningDate);
+    _initialFruitPruningDate = _parseDate(widget.field.fruitPruningDate);
+    _foundationPruningDate = _initialFoundationPruningDate;
+    _fruitPruningDate = _initialFruitPruningDate;
     _polygon = widget.field.polygon;
     _center = widget.field.center;
   }
@@ -83,6 +109,73 @@ class _EditPlotScreenState extends State<EditPlotScreen> {
     _plantSpacingCtrl.dispose();
     super.dispose();
   }
+
+  Future<DateTime?> _pickPruningDate(DateTime? current) => showDatePicker(
+        context: context,
+        initialDate: current ?? DateTime.now(),
+        firstDate: DateTime(1900),
+        lastDate: DateTime(2100),
+        builder: (ctx, child) => Theme(
+          data: Theme.of(ctx).copyWith(
+            colorScheme: const ColorScheme.light(primary: AppColors.primary),
+          ),
+          child: child!,
+        ),
+      );
+
+  bool _sameDate(DateTime? a, DateTime? b) =>
+      a?.year == b?.year && a?.month == b?.month && a?.day == b?.day;
+
+  Map<String, String?> _pruningDateChanges() {
+    final changes = <String, String?>{};
+    if (!_sameDate(_initialFoundationPruningDate, _foundationPruningDate)) {
+      changes['foundation_pruning_date'] = _foundationPruningDate == null
+          ? null
+          : DateFormat('yyyy-MM-dd').format(_foundationPruningDate!);
+    }
+    if (!_sameDate(_initialFruitPruningDate, _fruitPruningDate)) {
+      changes['fruit_pruning_date'] = _fruitPruningDate == null
+          ? null
+          : DateFormat('yyyy-MM-dd').format(_fruitPruningDate!);
+    }
+    return changes;
+  }
+
+  Widget _pruningDateRow({
+    required String label,
+    required DateTime? date,
+    required VoidCallback onPick,
+    required VoidCallback onClear,
+  }) => Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: Row(children: [
+          Expanded(
+            child: OutlinedButton.icon(
+              onPressed: onPick,
+              icon: const Icon(Icons.calendar_month_rounded),
+              label: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(date == null
+                    ? '$label: Select date'
+                    : '$label: ${DateFormat('dd MMM yyyy').format(date)}'),
+              ),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColors.textDark,
+                alignment: Alignment.centerLeft,
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                side: BorderSide(color: Colors.grey.shade300),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12)),
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Clear $label',
+            onPressed: date == null ? null : onClear,
+            icon: const Icon(Icons.clear_rounded),
+          ),
+        ]),
+      );
 
   Future<void> _redrawBoundary() async {
     final initialPoints = _polygon.map((p) => LatLng(p[0], p[1])).toList();
@@ -108,6 +201,14 @@ class _EditPlotScreenState extends State<EditPlotScreen> {
           const SnackBar(content: TX('Plot name cannot be empty')));
       return;
     }
+    final pruningDateChanges = _isGrapes ? _pruningDateChanges() : <String, String?>{};
+    if (pruningDateChanges.isNotEmpty &&
+        (widget.field.cropId == null || widget.field.cropId!.trim().isEmpty)) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: TX('Could not save pruning dates because this crop has no backend crop ID.'),
+      ));
+      return;
+    }
     setState(() => _saving = true);
     final ok = await widget.onSave(
       name: _nameCtrl.text.trim(),
@@ -116,6 +217,7 @@ class _EditPlotScreenState extends State<EditPlotScreen> {
       soilType: _soilType,
       rowSpacingM: double.tryParse(_rowSpacingCtrl.text.trim()) ?? 0.0,
       plantSpacingM: double.tryParse(_plantSpacingCtrl.text.trim()) ?? 0.0,
+      pruningDateChanges: pruningDateChanges,
     );
     if (!mounted) return;
     setState(() => _saving = false);
@@ -215,6 +317,33 @@ class _EditPlotScreenState extends State<EditPlotScreen> {
             ),
           )),
         ]),
+
+        if (_isGrapes) ...[
+          _sectionLabel(
+            'GRAPE PRUNING DATES',
+            note: widget.field.cropId == null || widget.field.cropId!.trim().isEmpty
+                ? 'This crop is missing its backend crop ID, so pruning dates cannot be saved yet.'
+                : 'Only changed dates are sent. Clear a date to remove it.',
+          ),
+          _pruningDateRow(
+            label: 'Foundation pruning',
+            date: _foundationPruningDate,
+            onPick: () async {
+              final picked = await _pickPruningDate(_foundationPruningDate);
+              if (picked != null) setState(() => _foundationPruningDate = picked);
+            },
+            onClear: () => setState(() => _foundationPruningDate = null),
+          ),
+          _pruningDateRow(
+            label: 'Fruit pruning',
+            date: _fruitPruningDate,
+            onPick: () async {
+              final picked = await _pickPruningDate(_fruitPruningDate);
+              if (picked != null) setState(() => _fruitPruningDate = picked);
+            },
+            onClear: () => setState(() => _fruitPruningDate = null),
+          ),
+        ],
 
         _sectionLabel('NOT EDITABLE HERE',
             note: 'Crop type, variety, plantation date, and irrigation type have no update '

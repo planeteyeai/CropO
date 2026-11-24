@@ -26,6 +26,7 @@ import '../services/fertilizer_advisor.dart';
 import 'ai_recommendation_centre.dart';
 import 'alert_feed_screen.dart' show ActionableAlert;
 import 'market_storage_screen.dart';
+import '../utils/mixpanel_events.dart';
 
 import '../widgets/tx.dart';
 // ── Global applied-recommendations store (survives panel navigation) ────────
@@ -195,6 +196,14 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
   @override
   void initState() {
     super.initState();
+    MixpanelEvents.trackScreenViewed(
+      screenName: 'Farm Insights',
+      screenProperties: {
+        'Plot Name': widget.plotName ?? 'Unknown',
+        'Initial Section': widget.initialSection ?? 'Overview',
+        'Has Coordinates': widget.fieldLat != null && widget.fieldLon != null,
+      },
+    );
     _loadAll();
     _entryCtrl = AnimationController(vsync: this,
         duration: const Duration(milliseconds: 1000))..forward();

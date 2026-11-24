@@ -194,6 +194,8 @@ class FieldModel {
   /// having to guess from the string value.
   final bool hasCrop;
   final String? cropVariety;
+  /// Backend crop record ID used by crop-specific update endpoints.
+  final String? cropId;
   final String? plantationDate;
   /// Grapes-specific season-anchor dates (null for every other crop).
   /// For an established vine, `plantationDate` can be years stale, but
@@ -225,6 +227,7 @@ class FieldModel {
     required this.crop,
     this.hasCrop = true,
     this.cropVariety,
+    this.cropId,
     this.plantationDate,
     this.foundationPruningDate,
     this.fruitPruningDate,
@@ -244,6 +247,10 @@ class FieldModel {
     List<List<double>>? polygon,
     double? rowSpacingM,
     double? plantSpacingM,
+    String? foundationPruningDate,
+    bool updateFoundationPruningDate = false,
+    String? fruitPruningDate,
+    bool updateFruitPruningDate = false,
   }) =>
       FieldModel(
     id: id,
@@ -254,9 +261,14 @@ class FieldModel {
     crop: crop,
     hasCrop: hasCrop,
     cropVariety: cropVariety,
+    cropId: cropId,
     plantationDate: plantationDate,
-    foundationPruningDate: foundationPruningDate,
-    fruitPruningDate: fruitPruningDate,
+    foundationPruningDate: updateFoundationPruningDate
+        ? foundationPruningDate
+        : this.foundationPruningDate,
+    fruitPruningDate: updateFruitPruningDate
+        ? fruitPruningDate
+        : this.fruitPruningDate,
     irrigationType: irrigationType,
     area: area,
     stage: stage,
@@ -275,6 +287,7 @@ class FieldModel {
     crop: crop,
     hasCrop: hasCrop,
     cropVariety: cropVariety,
+    cropId: cropId,
     plantationDate: plantationDate,
     foundationPruningDate: foundationPruningDate,
     fruitPruningDate: fruitPruningDate,
@@ -298,6 +311,7 @@ class FieldModel {
 class CropDetailsFromPlot {
   final String crop;
   final String? cropVariety;
+  final String? cropId;
   final String? plantationDate;
   final String? foundationPruningDate;
   final String? fruitPruningDate;
@@ -306,6 +320,7 @@ class CropDetailsFromPlot {
   const CropDetailsFromPlot({
     required this.crop,
     this.cropVariety,
+    this.cropId,
     this.plantationDate,
     this.foundationPruningDate,
     this.fruitPruningDate,
@@ -322,6 +337,7 @@ class CropDetailsFromPlot {
         cropDetails = {
           'crop_type':       firstCrop['crop_type_name'] ?? firstCrop['crop_type'],
           'crop_variety':    firstCrop['crop_variety_name'] ?? firstCrop['crop_variety'],
+          'crop_id':         firstCrop['crop_id'] ?? firstCrop['farmer_crop_id'] ?? firstCrop['id'],
           'plantation_date': firstCrop['plantation_date'],
           'foundation_pruning_date': firstCrop['foundation_pruning_date'],
           'fruit_pruning_date':      firstCrop['fruit_pruning_date'],
@@ -336,6 +352,11 @@ class CropDetailsFromPlot {
         p['crop_type'] ??
         p['crop'];
 
+    final cropList = p['crops'];
+    final firstCrop = cropList is List && cropList.isNotEmpty && cropList.first is Map
+        ? Map<String, dynamic>.from(cropList.first as Map)
+        : null;
+
     return CropDetailsFromPlot(
       crop: (rawCropType ?? '').toString(),
       cropVariety: (cropDetails?['crop_variety_name'] ??
@@ -343,6 +364,15 @@ class CropDetailsFromPlot {
               p['crop_variety_name'] ??
               p['crop_variety'] ??
               p['variety'])
+          ?.toString(),
+      cropId: (cropDetails?['crop_id'] ??
+              cropDetails?['farmer_crop_id'] ??
+              cropDetails?['id'] ??
+              p['crop_id'] ??
+              p['farmer_crop_id'] ??
+              firstCrop?['crop_id'] ??
+              firstCrop?['farmer_crop_id'] ??
+              firstCrop?['id'])
           ?.toString(),
       plantationDate: (cropDetails?['plantation_date'] ?? p['plantation_date'])?.toString(),
       foundationPruningDate:

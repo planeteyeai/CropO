@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:speech_to_text/speech_to_text.dart' as stt;
 
 import '../config/app_env.dart';
+import '../services/cropo_chatbot_service.dart';
 import '../constants/app_constants.dart';
 import 'alert_feed_screen.dart';
 
@@ -224,28 +225,12 @@ class _AlertsTabState extends State<_AlertsTab> {
   }
 
   Future<String> _callChatbot(String msg) async {
-    final url  = Uri.parse('${AppEnv.chatbotUrl}/api/v1/chat/message');
-    final body = jsonEncode({
-      'session_id': 'rec_${widget.field.id}',
-      'message':    msg,
-      'plot_id':    widget.field.plotNameForAnalysis,
-      'language':   'en',
-      'context': {
-        'crop':            widget.field.crop,
-        'plantation_date': widget.field.plantationDate ?? '',
-        'field_name':      widget.field.name,
-        'lat':             widget.field.center[0],
-        'lon':             widget.field.center[1],
-      },
-    });
-    final r = await http.post(url,
-        headers: {'Content-Type': 'application/json'}, body: body)
-        .timeout(const Duration(seconds: 25));
-    if (r.statusCode == 200) {
-      final d = jsonDecode(r.body);
-      return (d['reply'] as String? ?? d['message'] as String? ?? '').trim();
-    }
-    throw Exception('${r.statusCode}');
+    return CropOChatbotService.sendMessage(
+      plotId: widget.field.id,
+      message: msg,
+      sessionId: 'rec_${widget.field.id}',
+      timeout: const Duration(seconds: 25),
+    );
   }
 
   Color _sevColor(String s) {
@@ -489,31 +474,23 @@ class _ChatTabState extends State<_ChatTab> {
     setState(() => _loading = true);
 
     try {
-      final url  = Uri.parse('${AppEnv.chatbotUrl}/api/v1/chat/message');
-      final body = jsonEncode({
-        'session_id': 'rec_chat_${widget.field.id}',
-        'message':    msg,
-        'plot_id':    widget.field.plotNameForAnalysis,
-        'language':   'en',
-        'context': {
-          'crop':            widget.field.crop,
-          'plantation_date': widget.field.plantationDate ?? '',
-          'field_name':      widget.field.name,
-          'lat':             widget.field.center[0],
-          'lon':             widget.field.center[1],
-        },
-      });
-      final r = await http.post(url,
-          headers: {'Content-Type': 'application/json'}, body: body)
-          .timeout(const Duration(seconds: 30));
-      final reply = r.statusCode == 200
-          ? (jsonDecode(r.body)['reply'] as String?
-              ?? jsonDecode(r.body)['message'] as String?
-              ?? 'No response')
-          : '⚠️ Error ${r.statusCode}. Check CHATBOT_URL in .env';
-      _addMsg(reply, isUser: false);
+      final history = _msgs
+          .map((m) => {
+                'role': m.isUser ? 'user' : 'assistant',
+                'content': m.text,
+              })
+          .toList();
+      if (history.isNotEmpty) history.removeLast();
+      final reply = await CropOChatbotService.sendMessage(
+        plotId: widget.field.id,
+        message: msg,
+        sessionId: 'rec_chat_${widget.field.id}',
+        history: history,
+        timeout: const Duration(seconds: 30),
+      );
+      _addMsg(reply.isEmpty ? 'No response received.' : reply, isUser: false);
     } catch (e) {
-      _addMsg('⚠️ Could not reach chatbot. Check CHATBOT_URL in .env', isUser: false);
+      _addMsg('⚠️ Could not reach the CropO chatbot. Please try again.', isUser: false);
     }
     setState(() => _loading = false);
   }

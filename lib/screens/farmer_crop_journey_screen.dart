@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../services/crop_journey_service.dart';
+import '../utils/mixpanel_events.dart';
 
 const _fcPurple = Color(0xFF8247E5);
 const _fcBg = Color(0xFFF7F7FA);
@@ -17,7 +18,11 @@ class _FarmerCropJourneyScreenState extends State<FarmerCropJourneyScreen> {
   String? _error;
   List<Map<String,dynamic>> _batches = [];
   @override
-  void initState() { super.initState(); _load(); }
+  void initState() {
+    super.initState();
+    MixpanelEvents.trackScreenViewed(screenName: 'Crop Journey');
+    _load();
+  }
   Future<void> _load() async {
     setState(() { _loading = true; _error = null; });
     try { final rows = await CropJourneyService.farmerBatches(); if (mounted) setState(() { _batches = rows; _loading = false; }); }
@@ -62,7 +67,11 @@ class _FarmerJourneySheetState extends State<_FarmerJourneySheet> {
   String? _error;
   Map<String,dynamic> _journey = {};
   @override
-  void initState() { super.initState(); _load(); }
+  void initState() {
+    super.initState();
+    MixpanelEvents.trackScreenViewed(screenName: 'Crop Journey');
+    _load();
+  }
   Future<void> _load() async {
     setState(() { _loading = true; _error = null; });
     try { final j = await CropJourneyService.farmerJourney(widget.batchId); if (mounted) setState(() { _journey = j; _loading = false; }); }

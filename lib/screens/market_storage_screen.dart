@@ -26,6 +26,7 @@ import '../widgets/crop_batch_dropdown.dart';
 import 'warehouse_manager_screen.dart' show WarehouseManagerScreen, WMView;
 
 import '../widgets/tx.dart';
+import '../utils/mixpanel_events.dart';
 // ═══════════════════════════════════════════════════════════════════════════
 //  MARKET & STORAGE FINDER  —  powered by OpenStreetMap / Overpass API
 //  No API key required. Completely free.
@@ -299,6 +300,7 @@ class _MarketStorageScreenState extends State<MarketStorageScreen>
   @override
   void initState() {
     super.initState();
+    MixpanelEvents.trackScreenViewed(screenName: 'Market Storage');
     _entryCtrl = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 700))..forward();
     _fetchPlaces();
@@ -746,6 +748,7 @@ class _WarehouseOwnersListState extends State<_WarehouseOwnersList> {
   @override
   void initState() {
     super.initState();
+    MixpanelEvents.trackScreenViewed(screenName: 'Market Storage');
     _loadRespondedIds().then((_) => _loadInvitations());
   }
 
@@ -1088,6 +1091,7 @@ class _VehicleBookingFormSheetState extends State<_VehicleBookingFormSheet> {
   @override
   void initState() {
     super.initState();
+    MixpanelEvents.trackScreenViewed(screenName: 'Market Storage');
     final avail = widget.vehicle['available_date']?.toString();
     _date = DateTime.tryParse(avail ?? '') ?? DateTime.now();
   }
@@ -1218,7 +1222,11 @@ class _VehicleListPageState extends State<_VehicleListPage> {
   String? _errorV;
   int? _bookingAssetId;
   @override
-  void initState() { super.initState(); _loadVehicles(); }
+  void initState() {
+    super.initState();
+    MixpanelEvents.trackScreenViewed(screenName: 'Market Storage');
+    _loadVehicles();
+  }
   Future<void> _loadVehicles() async {
     setState(() { _loadingV = true; _errorV = null; });
     try {
@@ -1521,6 +1529,7 @@ class _MyBookingsPageState extends State<_MyBookingsPage>
   @override
   void initState() {
     super.initState();
+    MixpanelEvents.trackScreenViewed(screenName: 'Market Storage');
     _tabs = TabController(length: 4, vsync: this);
     _load();
     _loadAcceptedInvites();
@@ -2742,7 +2751,11 @@ class _TrustedWarehousesSheetState extends State<_TrustedWarehousesSheet> {
   String? _error;
 
   @override
-  void initState() { super.initState(); _fetch(); }
+  void initState() {
+    super.initState();
+    MixpanelEvents.trackScreenViewed(screenName: 'Market Storage');
+    _fetch();
+  }
 
   Future<void> _fetch() async {
     try {
@@ -2928,6 +2941,7 @@ class _AvailableRacksSheetState extends State<_AvailableRacksSheet> {
   @override
   void initState() {
     super.initState();
+    MixpanelEvents.trackScreenViewed(screenName: 'Market Storage');
     _fetchAvailableRacks();
   }
 
@@ -3624,7 +3638,11 @@ class _WarehouseOwnersSheetState extends State<_WarehouseOwnersSheet> {
   String? _error;
 
   @override
-  void initState() { super.initState(); _fetch(); }
+  void initState() {
+    super.initState();
+    MixpanelEvents.trackScreenViewed(screenName: 'Market Storage');
+    _fetch();
+  }
 
   Future<void> _fetch() async {
     setState(() { _loading = true; _error = null; });
@@ -3833,6 +3851,7 @@ class _WarehouseOwnerDetailSheetState extends State<_WarehouseOwnerDetailSheet>
   @override
   void initState() {
     super.initState();
+    MixpanelEvents.trackScreenViewed(screenName: 'Market Storage');
     // 3 tabs: INFO | RACKS | VEHICLES
     _tabs = TabController(length: 3, vsync: this);
     _tabs.addListener(() {
@@ -4882,7 +4901,11 @@ class _FarmerNotificationsSheetState
   String? _error;
 
   @override
-  void initState() { super.initState(); _load(); }
+  void initState() {
+    super.initState();
+    MixpanelEvents.trackScreenViewed(screenName: 'Market Storage');
+    _load();
+  }
 
   Future<void> _load() async {
     setState(() { _loading = true; _error = null; });

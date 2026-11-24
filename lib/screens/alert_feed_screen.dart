@@ -13,6 +13,7 @@ import '../services/weather_service.dart';
 import '../widgets/market_marquee_widget.dart' show AgmarknetService;
 
 import '../widgets/tx.dart';
+import '../utils/mixpanel_events.dart';
 /// Ray-casting point-in-polygon test.
 /// [polygon] is [[lat,lng], ...].
 bool _latLngInPolygon(double lat, double lng, List<List<double>> polygon) {
@@ -620,6 +621,7 @@ class _AlertFeedScreenState extends State<AlertFeedScreen>
   @override
   void initState() {
     super.initState();
+    MixpanelEvents.trackScreenViewed(screenName: 'Alert Feed');
     _liveAlerts = List.from(widget.alerts);
     _entryCtrl = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 400))..forward();
@@ -980,6 +982,7 @@ class _AnimatedAlertEntryState extends State<_AnimatedAlertEntry>
   @override
   void initState() {
     super.initState();
+    MixpanelEvents.trackScreenViewed(screenName: 'Alert Feed');
     _ctrl = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 420));
     _fade = CurvedAnimation(parent: _ctrl, curve: Curves.easeOut);
@@ -1029,6 +1032,7 @@ class _AlertCardState extends State<_AlertCard> {
   @override
   void initState() {
     super.initState();
+    MixpanelEvents.trackScreenViewed(screenName: 'Alert Feed');
   }
 
   @override

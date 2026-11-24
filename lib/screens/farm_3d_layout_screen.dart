@@ -7,6 +7,7 @@ import '../services/gemini_satellite_scan_service.dart';
 import '../services/farm3d_geometry_service.dart';
 import '../widgets/tx.dart';
 import 'farm_3d_view_screen.dart';
+import '../utils/mixpanel_events.dart';
 
 // ═══════════════════════════════════════════════════════════════════════════
 //  FARM 3D LAYOUT SCREEN
@@ -49,6 +50,7 @@ class _Farm3DLayoutScreenState extends State<Farm3DLayoutScreen> {
   @override
   void initState() {
     super.initState();
+    MixpanelEvents.trackScreenViewed(screenName: '3D Farm Layout');
     _load();
   }
 
