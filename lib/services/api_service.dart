@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as dev;
 import 'dart:typed_data';
@@ -98,6 +99,7 @@ class ApiService {
   static String? refreshToken;
   static int?    farmerId;
   static Map<String, dynamic> lastAuthResponse = {};
+  static String? farmVillage;
   static String? farmDistrict;
   static String? farmState;
 
@@ -112,12 +114,15 @@ class ApiService {
   }
 
   static Future<void> saveFarmLocation({
+    String village = '',
     required String district,
     required String state,
   }) async {
+    farmVillage  = village.trim();
     farmDistrict = district.trim();
     farmState    = state.trim();
     final prefs  = await SharedPreferences.getInstance();
+    await prefs.setString('farm_village',  village.trim());
     await prefs.setString('farm_district', district.trim());
     await prefs.setString('farm_state',    state.trim());
   }
@@ -130,16 +135,19 @@ class ApiService {
       farmerId = stored;
       dev.log('restoreFarmerId → $stored');
     }
+    farmVillage  = prefs.getString('farm_village');
     farmDistrict = prefs.getString('farm_district');
     farmState    = prefs.getString('farm_state');
   }
 
   static Future<void> clearFarmerId() async {
     farmerId     = null;
+    farmVillage  = null;
     farmDistrict = null;
     farmState    = null;
     final prefs  = await SharedPreferences.getInstance();
     await prefs.remove('farmer_id');
+    await prefs.remove('farm_village');
     await prefs.remove('farm_district');
     await prefs.remove('farm_state');
   }
@@ -336,6 +344,9 @@ class ApiService {
       return 'Unable to connect. Please check your internet connection.';
     }
     if (msg.contains('TimeoutException') || msg.contains('timed out')) {
+      if (msg.toLowerCase().contains('log in')) {
+        return 'Registration is taking too long. If your account was created, please log in.';
+      }
       return 'Request timed out. Please try again.';
     }
     if (msg.contains('401') || msg.contains('Unauthorized')) {
@@ -548,16 +559,36 @@ class ApiService {
     // s3_key from PhotoUploadService.upload(purpose: 'farmer_profile'),
     // e.g. "Farmer/15/a1b2c3.jpg" — per the Farmer Profile Photo API doc.
     String profilePicture = '',
+    /// Preferred language as the backend expects it, e.g. `"Marathi"`,
+    /// `"English"`, `"Hindi"` (not locale codes like `mr`).
+    String language = 'English',
+    /// Planting spacing in metres → `registration.crop_details.spacing_a/b`.
+    /// Only sent when [cropType] is non-empty. Omit / null when blank.
+    double? spacingA,
+    double? spacingB,
   }) async {
-    // Registration is heavier than a typical call — it creates the
-    // farmer, crop, soil, and location records together, and this call
-    // previously had NO explicit timeout at all (unlike nearly every
-    // other endpoint in this file, which uses 15-20s). With no cap, a
-    // slow/cold-started backend just hangs indefinitely with no error and
-    // no success, which reads to the person registering as a frozen app.
-    // 60s is generous enough to cover a slow first request without
-    // leaving it uncapped.
-    final r = await _post('$baseUrl/api/farmers/register/', {
+    // ngrok often commits the farmer before the HTTP response returns.
+    // Long timeout + login recovery if the client times out first.
+    final hasCrop = cropType.trim().isNotEmpty;
+    double? spacingForApi(double? m) {
+      if (!hasCrop || m == null || m <= 0) return null;
+      final r = double.parse(m.toStringAsFixed(2));
+      if (r < 0 || r > 999.99) return null;
+      return r;
+    }
+    final a = spacingForApi(spacingA);
+    final b = spacingForApi(spacingB);
+
+    final cropDetails = <String, dynamic>{
+      'crop_type':       cropType,
+      'crop_variety':    cropVariety,
+      'plantation_date': plantationDate,
+      'irrigation_type': irrigationType,
+      if (a != null) 'spacing_a': a,
+      if (b != null) 'spacing_b': b,
+    };
+
+    final body = {
       'registration': {
         'personal_info': {
           'username':      username,
@@ -570,6 +601,7 @@ class ApiService {
           'taluka':        taluka,
           'district':      district,
           'state':         state,
+          'language':      language,
           if (profilePicture.isNotEmpty) 'profile_picture': profilePicture,
         },
         'location_info': {
@@ -578,12 +610,7 @@ class ApiService {
           'district': district,
           'state':    state,
         },
-        'crop_details': {
-          'crop_type':       cropType,
-          'crop_variety':    cropVariety,
-          'plantation_date': plantationDate,
-          'irrigation_type': irrigationType,
-        },
+        'crop_details': cropDetails,
         'soil_details': {
           'soil_type': soilType,
           'sand':      sandPct,
@@ -591,7 +618,31 @@ class ApiService {
           'clay':      clayPct,
         },
       }
-    }).timeout(const Duration(seconds: 60));
+    };
+
+    // Debug: confirm spacing_a / spacing_b keys reach the wire.
+    assert(() {
+      // ignore: avoid_print
+      print('REGISTER body=${jsonEncode(body)}');
+      return true;
+    }());
+    dev.log('REGISTER body=${jsonEncode(body)}');
+
+    http.Response r;
+    try {
+      r = await _post('$baseUrl/api/farmers/register/', body)
+          .timeout(const Duration(seconds: 180));
+    } on TimeoutException {
+      dev.log('REGISTER timed out — trying login recovery');
+      final recovered = await _recoverRegistrationViaLogin(
+        phoneNumber: phoneNumber,
+        password: password,
+      );
+      if (recovered != null) return recovered;
+      throw TimeoutException(
+        'Registration timed out. If your account was created, please log in.',
+      );
+    }
 
     if (r.statusCode == 200 || r.statusCode == 201) {
       final data = jsonDecode(r.body) as Map<String, dynamic>;
@@ -603,7 +654,43 @@ class ApiService {
       dev.log('REGISTER → farmerId=$farmerId');
       return data;
     }
+
+    final lower = r.body.toLowerCase();
+    if (r.statusCode == 400 || r.statusCode == 409) {
+      if (lower.contains('already') ||
+          lower.contains('exist') ||
+          lower.contains('unique') ||
+          lower.contains('duplicate')) {
+        final recovered = await _recoverRegistrationViaLogin(
+          phoneNumber: phoneNumber,
+          password: password,
+        );
+        if (recovered != null) return recovered;
+      }
+    }
     throw Exception('Registration failed (${r.statusCode}): ${r.body}');
+  }
+
+  static Future<Map<String, dynamic>?> _recoverRegistrationViaLogin({
+    required String phoneNumber,
+    required String password,
+  }) async {
+    for (var attempt = 0; attempt < 4; attempt++) {
+      if (attempt > 0) {
+        await Future<void>.delayed(Duration(seconds: 2 * attempt));
+      }
+      try {
+        final data = await login(
+          phoneNumber: phoneNumber,
+          password: password,
+        ).timeout(const Duration(seconds: 45));
+        dev.log('REGISTER recovered via login → farmerId=$farmerId');
+        return data;
+      } catch (e) {
+        dev.log('REGISTER login recovery attempt ${attempt + 1} failed: $e');
+      }
+    }
+    return null;
   }
 
   // ─────────────────────────────────────────────────────────────────
@@ -638,6 +725,22 @@ class ApiService {
       }
     } catch (_) {}
     return null;
+  }
+
+  /// PATCH /api/farmers/profile/language/
+  /// Body: `{ "language": "Marathi" }` (English language name).
+  static Future<bool> updateFarmerLanguage(String language) async {
+    final name = language.trim();
+    if (name.isEmpty) return false;
+    try {
+      final r = await _patch(
+        '$baseUrl/api/farmers/profile/language/',
+        {'language': name},
+      );
+      return r.statusCode == 200 || r.statusCode == 201;
+    } catch (_) {
+      return false;
+    }
   }
 
   // ─────────────────────────────────────────────────────────────────
@@ -768,6 +871,14 @@ class ApiService {
     String? foundationPruningDate, // Grapes-only season anchor
     String? fruitPruningDate,      // Grapes-only season anchor
     String? irrigationType,
+    /// Measure-tool plot area (equirectangular shoelace) — stored on the plot.
+    String? areaLabel,
+    double? areaM2,
+    double? areaAcres,
+    double? areaHectares,
+    /// Crop layout spacing in metres (0 / null = backend or app crop default).
+    double? rowSpacingM,
+    double? plantSpacingM,
   }) async {
     // GeoJSON uses [lng, lat] order
     final locationGeoJson = {
@@ -807,18 +918,22 @@ class ApiService {
       if (fruitPruningDate != null && fruitPruningDate.isNotEmpty)
         'fruit_pruning_date': fruitPruningDate,
       if (irrigationType != null && irrigationType.isNotEmpty) 'irrigation_type': irrigationType,
+      // Plot area from the same equirectangular + shoelace method as Measure → Area.
+      if (areaLabel != null && areaLabel.isNotEmpty) 'area': areaLabel,
+      if (areaM2 != null && areaM2 > 0) 'area_m2': areaM2,
+      if (areaAcres != null && areaAcres > 0) 'area_acres': areaAcres,
+      if (areaHectares != null && areaHectares > 0) 'area_hectares': areaHectares,
+      if (rowSpacingM != null && rowSpacingM > 0) 'row_spacing_m': rowSpacingM,
+      if (plantSpacingM != null && plantSpacingM > 0) 'plant_spacing_m': plantSpacingM,
     };
 
     dev.log('► ADD PLOT  body=${jsonEncode(body)}');
-    // 45s, not the usual 20s — this is called immediately after
-    // registerFarmer() during signup, so it's effectively the second half
-    // of one longer operation on a potentially cold-started backend, not
-    // a quick standalone request.
+    // Called right after register on ngrok — allow a long wait.
     final r = await http.post(
       Uri.parse('$baseUrl/api/farmers/plots/'),
       headers: _authHeaders,
       body: jsonEncode(body),
-    ).timeout(const Duration(seconds: 45));
+    ).timeout(const Duration(seconds: 120));
 
     dev.log('◄ ADD PLOT ${r.statusCode}  ${r.body}');
 
@@ -1076,6 +1191,10 @@ class ApiService {
     String newName, {
     required List<double> center,        // [lat, lng]
     required List<List<double>> polygon, // [[lat, lng], ...]
+    String? areaLabel,
+    double? areaM2,
+    double? areaAcres,
+    double? areaHectares,
   }) async {
     if (accessToken == null) {
       dev.log('renamePlot: no accessToken — aborting');
@@ -1110,6 +1229,10 @@ class ApiService {
       'name':      newName,
       'location':  locationGeoJson,
       'boundary':  boundaryGeoJson,
+      if (areaLabel != null && areaLabel.isNotEmpty) 'area': areaLabel,
+      if (areaM2 != null && areaM2 > 0) 'area_m2': areaM2,
+      if (areaAcres != null && areaAcres > 0) 'area_acres': areaAcres,
+      if (areaHectares != null && areaHectares > 0) 'area_hectares': areaHectares,
     });
 
     dev.log('► PUT $url  body=$body');

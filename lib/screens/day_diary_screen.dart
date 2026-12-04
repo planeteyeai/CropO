@@ -151,11 +151,17 @@ class _DayDiaryScreenState extends State<DayDiaryScreen> {
   Future<void> _export(DiaryReportRange range) async {
     setState(() => _exporting = true);
     try {
-      await DiaryPdfService.export(range, widget.date);
+      final saved = await DiaryPdfService.export(range, widget.date);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: TX('Farm report saved to ${saved.locationLabel}'),
+          duration: const Duration(seconds: 4),
+        ));
+      }
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: TX('Could not generate the PDF. Please try again.')));
+          const SnackBar(content: TX('Could not save the PDF to this phone. Please try again.')));
       }
     } finally {
       if (mounted) setState(() => _exporting = false);
@@ -256,11 +262,12 @@ class _DayDiaryScreenState extends State<DayDiaryScreen> {
               fontSize: 17, fontWeight: FontWeight.w800, color: Colors.white)),
         ])),
         IconButton(
+          tooltip: 'Download farm report',
           onPressed: _exporting ? null : _showExportMenu,
           icon: _exporting
               ? const SizedBox(width: 20, height: 20,
                   child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-              : const Icon(Icons.ios_share_rounded, color: Colors.white),
+              : const Icon(Icons.download_rounded, color: Colors.white),
         ),
       ]),
     );

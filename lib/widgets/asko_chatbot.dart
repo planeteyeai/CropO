@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
@@ -9,6 +10,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
 import '../config/app_env.dart';
 import '../constants/app_constants.dart';
+import '../constants/indian_languages.dart';
 import '../screens/alert_feed_screen.dart';
 import '../services/weather_service.dart';
 import '../services/soil_param_api.dart';
@@ -17,6 +19,7 @@ import '../services/plot_layer_api.dart';
 import '../services/fertilizer_schedule_service.dart';
 import '../services/diary_service.dart';
 import '../services/cropo_chatbot_service.dart';
+import '../services/cropo_ai_backend_service.dart';
 import '../main.dart' show appLocale;
 
 import 'tx.dart';
@@ -148,15 +151,9 @@ class _AskOSheetState extends State<AskOSheet>
   bool _listening = false;
   bool _ttsPlaying = false;
   String _speakingMsgId = '';
-  String _selectedLang = 'en-IN'; // default English
-
-  static const Map<String, String> _languages = {
-    'EN': 'en-IN',
-    'हिं': 'hi-IN',
-    'मर': 'mr-IN',
-    'ಕನ': 'kn-IN',
-    'தமி': 'ta-IN',
-  };
+  /// BCP-47 tag for TTS (`hi-IN`). Always mirrors the app's selected
+  /// language — AskO has no separate language picker.
+  String _selectedLang = 'en-IN';
 
   // Gemini TTS voice names are in _geminiVoiceForLang()
   late AnimationController _typingCtrl;
@@ -196,14 +193,9 @@ class _AskOSheetState extends State<AskOSheet>
   @override
   void initState() {
     super.initState();
-    // Start AskO in whichever language the farmer has already picked for
-    // the rest of the app, instead of always defaulting to English —
-    // otherwise switching the app's language never actually reaches the
-    // chatbot until the farmer also manually re-picks it in here.
-    const localeToLang = {
-      'hi': 'hi-IN', 'mr': 'mr-IN', 'kn': 'kn-IN', 'ta': 'ta-IN', 'en': 'en-IN',
-    };
-    _selectedLang = localeToLang[appLocale.value.languageCode] ?? 'en-IN';
+    // Chat language = app language only (no in-chat language chips).
+    _syncLangFromApp();
+    appLocale.addListener(_onAppLocaleChanged);
     _typingCtrl = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 900))
       ..repeat();
@@ -211,6 +203,16 @@ class _AskOSheetState extends State<AskOSheet>
     _addWelcome();
     _loadContext();
     _prefetchPlotTelemetry();
+  }
+
+  void _syncLangFromApp() {
+    _selectedLang = IndianLanguages.bcp47(appLocale.value.languageCode);
+    unawaited(IndianLanguages.savePreferred(appLocale.value.languageCode));
+  }
+
+  void _onAppLocaleChanged() {
+    _syncLangFromApp();
+    unawaited(_setLanguage(_selectedLang));
   }
 
   /// Warms the new chatbot backend's Redis cache for this plot before the
@@ -361,48 +363,22 @@ class _AskOSheetState extends State<AskOSheet>
       } // fall through to Gemini TTS below
     }
 
-    // ── Gemini 2.5 Flash TTS (free, same API key, realistic voices) ───────
-    // Uses existing GEMINI_API_KEY — no extra billing or setup needed.
-    final geminiKey = AppEnv.geminiApiKey;
-    if (geminiKey.isNotEmpty) {
-      try {
-        // Pick voice name based on language
-        // Gemini TTS supports natural multilingual voices
-        final voiceName = _geminiVoiceForLang(_selectedLang);
-        final url = Uri.parse(
-          'https://generativelanguage.googleapis.com/v1beta/models/'
-          'gemini-2.5-flash-preview-tts:generateContent?key=$geminiKey',
-        );
-        final resp = await http.post(url,
-          headers: {'Content-Type': 'application/json'},
-          body: jsonEncode({
-            'contents': [{'parts': [{'text': clean}]}],
-            'generationConfig': {
-              'responseModalities': ['AUDIO'],
-              'speechConfig': {
-                'voiceConfig': {
-                  'prebuiltVoiceConfig': {'voiceName': voiceName},
-                },
-              },
-            },
-          }),
-        ).timeout(const Duration(seconds: 20));
-
-        if (resp.statusCode == 200) {
-          final j = jsonDecode(resp.body) as Map<String, dynamic>;
-          final parts = (j['candidates'] as List?)
-              ?.firstOrNull?['content']?['parts'] as List?;
-          final audioData = parts?.firstOrNull?['inlineData']?['data'] as String?;
-          if (audioData != null) {
-            final audioBytes = base64Decode(audioData);
-            await _audioPlayer.play(BytesSource(audioBytes));
-            _audioPlayer.onPlayerComplete.first.then((_) {
-              if (mounted) setState(() { _ttsPlaying = false; _speakingMsgId = ''; });
-            });
-            return; // ✓ Gemini TTS played successfully
-          }
-        }
-      } catch (_) {} // fall through to flutter_tts
+    // ── CropO backend TTS (api.crop-o.com) — Gemini/Sarvam stay server-side ─
+    try {
+      final audio = await CropOAiBackendService.synthesizeSpeech(
+        text: clean,
+        language: _selectedLang,
+        voice: _geminiVoiceForLang(_selectedLang),
+      );
+      if (audio != null && audio.bytes.isNotEmpty) {
+        await _audioPlayer.play(BytesSource(audio.bytes));
+        _audioPlayer.onPlayerComplete.first.then((_) {
+          if (mounted) setState(() { _ttsPlaying = false; _speakingMsgId = ''; });
+        });
+        return;
+      }
+    } catch (e) {
+      debugPrint('[AskO backend TTS] $e');
     }
 
     // ── Fallback: device flutter_tts (always works, less realistic) ───────
@@ -465,6 +441,7 @@ class _AskOSheetState extends State<AskOSheet>
 
   @override
   void dispose() {
+    appLocale.removeListener(_onAppLocaleChanged);
     _audioPlayer.dispose();
     _tts.stop();
     _speech.stop();
@@ -714,40 +691,17 @@ Do NOT give generic advice — always connect to the actual numbers from the far
     });
   }
 
-  /// Readable name of the app's currently selected UI language, for the
-  /// Gemini prompt's language instruction (see _send()).
-  String _appLanguageName() {
-    switch (appLocale.value.languageCode) {
-      case 'hi': return 'Hindi';
-      case 'mr': return 'Marathi';
-      case 'kn': return 'Kannada';
-      case 'ta': return 'Tamil';
-      default:   return 'English';
-    }
-  }
-
-  /// Detect language from text and auto-set TTS if different
-  String _detectLang(String text) {
-    // Devanagari (Hindi/Marathi)
-    if (RegExp(r'[\u0900-\u097F]').hasMatch(text)) {
-      // Marathi-specific words
-      if (RegExp(r'(आहे|मला|आपण|शेत|पाऊस|माती)').hasMatch(text)) return 'mr-IN';
-      return 'hi-IN';
-    }
-    // Kannada
-    if (RegExp(r'[\u0C80-\u0CFF]').hasMatch(text)) return 'kn-IN';
-    // Tamil
-    if (RegExp(r'[\u0B80-\u0BFF]').hasMatch(text)) return 'ta-IN';
-    return 'en-IN';
-  }
+  /// Readable name of the selected AskO / app language for prompts & APIs.
+  String _appLanguageName() => IndianLanguages.apiParam(
+        IndianLanguages.normalize(_selectedLang),
+      );
 
   Future<void> _send(String text) async {
     final img = _attachedImage;
     final hasImg = img != null;
     if (text.trim().isEmpty && !hasImg) return;
     _ctrl.clear();
-    // Auto-detect language from user input
-    if (text.trim().isNotEmpty) _autoDetectAndSetLang(text.trim());
+    // Language stays locked to the app locale (no per-chat override).
     setState(() {
       _messages.add(_AskOMessage(
           text: text.trim().isEmpty && hasImg ? '📸 Image attached' : text.trim(),
@@ -766,177 +720,46 @@ Do NOT give generic advice — always connect to the actual numbers from the far
     );
 
     try {
-      // Image attachments MUST stay on the Gemini path — the new CropO
-      // Chatbot Backend's request format (plot_id/message/history/
-      // language/session_id) has no field for image data at all, and its
-      // whole design is server-side context lookup by plot_id, not an
-      // uploaded image. Text-only messages go through the new backend,
-      // now that it's confirmed working (this was tried once before and
-      // rolled back — see the historical note kept on _sendViaBackend
-      // below — this re-enables it for the text path specifically).
+      // Text-only → Railway chatbot (unchanged). Images → api.crop-o.com
+      // /asko/vision (Railway /chat has no image field).
       if (!hasImg) {
         await _sendViaBackend(text);
         return;
       }
-      final apiKey = AppEnv.geminiApiKey;
-      if (apiKey.isEmpty) {
-        _addBot('⚠️ AI assistant is temporarily unavailable. Please try again later.');
-        return;
-      }
-
-      // Authoritative crop-specific micronutrient schedule (148-crop
-      // agronomy database) — grounds Gemini's fertilizer advice in real
-      // dosage/timing data instead of relying purely on its own training
-      // knowledge. Empty string if this crop isn't in the dataset; Gemini
-      // is instructed to fall back to its general knowledge in that case.
-      final scheduleContext = await FertilizerScheduleService
-          .buildPromptContext(widget.field.crop);
-
-      final url = AppEnv.geminiGenerateContentUrl(model: 'gemini-2.5-flash');
-
-      final List<Map<String, dynamic>> parts = [];
-
-      final prompt = '''
-You are CropO, an expert farm AI assistant in the CropO app. You help farmers with crops, weather, soil, pests, and navigating the app.
-
-APP FEATURE GUIDE (answer navigation questions accurately):
-- Dashboard: Main screen with map, weather animation, Live badge top-left, field boundary overlay, FAB menu (hamburger bottom-left)
-- AI HELP cluster (open FAB → AI HELP): AI SCAN (scan plant disease), MEASURE (measure field area), AI CAM (count fruits/yield)
-- FARM BOARD cluster (open FAB → FARM BOARD): INSIGHTS (soil nutrients, pest, irrigation, weather cards), SOIL (soil health map), MARKET (mandi prices, storage)
-- FARM STATUS cluster (open FAB → FARM STATUS): NDVI (crop growth layer), NDWI (water uptake layer), tap circles to filter zones
-- Top-right AA button: Profile, streak, today's plan, logout
-- Bottom bar: 💧 irrigation %, CropO GIF (back to main screen), 🌿 field score, Assist button (opens this chat)
-- Weather badge (Live, top area): shows real-time weather animation on map
-
-RAIN PREDICTION from image:
-- Dark grey heavy clouds → high rain probability (>70%)
-- Light grey scattered clouds → moderate chance (30-60%)
-- White fluffy cumulus → low chance (<20%)
-- Clear blue sky → very low (<5%)
-- Orange/red sunset clouds → possible next 12-18 hours
-
-RULES:
-- CRITICAL: The farmer's app is currently set to "${_appLanguageName()}" — respond in this language by default, including for short taps on preset suggestion buttons (which are always shown in English regardless of app language, so their English text is NOT a signal to answer in English). If the user's typed message is clearly written in a different supported language (English, Hindi/Devanagari, Marathi, Kannada, or Tamil) than the app's current setting, respect that and answer in the language they actually typed in instead — that's a deliberate signal they want to switch for this message. Never mix languages within one answer.
-- ALWAYS use the exact farm data values from the Farm context below — NEVER give generic advice
-- Reference specific numbers e.g. "Your Nitrogen is 42 mg/kg (low for coffee) → apply urea at 2 bags/acre"
-
-RESPONSE STYLE:
-- Never restrict your answer to a fixed number of lines. Answer as thoroughly as the question deserves.
-- For farming questions: explain the full reasoning — the "why" behind each recommendation, what the data means, what will happen if the farmer acts (or doesn't), and any relevant caveats. Do not compress or summarise when detailed reasoning is more useful.
-- Use clear sections or bullet points to organise long answers, but never cut your reasoning short just to keep the response brief.
-- Pure navigation questions (where is X button, how do I open Y screen): these can be concise — a step-by-step list is enough.
-- Everything else — soil, pests, irrigation, weather, growth, market, general advice — go deep. A longer, complete answer is always better than a short one that leaves the farmer guessing.
-
-FERTILIZER RECOMMENDATIONS — COMPULSORY, NOT OPTIONAL:
-For EVERY farming/crop/soil/plant-related question — not just when the user explicitly asks about fertilizer — you MUST end your answer with a fertilizer recommendation section. This applies even if the user's question was about something else (pests, irrigation, weather, growth, general crop health) — tie the fertilizer advice back to what's relevant for their crop and current data. Do NOT skip this section.
-The ONLY exception: pure app-navigation questions ("where is the X button", "how do I open Y screen") — those get no fertilizer section.
-
-${scheduleContext.isNotEmpty ? '''
-A REFERENCE DATA block for this exact crop is provided below (CropO's own
-agronomy database — sourced from ICAR/IARI/FAO/IPNI-derived guidance). This
-is authoritative: when it covers the current growth stage, base your
-chemical dose, source, method, and timing on it rather than inventing
-numbers. Still use your own knowledge to: pick which stage is most relevant
-right now (compare the plantation date to each stage's DAS/DAT window),
-explain the reasoning in plain language, connect it to this farm's actual
-soil/NDVI/weather data, and answer anything the reference data doesn't
-cover. Never just recite the table — synthesize it into real advice.
-''' : '''
-This crop is not in CropO's structured agronomy database, so give a
-sensible general-maintenance recommendation from your own knowledge —
-appropriate for the crop and growth stage, still following the
-chemical + organic format below.
-'''}
-
-Always give the farmer BOTH options, never just one path:
-🧪 Chemical option — the exact product and quantity (e.g. "Apply DAP at 50kg/acre" or "Top-dress with Urea 25kg/acre, split into 2 doses").
-🌿 Organic option — a real alternative achieving a similar effect (e.g. "Or use well-rotted FYM/compost at 2-3 tonnes/acre", "vermicompost 1-1.5 tonnes/acre for N", "rock phosphate or bone meal for P", "wood ash or potash-rich compost for K", "neem cake for slow-release N + pest suppression", "Jeevamrut/Panchagavya as a foliar organic booster").
-Briefly note the trade-off where relevant (organic = slower release, improves soil health long-term; chemical = faster correction, no soil-health side benefit). Let the farmer choose — don't push one over the other unless their data clearly demands urgency (severe deficiency → lean chemical for speed, mild deficiency → organic is enough).
-If you don't have a specific nutrient deficiency value for this crop, still give a sensible general-maintenance fertilizer recommendation (both chemical and organic) appropriate for the crop and growth stage — never omit this section just because exact NPK numbers aren't available.
-${scheduleContext.isNotEmpty ? '\n$scheduleContext' : ''}
-
-FOR "Farm Status", "How is my farm", "Full report", "Analyze my farm" questions:
-Write a DETAILED MULTI-PARAGRAPH REPORT with these sections, using ALL data available:
-
-🌿 SOIL NUTRITION REPORT
-Write 2-3 sentences analyzing each nutrient (N, P, K) with its actual value, what it means for this specific crop at this growth stage, trend direction, and BOTH a chemical fertilizer recommendation (exact product + quantity, e.g. "Apply DAP at 50kg/acre" or "Top-dress with MOP 25kg/acre") AND an organic alternative (e.g. "or compost/FYM 2-3 tonnes/acre", "vermicompost for N", "rock phosphate for P", "wood ash for K").
-
-💧 WATER & IRRIGATION REPORT  
-Write 2-3 sentences covering soil moisture status, ET rate, water remaining, NDMI index, whether farmer should irrigate today, and how much water to apply if yes.
-
-🌱 CROP GROWTH REPORT
-Write 2-3 sentences on NDVI score, percentage of field showing healthy vs stressed growth, what the stressed zones indicate, and what action to take in those zones.
-
-☁️ WEATHER IMPACT REPORT
-Write 1-2 sentences on how today's temperature, humidity, rain, and wind are affecting the crop and whether conditions are suitable for field work or spraying.
-
-⚠️ PRIORITY ACTION PLAN
-List the top 3-5 actions the farmer must take this week, ranked by urgency with specific products, quantities, and timing.
-
-📊 OVERALL FARM HEALTH SCORE
-Give an overall score out of 100 with a 1-sentence summary of farm health.
-
-- Never say "Great question!" or repeat the question
-- Always finish every sentence completely
-- Always use the actual numbers from the data — never say "check with expert" when you have the data
-
-FOLLOW-UP SUGGESTIONS — MANDATORY LAST LINE:
-After your full answer, on its own final line, output exactly one line starting with
-"FOLLOWUPS:" followed by 4 short natural follow-up questions the farmer might want to
-ask next, separated by " | ". Each suggestion must be directly relevant to the question
-just answered and this farm's data — not generic. Keep each under 8 words, no numbering,
-no quotes. Example: FOLLOWUPS: Nutrient schedule for this crop | Signs of deficiency | How to boost yield? | Best pesticide to use
-This line must always be present, in the same language as your answer, and must be the
-very last line with nothing after it.
-
-Farm context: ${_buildContext()}
-
-${text.trim().isNotEmpty ? text.trim() : 'Analyze this image. If it shows sky/clouds, predict rain chance with reasoning. Otherwise give key farming observation.'}
-''';
-
-      parts.add({'text': prompt});
-
-      if (hasImg) {
-        final b64 = base64Encode(img);
-        parts.add({
-          'inline_data': {
-            'mime_type': 'image/jpeg',
-            'data': b64,
-          }
-        });
-      }
-
-      final resp = await http.post(
-        Uri.parse(url),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'contents': [
-            {'parts': parts}
-          ],
-          'generationConfig': {
-            'temperature': 0.3,
-            'maxOutputTokens': 8192,
-          },
-        }),
-      ).timeout(const Duration(seconds: 60));
-
-      if (resp.statusCode == 200) {
-        final j = jsonDecode(resp.body) as Map<String, dynamic>;
-        final candidates = j['candidates'] as List?;
-        final rawReply = candidates != null && candidates.isNotEmpty
-            ? (candidates.first['content']['parts'] as List).first['text'] as String
-            : 'Sorry, no response received.';
-        final (cleanReply, followUps) = _extractFollowUps(rawReply);
-        if (followUps.isNotEmpty && mounted) {
-          setState(() => _followUps = followUps);
-        }
-        _addBot(cleanReply);
-      } else {
-        _addBot('⚠️ Gemini error (${resp.statusCode}). Please try again.');
-      }
+      await _sendViaVisionBackend(text, img!);
     } catch (e) {
       _addBot('⚠️ Connection error. Please check internet and try again.');
     }
+  }
+
+  /// AskO image path via `POST https://api.crop-o.com/asko/vision`.
+  Future<void> _sendViaVisionBackend(String text, Uint8List img) async {
+    final scheduleContext =
+        await FertilizerScheduleService.buildPromptContext(widget.field.crop);
+    final langParam =
+        IndianLanguages.apiParam(IndianLanguages.normalize(_selectedLang));
+    final caption = text.trim().isNotEmpty
+        ? text.trim()
+        : 'Analyze this image. If it shows sky/clouds, predict rain chance with reasoning. Otherwise give key farming observation.';
+    final reply = await CropOAiBackendService.askoVision(
+      bytes: img,
+      mime: 'image/jpeg',
+      message: caption,
+      language: langParam,
+      crop: widget.field.crop,
+      plotId: widget.field.id,
+      farmContext: _buildContext(),
+      fertilizerContext: scheduleContext,
+    );
+    if (reply == null || reply.trim().isEmpty) {
+      _addBot('⚠️ Image assistant unavailable. Please try again later.');
+      return;
+    }
+    final (cleanReply, followUps) = _extractFollowUps(reply);
+    if (followUps.isNotEmpty && mounted) {
+      setState(() => _followUps = followUps);
+    }
+    _addBot(cleanReply);
   }
 
   /// Calls the new CropO Chatbot Backend (FastAPI + Redis pre-fetched
@@ -963,13 +786,15 @@ ${text.trim().isNotEmpty ? text.trim() : 'Analyze this image. If it shows sky/cl
       // as `message`, not as part of `history`.
       if (history.isNotEmpty) history.removeLast();
 
-      final langCode = _selectedLang.split('-').first; // 'en-IN' -> 'en'
+      // Prefer English names (`Hindi`) — codes (`hi`) also accepted by /chat.
+      final langParam =
+          IndianLanguages.apiParam(IndianLanguages.normalize(_selectedLang));
 
       final fullReply = await CropOChatbotService.sendMessage(
         plotId: widget.field.id,
         message: text.isNotEmpty ? text : 'Analyze my farm',
         history: history,
-        language: langCode,
+        language: langParam,
         sessionId: _sessionId,
       );
       if (fullReply.trim().isEmpty) {
@@ -1012,17 +837,6 @@ ${text.trim().isNotEmpty ? text.trim() : 'Analyze this image. If it shows sky/cl
           text: text, isUser: false, timestamp: DateTime.now()));
     });
     _scrollToBottom();
-  }
-
-  void _autoDetectAndSetLang(String userInput) {
-    // Only auto-switch TTS voice if user types in a non-Latin script
-    // Do NOT switch for English input — keep user's manually selected language
-    final detected = _detectLang(userInput);
-    final isNonLatin = detected != 'en-IN';
-    if (isNonLatin && detected != _selectedLang) {
-      _setLanguage(detected);
-    }
-    // English text never triggers auto-switch — user's panel selection is respected
   }
 
   void _scrollToBottom() {
@@ -1163,48 +977,20 @@ ${text.trim().isNotEmpty ? text.trim() : 'Analyze this image. If it shows sky/cl
           ]),
         ),
 
-        // ── Language selector row ────────────────────────────────
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
-          child: Row(children: [
-            const Icon(Icons.language_rounded, size: 14, color: Colors.grey),
-            const SizedBox(width: 6),
-            ..._languages.entries.map((e) {
-              final selected = _selectedLang == e.value;
-              return GestureDetector(
-                onTap: () => _setLanguage(e.value),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 180),
-                  margin: const EdgeInsets.only(right: 6),
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: selected ? _blue : Colors.transparent,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: selected ? _blue : Colors.grey.shade300,
-                      width: 1.5,
-                    ),
-                  ),
-                  child: TX(e.key,
-                      style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w800,
-                          color: selected ? Colors.white : Colors.grey.shade600)),
-                ),
-              );
-            }),
-            const Spacer(),
-            // Mic live indicator
-            if (_listening)
-              Row(children: [
-                Container(width: 8, height: 8,
-                    decoration: const BoxDecoration(
-                        shape: BoxShape.circle, color: Colors.red)),
-                const SizedBox(width: 4),
-                const TX('Listening…', style: TextStyle(fontSize: 12, color: Colors.red, fontWeight: FontWeight.w700)),
-              ]),
-          ]),
-        ),
+        // Listening indicator (language follows app settings — no picker here).
+        if (_listening)
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 2, 16, 4),
+            child: Row(children: [
+              Icon(Icons.mic_rounded, size: 14, color: Colors.red),
+              SizedBox(width: 6),
+              TX('Listening…',
+                  style: TextStyle(
+                      fontSize: 12,
+                      color: Colors.red,
+                      fontWeight: FontWeight.w700)),
+            ]),
+          ),
 
         // ── Messages ───────────────────────────────────────────────
         Expanded(
@@ -1901,15 +1687,15 @@ class _HealthMeterWidgetState extends State<HealthMeterWidget>
     if (hs >= 80) return 'Excellent Health!';
     if (hs >= 60) return 'Good Condition';
     if (hs >= 40) return 'Needs Attention';
-    return 'Critical — Act Now!';
+    return 'Critical - Act Now!';
   }
 
   String get _sublabel {
     final hs = widget.healthScore;
-    if (hs >= 80) return 'Your crop is thriving 🌿 Keep it up!';
-    if (hs >= 60) return 'Minor issues detected — monitor closely';
-    if (hs >= 40) return 'Moderate concern — follow treatments below';
-    return 'Severe health issues — immediate action needed!';
+    if (hs >= 80) return 'Your crop is thriving. Keep it up!';
+    if (hs >= 60) return 'Minor issues detected - monitor closely';
+    if (hs >= 40) return 'Moderate concern - follow treatments below';
+    return 'Severe health issues - immediate action needed!';
   }
 
   @override

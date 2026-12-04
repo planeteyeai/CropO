@@ -22,6 +22,7 @@ import 'package:video_thumbnail/video_thumbnail.dart' as video_thumbnail;
 import 'package:path_provider/path_provider.dart';
 import '../config/app_env.dart';
 import '../constants/app_strings.dart';
+import '../constants/indian_languages.dart';
 import '../main.dart' show appLocale;
 import '../constants/app_constants.dart';
 import '../services/weather_service.dart';
@@ -29,9 +30,12 @@ import '../services/subscription_service.dart';
 import '../services/plot_layer_api.dart';
 import '../services/soil_param_api.dart';
 import '../services/diary_service.dart';
+import '../services/farm_structure_pdf_service.dart';
+import '../services/cropo_ai_backend_service.dart';
 import '../utils/map_tile_provider.dart';
 import '../widgets/weather_widgets.dart';
-import '../widgets/market_marquee_widget.dart' show AgmarknetService, CropPrice;
+import '../widgets/market_marquee_widget.dart'
+    show AgmarknetService, CropPrice, MarketAnalysisResult;
 import '../widgets/soil_moisture_graph.dart' show SoilMoistureGraphWidget;
 
 import '../widgets/tx.dart';
@@ -3461,7 +3465,7 @@ class _LandsPanelState extends State<LandsPanel> {
     if (_solutionAlert != null) return _buildSolutionView(_solutionAlert!);
 
     return Column(children: [
-      _PanelHeader(title: 'My Lands', onClose: widget.onClose),
+      _PanelHeader(title: tr('My Lands'), onClose: widget.onClose),
       Expanded(child: ListView(padding: const EdgeInsets.symmetric(horizontal: 16), children: [
         // Add new field — moved to top for quick access
         Padding(
@@ -3537,6 +3541,18 @@ class _LandsPanelState extends State<LandsPanel> {
                           if (f.plantationDate != null && f.irrigationType != null) const SizedBox(width: 8),
                           if (f.irrigationType != null) TX('💧 ${f.irrigationType}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.textLight)),
                         ])),
+                    if (f.rowSpacingM > 0 || f.plantSpacingM > 0)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: TX(
+                          'Spacing  R ${(f.rowSpacingM > 0 ? f.rowSpacingM : PlotAreaCalculator.suggestedSpacingM(f.crop).$1).toStringAsFixed(2)} m'
+                          ' × P ${(f.plantSpacingM > 0 ? f.plantSpacingM : PlotAreaCalculator.suggestedSpacingM(f.crop).$2).toStringAsFixed(2)} m',
+                          style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: AppColors.textLight),
+                        ),
+                      ),
                     // Show stored location if this plot has one; only
                     // reverse-geocode live (one API call per view) for
                     // older plots registered before this field existed.
@@ -3549,10 +3565,16 @@ class _LandsPanelState extends State<LandsPanel> {
                     IconButton(onPressed: () => _saveRename(f.id),
                       icon: const Icon(Icons.check, color: AppColors.primary, size: 20))
                   else ...[
+                    IconButton(
+                      onPressed: () => _downloadFarmStructure(f),
+                      tooltip: tr('Download 2D farm structure PDF'),
+                      icon: const Icon(Icons.grid_on_rounded,
+                          size: 18, color: AppColors.primary),
+                    ),
                     IconButton(onPressed: () => setState(() { _editingId = f.id; _renameCtrl.text = f.name; }),
                       icon: const Icon(Icons.edit_outlined, size: 18, color: AppColors.textLight)),
                     IconButton(onPressed: () => widget.onEditField(f.id),
-                      tooltip: 'Edit plot details',
+                      tooltip: tr('Edit plot details'),
                       icon: const Icon(Icons.tune_rounded, size: 18, color: AppColors.textLight)),
                     IconButton(
                       onPressed: () async {
@@ -3630,6 +3652,34 @@ class _LandsPanelState extends State<LandsPanel> {
               if (fieldAlerts.isNotEmpty)
                 Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
                   child: Column(children: fieldAlerts.map((a) => _alertRow(a)).toList())),
+
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+                child: GestureDetector(
+                  onTap: () => _downloadFarmStructure(f),
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 14),
+                    decoration: BoxDecoration(
+                      color: AppColors.primary.withOpacity(0.07),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: AppColors.primary.withOpacity(0.25)),
+                    ),
+                    child: const Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(Icons.download_rounded, size: 18, color: AppColors.primary),
+                        SizedBox(width: 8),
+                        TX('Download 2D farm structure',
+                            style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.primary)),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
             ]),
           );
         }),
@@ -3664,6 +3714,29 @@ class _LandsPanelState extends State<LandsPanel> {
   void _saveRename(String id) {
     if (_renameCtrl.text.trim().isNotEmpty) widget.onRenameField(id, _renameCtrl.text.trim());
     setState(() => _editingId = null);
+  }
+
+  Future<void> _downloadFarmStructure(FieldModel field) async {
+    try {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: TX('Preparing 2D farm structure PDF…'),
+        duration: Duration(seconds: 2),
+      ));
+      final saved = await FarmStructurePdfService.export(field);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(
+          tr('2D farm report saved to {folder}')
+              .replaceAll('{folder}', saved.locationLabel),
+        ),
+        duration: const Duration(seconds: 4),
+      ));
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: TX('Could not save the 2D farm report. Please try again.'),
+      ));
+    }
   }
 
   Widget _buildSolutionView(AlertModel alert) {
@@ -3728,11 +3801,11 @@ class MarketPanel extends StatefulWidget {
 class _MarketPanelState extends State<MarketPanel> {
   String? _selectedCrop;
   bool _loading = true;
-  /// Real live mandi prices from Agmarknet (falls back to a realistic
-  /// state-specific static list internally if the API/key isn't
-  /// available) — converted into the same map shape the rest of this
-  /// widget already renders, so everything below is unchanged.
+  /// Gemini market analysis for village/district/state + app language.
   List<Map<String, dynamic>> _marketPrices = [];
+  String _analysisText = '';
+  String _recommendationText = '';
+  String _locationLabel = '';
   late Map<String, List<double>> _trends = {};
   late Map<String, double> _momentum = {};      // % change across the 7 days
   late Map<String, double> _volatility = {};     // relative swing, lower = steadier
@@ -3813,16 +3886,16 @@ class _MarketPanelState extends State<MarketPanel> {
   }
 
   Future<void> _load() async {
-    List<CropPrice> prices;
+    MarketAnalysisResult? analysis;
+    List<CropPrice> prices = [];
     try {
-      prices = await AgmarknetService.fetchPrices();
+      analysis = await AgmarknetService.fetchAnalysis(
+        language: appLocale.value.languageCode,
+      );
+      prices = analysis.prices;
     } catch (_) {
       prices = [];
     }
-    // AgmarknetService already has its own internal state-specific
-    // fallback, so this only stays empty on a genuinely unexpected
-    // failure — in that case, show the previous 4-crop set rather than
-    // an empty panel.
     var source = prices.isNotEmpty
         ? prices.map(_toMapShape).toList()
         : MockData.marketPrices.map((e) => Map<String, dynamic>.from(e)).toList();
@@ -3833,8 +3906,21 @@ class _MarketPanelState extends State<MarketPanel> {
     final isFreePlan = SubscriptionService.cachedPlan?.isFree ?? true;
     if (isFreePlan) source = source.take(5).toList();
 
+    final placeBits = [
+      analysis?.village ?? ApiService.farmVillage ?? '',
+      analysis?.district ?? ApiService.farmDistrict ?? '',
+      analysis?.state ?? ApiService.farmState ?? '',
+    ].where((s) => s.trim().isNotEmpty).toList();
+
     _computeDerivedData(source);
-    if (mounted) setState(() => _loading = false);
+    if (mounted) {
+      setState(() {
+        _analysisText = analysis?.analysis ?? '';
+        _recommendationText = analysis?.recommendation ?? '';
+        _locationLabel = placeBits.join(', ');
+        _loading = false;
+      });
+    }
   }
 
   void _computeDerivedData(List<Map<String, dynamic>> source) {
@@ -3888,9 +3974,71 @@ class _MarketPanelState extends State<MarketPanel> {
     final bestCrop = _rankedCrops.isNotEmpty ? _rankedCrops.first : null;
 
     return Column(children: [
-      _PanelHeader(title: 'Market Prices', onClose: widget.onClose),
+      _PanelHeader(title: 'Market Analysis', onClose: widget.onClose),
       Expanded(child: ListView(padding: const EdgeInsets.symmetric(horizontal: 16), children: [
         const SizedBox(height: 4),
+
+        if (_locationLabel.isNotEmpty) ...[
+          Text(_locationLabel,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: AppColors.textLight,
+              )),
+          const SizedBox(height: 8),
+        ],
+        if (_analysisText.isNotEmpty || _recommendationText.isNotEmpty) ...[
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: AppColors.primary.withOpacity(0.08),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: AppColors.primary.withOpacity(0.2)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const TX('Local market insight',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w900,
+                      color: AppColors.primary,
+                    )),
+                const SizedBox(height: 4),
+                const TX(
+                    'AI estimates for guidance — not live mandi / real-time rates.',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textLight,
+                      height: 1.3,
+                    )),
+                if (_recommendationText.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Text(_recommendationText,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.textDark,
+                        height: 1.35,
+                      )),
+                ],
+                if (_analysisText.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Text(_analysisText,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.textDark,
+                        height: 1.4,
+                      )),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+        ],
 
         // ── AI Recommendation hero card ─────────────────────────────
         if (bestCrop != null) _buildRecommendationCard(bestCrop),
@@ -4461,38 +4609,123 @@ class _ScanPanelState extends State<ScanPanel>
     try {
       final ext = mime == 'image/png' ? 'image.png' : 'image.jpg';
       final uri = Uri.parse('${AppEnv.plantHealthApiUrl}/plant-health/scan');
-      // Confirmed exact request contract from the real Swagger doc:
-      // file (required), plant_name (optional, defaults to "Unknown
-      // plant" server-side if omitted), part (roots/leaves/stem/fruits
-      // — note "fruits" plural, matching this endpoint's own wording,
-      // not "fruit" singular like this file's internal _ScanMode enum).
+      // Contract: file (required), part (roots/leaves/stem/fruits),
+      // language (code or English name — case-insensitive). Omit language
+      // → English. Unsupported language → 422.
       final partParam = _mode == _ScanMode.fruit ? 'fruits' : _mode.name;
-      final req = http.MultipartRequest('POST', uri)
-        ..files.add(http.MultipartFile.fromBytes('file', bytes,
-            filename: ext, contentType: MediaType.parse(mime)))
-        ..fields['part'] = partParam;
-      final streamed = await req.send().timeout(const Duration(seconds: 90));
-      final res = await http.Response.fromStream(streamed);
+      final langCode = IndianLanguages.normalize(appLocale.value.languageCode);
+      // Prefer ISO code (kn/hi/…) — API accepts code or full name.
+      final languageField = langCode;
+
+      http.Response? res;
+      for (var attempt = 0; attempt < 2; attempt++) {
+        final req = http.MultipartRequest('POST', uri)
+          ..files.add(http.MultipartFile.fromBytes('file', bytes,
+              filename: ext, contentType: MediaType.parse(mime)))
+          ..fields['part'] = partParam
+          ..fields['language'] = languageField;
+        final streamed =
+            await req.send().timeout(const Duration(seconds: 90));
+        res = await http.Response.fromStream(streamed);
+        // Gemini occasionally returns malformed JSON → 502. Retry once.
+        if (res.statusCode == 502 && attempt == 0) {
+          await Future<void>.delayed(const Duration(milliseconds: 700));
+          continue;
+        }
+        break;
+      }
+
+      if (res == null) {
+        setState(() {
+          _error = 'Something went wrong. Please try again.';
+          _step = _ScanStep.idle;
+        });
+        return;
+      }
 
       if (res.statusCode == 200) {
-        final raw = jsonDecode(res.body) as Map<String, dynamic>;
-        // Confirmed exact response shape: the real analysis is nested
-        // under "analysis", not at the top level.
-        final parsed = raw['analysis'] as Map<String, dynamic>? ?? {};
-        setState(() { _result = parsed; _step = _ScanStep.result; });
-        final diseaseName = (parsed['disease'] as Map<String, dynamic>?)?['name']?.toString();
-        final summary = diseaseName ?? parsed['crop_name']?.toString() ?? 'Scan complete';
+        // Always decode as UTF-8 so Indic scripts (Kannada/Hindi/…) render.
+        final bodyText = utf8.decode(res.bodyBytes, allowMalformed: true);
+        final decoded = jsonDecode(bodyText);
+        final raw = decoded is Map<String, dynamic>
+            ? decoded
+            : Map<String, dynamic>.from(decoded as Map);
+        // Backend may return either:
+        //   { "filename": "...", "language": "Kannada", "analysis": { ... } }
+        // or the flat analysis object at the top level.
+        final nested = raw['analysis'];
+        final Map<String, dynamic> parsed;
+        if (nested is Map<String, dynamic>) {
+          parsed = nested;
+        } else if (nested is Map) {
+          parsed = Map<String, dynamic>.from(nested);
+        } else if (raw.containsKey('crop_name') ||
+            raw.containsKey('health_score') ||
+            raw.containsKey('disease')) {
+          parsed = raw;
+        } else {
+          parsed = {};
+        }
+        // Keep echoed language name for UI/debug (full name, not code).
+        if (raw['language'] != null) {
+          parsed['response_language'] = raw['language'].toString();
+        }
+        setState(() {
+          _result = parsed;
+          _step = _ScanStep.result;
+        });
+        final diseaseName =
+            (parsed['disease'] as Map<String, dynamic>?)?['name']?.toString();
+        final summary =
+            diseaseName ?? parsed['crop_name']?.toString() ?? 'Scan complete';
         DiaryService.log(
           category: DiaryCategory.scan,
           title: 'Plant disease scan',
           detail: summary,
         );
+      } else if (res.statusCode == 422) {
+        setState(() {
+          _error =
+              'Unsupported language for plant scan. Try English or another supported Indian language.';
+          _step = _ScanStep.idle;
+        });
+      } else if (res.statusCode == 503) {
+        setState(() {
+          _error = 'Plant scan service unavailable. Please try again later.';
+          _step = _ScanStep.idle;
+        });
+      } else if (res.statusCode == 400) {
+        final detail = _plantScanErrorDetail(res) ??
+            'Missing or invalid scan input. Please try again.';
+        setState(() {
+          _error = detail;
+          _step = _ScanStep.idle;
+        });
       } else {
-        setState(() { _error = 'CropO analysis unavailable. Please try again later.'; _step = _ScanStep.idle; });
+        setState(() {
+          _error = 'CropO analysis unavailable. Please try again later.';
+          _step = _ScanStep.idle;
+        });
       }
     } catch (e) {
-      setState(() { _error = 'Something went wrong. Please try again.'; _step = _ScanStep.idle; });
+      setState(() {
+        _error = 'Something went wrong. Please try again.';
+        _step = _ScanStep.idle;
+      });
     }
+  }
+
+  String? _plantScanErrorDetail(http.Response res) {
+    try {
+      final bodyText = utf8.decode(res.bodyBytes, allowMalformed: true);
+      final decoded = jsonDecode(bodyText);
+      if (decoded is Map) {
+        final detail = decoded['detail'] ?? decoded['message'] ?? decoded['error'];
+        if (detail is String && detail.trim().isNotEmpty) return detail.trim();
+        if (detail is List && detail.isNotEmpty) return detail.first.toString();
+      }
+    } catch (_) {}
+    return null;
   }
 
   // ── Fruit analysis via Gemini (count + health + weight) ────────────────
@@ -5262,7 +5495,8 @@ class _ScanPanelState extends State<ScanPanel>
             ),
             const SizedBox(width: 12),
             Expanded(
-              child: TX(r['crop_name']?.toString() ?? 'Plant Scan',
+              // API may return Indic crop_name — use Text, not TX lookup.
+              child: Text(r['crop_name']?.toString() ?? tr('Plant Scan'),
                   style: const TextStyle(color: Colors.white,
                       fontWeight: FontWeight.w900, fontSize: 20),
                   overflow: TextOverflow.ellipsis),
@@ -5300,8 +5534,11 @@ class _ScanPanelState extends State<ScanPanel>
               // confidence goes in the title instead.
               _resultCard(
                 icon: Icons.eco, iconColor: const Color(0xFF00C853),
-                title: cropConfidence != null ? '${r['crop_name'] ?? 'Plant'} · $cropConfidence% confident' : 'About This Plant',
-                child: TX(r['description']?.toString() ?? '',
+                title: cropConfidence != null
+                    ? '${r['crop_name'] ?? tr('Plant')} · $cropConfidence% confident'
+                    : tr('About This Plant'),
+                // Server-translated description (Indic) — plain Text.
+                child: Text(r['description']?.toString() ?? '',
                     style: const TextStyle(color: Colors.white70, fontSize: 14, height: 1.5)),
               ),
               const SizedBox(height: 12),
@@ -5322,7 +5559,7 @@ class _ScanPanelState extends State<ScanPanel>
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Row(children: [
                       Expanded(
-                        child: TX(disease['name']?.toString() ?? '',
+                        child: Text(disease['name']?.toString() ?? '',
                             style: const TextStyle(color: Colors.white,
                                 fontWeight: FontWeight.w800, fontSize: 15)),
                       ),
@@ -5333,14 +5570,14 @@ class _ScanPanelState extends State<ScanPanel>
                             color: Colors.white.withOpacity(0.06),
                             borderRadius: BorderRadius.circular(8),
                           ),
-                          child: TX('${disease['confidence']}%',
+                          child: Text('${disease['confidence']}%',
                               style: const TextStyle(color: Colors.white54,
                                   fontWeight: FontWeight.w700, fontSize: 13)),
                         ),
                     ]),
                     if (disease['evidence'] != null) ...[
                       const SizedBox(height: 6),
-                      TX(disease['evidence'].toString(),
+                      Text(disease['evidence'].toString(),
                           style: const TextStyle(color: Colors.white60,
                               fontSize: 14, height: 1.45)),
                     ],
@@ -5349,7 +5586,7 @@ class _ScanPanelState extends State<ScanPanel>
                       const TX('REMEDY', style: TextStyle(color: Colors.white38,
                           fontWeight: FontWeight.w800, fontSize: 11, letterSpacing: 0.6)),
                       const SizedBox(height: 3),
-                      TX(disease['remedy'].toString(),
+                      Text(disease['remedy'].toString(),
                           style: const TextStyle(color: Colors.white70,
                               fontSize: 14, height: 1.45)),
                     ],
@@ -5358,47 +5595,45 @@ class _ScanPanelState extends State<ScanPanel>
                 const SizedBox(height: 12),
               ],
 
-              // Lighting — new data this backend provides that the old
-              // schema had no equivalent for.
+              // Lighting — condition enum stays English; recommendation is translated.
               if (lighting != null)
                 _resultCard(
                   icon: Icons.wb_sunny_outlined, iconColor: Colors.amber,
-                  title: 'Lighting — ${lighting['condition'] ?? ''}',
-                  child: TX(lighting['recommendation']?.toString() ?? '',
+                  title: '${tr('Lighting')} - ${lighting['condition'] ?? ''}',
+                  child: Text(lighting['recommendation']?.toString() ?? '',
                       style: const TextStyle(color: Colors.white70, fontSize: 14, height: 1.5)),
                 ),
               if (lighting != null) const SizedBox(height: 12),
 
-              // Fertilizer suggestion — also new, no prior equivalent.
+              // Fertilizer suggestion — type/schedule/caution are translated.
               if (fertilizer != null)
                 _resultCard(
                   icon: Icons.grass_outlined, iconColor: const Color(0xFF00C853),
-                  title: fertilizer['type']?.toString() ?? 'Fertilizer',
+                  title: fertilizer['type']?.toString() ?? tr('Fertilizer'),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     if (fertilizer['schedule'] != null)
-                      TX(fertilizer['schedule'].toString(),
+                      Text(fertilizer['schedule'].toString(),
                           style: const TextStyle(color: Colors.white70, fontSize: 14, height: 1.5)),
                     if (fertilizer['caution'] != null) ...[
                       const SizedBox(height: 8),
-                      TX(fertilizer['caution'].toString(),
+                      Text(fertilizer['caution'].toString(),
                           style: TextStyle(color: Colors.orange.shade300, fontSize: 13, height: 1.4)),
                     ],
                   ]),
                 ),
               if (fertilizer != null) const SizedBox(height: 12),
 
-              // Additional recommendations — replaces the old single
-              // generalAdvice string; this backend gives a list.
+              // Additional recommendations — server-translated list items.
               if (recommendations.isNotEmpty)
                 _resultCard(
                   icon: Icons.tips_and_updates, iconColor: Colors.amber,
-                  title: 'Additional Tips',
+                  title: tr('Additional Tips'),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start,
                     children: recommendations.map((tip) => Padding(
                       padding: const EdgeInsets.only(bottom: 8),
                       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        const TX('•  ', style: TextStyle(color: Colors.white70, fontSize: 14)),
-                        Expanded(child: TX(tip.toString(),
+                        const Text('•  ', style: TextStyle(color: Colors.white70, fontSize: 14)),
+                        Expanded(child: Text(tip.toString(),
                             style: const TextStyle(color: Colors.white70, fontSize: 14, height: 1.5))),
                       ]),
                     )).toList(),
@@ -8116,84 +8351,36 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
     });
   }
 
-  // ── Optional Gemini yield/quality read — ONLY called when the Yield &
-  // Quality Analysis checkbox is ticked on the fruit selection page. This
-  // is the sole Gemini call site in this whole panel; everything else
-  // (counting) runs entirely on the dedicated per-fruit YOLO models with
-  // no internet-AI dependency. Since the fruit is already known (picked
-  // by the farmer), this only asks Gemini for a quality/ripeness read of
-  // the actual photo plus general reference figures — not identification.
+  // ── Optional yield/quality read — ONLY when Yield & Quality Analysis is
+  // ticked. Counting stays on api.crop-o.com YOLO; this quality pass hits
+  // POST /yield/analyze on the same host (Gemini stays server-side).
   Future<void> _runGeminiYieldAnalysisFromImageBytes(Uint8List bytes, String mime) async {
     if (!_yieldAnalysisEnabled) return;
     final det = _detector;
     if (det == null) return;
-    final apiKey = AppEnv.geminiApiKey;
-    if (apiKey.isEmpty) {
-      // Optional quality pass only. Counting already finished without Gemini.
-      return;
-    }
     try {
-      final b64 = base64Encode(bytes);
-      final url = Uri.parse(AppEnv.geminiGenerateContentUrl());
-      final resp = await http.post(url,
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'contents': [{'parts': [
-            {'inline_data': {'mime_type': mime, 'data': b64}},
-            {'text':
-              'You are looking at a farm photo of ${det.display.toLowerCase()}. Give your best '
-              'general-knowledge reference figures for this crop — typical values for a healthy, '
-              'mature plant under normal Indian growing conditions, NOT measured from this '
-              'specific photo — PLUS a quality/health assessment of the actual fruit(s) visible '
-              'in THIS photo (based on what you can actually see: color, visible blemishes, '
-              'ripeness, size consistency). Respond with ONLY a valid JSON object — no markdown, '
-              'no backticks, no extra text. Use this exact structure: '
-              '{"avgFruitWeightGrams":<typical weight of ONE fruit of this type, in grams>,'
-              '"typicalYieldPerPlantKg":<typical total yield of one mature plant per season, in kg>,'
-              '"typicalPlantsPerAcre":<typical planting density, plants per acre>,'
-              '"quality":"<Excellent|Good|Fair|Poor, based on what is visible in the photo>",'
-              '"qualityNote":"<one short sentence explaining the quality call>"}'},
-          ]}],
-          'generationConfig': {
-            'maxOutputTokens': 260,
-            'temperature': 0.1,
-            'thinkingConfig': {'thinkingBudget': 0},
-          },
-        }),
-      ).timeout(const Duration(seconds: 20));
-
-      if (!mounted) return;
-      if (resp.statusCode != 200) {
-        debugPrint('[Gemini yield analysis] HTTP ${resp.statusCode}: ${resp.body}');
-        return;
-      }
-
-      final j = jsonDecode(resp.body) as Map<String, dynamic>;
-      final candidates = j['candidates'] as List?;
-      final firstCandidate = (candidates != null && candidates.isNotEmpty) ? candidates.first as Map? : null;
-      final parts = (firstCandidate?['content'] as Map?)?['parts'] as List? ?? [];
-      String? text;
-      for (final p in parts) {
-        final t = (p as Map?)?['text'] as String?;
-        if (t != null && t.trim().isNotEmpty) { text = t; break; }
-      }
-      if (text == null) return;
-
-      final cleaned = text.trim()
-          .replaceAll(RegExp(r'^```(json)?', multiLine: true), '')
-          .replaceAll('```', '').trim();
-      final parsed = jsonDecode(cleaned) as Map<String, dynamic>;
+      final lang = IndianLanguages.normalize(appLocale.value.languageCode);
+      final parsed = await CropOAiBackendService.analyzeYield(
+        bytes: bytes,
+        mime: mime,
+        fruit: det.display,
+        language: lang,
+      );
+      if (!mounted || parsed == null) return;
       setState(() {
-        _avgFruitWeightG = (parsed['avgFruitWeightGrams'] as num?)?.toDouble() ?? _avgFruitWeightG;
+        _avgFruitWeightG =
+            (parsed['avgFruitWeightGrams'] as num?)?.toDouble() ?? _avgFruitWeightG;
         _typicalYieldPerPlantKg =
-            (parsed['typicalYieldPerPlantKg'] as num?)?.toDouble() ?? _typicalYieldPerPlantKg;
+            (parsed['typicalYieldPerPlantKg'] as num?)?.toDouble() ??
+                _typicalYieldPerPlantKg;
         _typicalPlantsPerAcre =
-            (parsed['typicalPlantsPerAcre'] as num?)?.toDouble() ?? _typicalPlantsPerAcre;
-        _quality = parsed['quality']?.toString();
-        _qualityNote = parsed['qualityNote']?.toString();
+            (parsed['typicalPlantsPerAcre'] as num?)?.toDouble() ??
+                _typicalPlantsPerAcre;
+        _quality = parsed['quality']?.toString() ?? _quality;
+        _qualityNote = parsed['qualityNote']?.toString() ?? _qualityNote;
       });
     } catch (e) {
-      debugPrint('[Gemini yield analysis] exception: $e');
+      debugPrint('[yield analyze] exception: $e');
     }
   }
 
@@ -8284,8 +8471,8 @@ class _GrapeCountPanelState extends State<GrapeCountPanel>
                           style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: Color(0xFF2D1B45))),
                       TX(
                         _yieldAnalysisEnabled
-                            ? 'On — uses Gemini to also read ripeness/quality from your photo'
-                            : 'Off — just the count, no internet AI call',
+                            ? 'On — also reads ripeness/quality via CropO backend'
+                            : 'Off — just the count, no quality/yield AI pass',
                         style: TextStyle(fontSize: 11.5, color: Colors.grey.shade600),
                       ),
                     ]),

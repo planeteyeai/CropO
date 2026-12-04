@@ -10,6 +10,8 @@ import '../constants/app_strings.dart';
 import 'package:fl_chart/fl_chart.dart';
 import '../constants/app_constants.dart';
 import '../config/app_env.dart';
+import '../constants/indian_languages.dart';
+import '../main.dart' show appLocale;
 import '../utils/map_tile_provider.dart';
 import '../services/weather_service.dart';
 import '../services/plot_layer_api.dart';
@@ -29,6 +31,10 @@ import 'market_storage_screen.dart';
 import '../utils/mixpanel_events.dart';
 
 import '../widgets/tx.dart';
+
+/// `language` query value for GET /api/recommendations/{pest|water|fertilizer|weather|today-plan}.
+String _recLanguage() =>
+    IndianLanguages.apiParam(appLocale.value.languageCode);
 // ── Global applied-recommendations store (survives panel navigation) ────────
 // Key = recommendation title. Value = applied timestamp string.
 final Map<String, String> appliedRecommendations = {};
@@ -566,7 +572,8 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
     } else {
       climateStatus = 'FAIR';
       climateStatusColor = const Color(0xFFF57C00);
-      climateDetail = 'Favourable: ${tempC.round()}°C, humidity $humidity%, wind ${windMs.toStringAsFixed(1)} m/s.';
+      climateDetail =
+          'Favourable: ${tempC.round()}°C, humidity $humidity%, wind ${windMs.toStringAsFixed(1)} m/s.';
       climateAction = 'Best spray window: tomorrow 6–10 AM. Low drift risk.';
     }
 
@@ -6168,6 +6175,7 @@ class FieldDetailScreenState extends State<FieldDetailScreen>
         queryParameters: {
           'plot_name': plot,
           'force_refresh': 'false',
+          'language': _recLanguage(),
           'wait_for_ai': 'true',
         },
       );
@@ -6268,7 +6276,12 @@ class FieldDetailScreenState extends State<FieldDetailScreen>
     // client-side Gemini call.
     try {
       final uri = Uri.parse('${AppEnv.plotLayerBaseUrl}/api/recommendations/water').replace(
-        queryParameters: {'plot_name': plot, 'wait_for_ai': 'true'},
+        queryParameters: {
+          'plot_name': plot,
+          'force_refresh': 'false',
+          'language': _recLanguage(),
+          'wait_for_ai': 'true',
+        },
       );
       final res = await http.get(uri, headers: AppEnv.jsonHeaders())
           .timeout(const Duration(seconds: 45));
@@ -6277,14 +6290,20 @@ class FieldDetailScreenState extends State<FieldDetailScreen>
         final j = jsonDecode(res.body) as Map<String, dynamic>;
         final data = j['data'] as Map<String, dynamic>?;
         final cropoRec = data?['cropo_recommendation'] as Map<String, dynamic>?;
+        final analysis = data?['field_analysis']?.toString().trim();
         final rightNow = cropoRec?['right_now']?.toString() ?? j['right_now']?.toString();
         final nextFewDays = cropoRec?['next_few_days']?.toString() ?? j['next_few_days']?.toString();
         final text = (j['recommendation'] ?? j['text'] ?? j['ai_text'] ?? j['advice'])?.toString();
         final rightNowText = rightNow ?? '';
         final nextFewDaysText = nextFewDays ?? '';
-        final combined = (rightNow != null || nextFewDays != null)
+        final bodyText = (rightNow != null || nextFewDays != null)
             ? '💧 RIGHT NOW\n$rightNowText\n\n📅 NEXT FEW DAYS\n$nextFewDaysText'
             : text;
+        final combined = (analysis != null && analysis.isNotEmpty)
+            ? (bodyText == null || bodyText.trim().isEmpty
+                ? analysis
+                : '$analysis\n\n$bodyText')
+            : bodyText;
         if (combined == null || combined.trim().isEmpty) {
           setState(() { _aiWaterError = 'No recommendation available right now.'; _aiWaterLoading = false; });
         } else {
@@ -6311,7 +6330,12 @@ class FieldDetailScreenState extends State<FieldDetailScreen>
     // GET /api/recommendations/pest — Gemini runs server-side.
     try {
       final uri = Uri.parse('${AppEnv.plotLayerBaseUrl}/api/recommendations/pest').replace(
-        queryParameters: {'plot_name': plot, 'wait_for_ai': 'true'},
+        queryParameters: {
+          'plot_name': plot,
+          'force_refresh': 'false',
+          'language': _recLanguage(),
+          'wait_for_ai': 'true',
+        },
       );
       final res = await http.get(uri, headers: AppEnv.jsonHeaders())
           .timeout(const Duration(seconds: 45));
@@ -6328,14 +6352,24 @@ class FieldDetailScreenState extends State<FieldDetailScreen>
         // path is checked first now.
         final data = j['data'] as Map<String, dynamic>?;
         final cropoRec = data?['cropo_recommendation'] as Map<String, dynamic>?;
+        final analysis = data?['field_analysis']?.toString().trim();
+        final badge = data?['badge']?.toString().trim();
         final rightNow = cropoRec?['right_now']?.toString() ?? j['right_now']?.toString();
         final prevention = cropoRec?['prevention']?.toString() ?? j['prevention']?.toString();
         final text = (j['recommendation'] ?? j['text'] ?? j['ai_text'] ?? j['advice'])?.toString();
         final rightNowText = rightNow ?? '';
         final preventionText = prevention ?? '';
-        final combined = (rightNow != null || prevention != null)
-            ? '🐛 RIGHT NOW\n$rightNowText\n\n🛡️ PREVENTION\n$preventionText'
-            : text;
+        final parts = <String>[];
+        if (badge != null && badge.isNotEmpty) {
+          parts.add('Pest Activity · $badge');
+        }
+        if (analysis != null && analysis.isNotEmpty) parts.add(analysis);
+        if (rightNow != null || prevention != null) {
+          parts.add('🐛 RIGHT NOW\n$rightNowText\n\n🛡️ PREVENTION\n$preventionText');
+        } else if (text != null && text.trim().isNotEmpty) {
+          parts.add(text.trim());
+        }
+        final combined = parts.isEmpty ? null : parts.join('\n\n');
         if (combined == null || combined.trim().isEmpty) {
           setState(() { _aiPestError = 'No recommendation available right now.'; _aiPestLoading = false; });
         } else {
@@ -6364,6 +6398,7 @@ class FieldDetailScreenState extends State<FieldDetailScreen>
         queryParameters: {
           'plot_name': plot,
           'force_refresh': 'false',
+          'language': _recLanguage(),
           'wait_for_ai': 'true',
         },
       );
@@ -6374,12 +6409,18 @@ class FieldDetailScreenState extends State<FieldDetailScreen>
         final j = jsonDecode(res.body) as Map<String, dynamic>;
         final data = j['data'] as Map<String, dynamic>?;
         final cropoRec = data?['cropo_recommendation'] as Map<String, dynamic>?;
+        final analysis = data?['field_analysis']?.toString().trim();
         final today = cropoRec?['today']?.toString();
         final nextFewDays = cropoRec?['next_few_days']?.toString();
         final fallback = (j['recommendation'] ?? j['text'] ?? j['ai_text'] ?? j['advice'])?.toString();
-        final combined = (today != null || nextFewDays != null)
+        final bodyText = (today != null || nextFewDays != null)
             ? '🌤️ TODAY\n${today ?? ''}\n\n📆 NEXT FEW DAYS\n${nextFewDays ?? ''}'
             : fallback;
+        final combined = (analysis != null && analysis.isNotEmpty)
+            ? (bodyText == null || bodyText.trim().isEmpty
+                ? analysis
+                : '$analysis\n\n$bodyText')
+            : bodyText;
         if (combined == null || combined.trim().isEmpty) {
           setState(() { _aiWeatherError = 'No recommendation available right now.'; _aiWeatherLoading = false; });
         } else {
@@ -6715,76 +6756,6 @@ class FieldDetailScreenState extends State<FieldDetailScreen>
     );
   }
 
-  Widget _pestDetailRichText(Map<String, dynamic> ins, Color accent) {
-    final detail = (ins['detail'] as String?) ?? '';
-    final riskPct = ins['riskPct'] as int?;
-    final heatC = ins['heatC'] as int?;
-
-    const base = TextStyle(
-      fontSize: 14,
-      fontWeight: FontWeight.w500,
-      color: AppColors.textDark,
-      height: 1.6,
-    );
-    final hi = base.copyWith(
-      fontWeight: FontWeight.w900,
-      color: accent,
-    );
-    final pestHi = base.copyWith(
-      fontWeight: FontWeight.w900,
-      color: const Color(0xFFD32F2F),
-    );
-
-    // Build spans by replacing key fragments with highlighted spans.
-    // We keep this robust: if a fragment isn't present, we fall back to plain text.
-    final spans = <TextSpan>[];
-
-    String remaining = detail;
-
-    TextSpan takeUntil(String needle, TextStyle styleForNeedle) {
-      final idx = remaining.indexOf(needle);
-      if (idx < 0) return const TextSpan(text: '', style: base);
-      final before = remaining.substring(0, idx);
-      remaining = remaining.substring(idx + needle.length);
-      return TextSpan(children: [
-        if (before.isNotEmpty) TextSpan(text: before, style: base),
-        TextSpan(text: needle, style: styleForNeedle),
-      ]);
-    }
-
-    // Highlight risk % if present
-    if (riskPct != null) {
-      final needle = '$riskPct%';
-      final t = takeUntil(needle, hi);
-      final kids = t.children?.whereType<TextSpan>().toList() ?? const <TextSpan>[];
-      if (kids.isNotEmpty) spans.addAll(kids);
-    }
-
-    // Highlight heat index temperature if present
-    if (heatC != null) {
-      final needle = '$heatC°C';
-      final t = takeUntil(needle, hi);
-      final kids = t.children?.whereType<TextSpan>().toList() ?? const <TextSpan>[];
-      if (kids.isNotEmpty) spans.addAll(kids);
-    }
-
-    // Highlight pests keywords if present
-    for (final pest in ['Aphids', 'Whitefly']) {
-      final t = takeUntil(pest, pestHi);
-      final kids = t.children?.whereType<TextSpan>().toList() ?? const <TextSpan>[];
-      if (kids.isNotEmpty) spans.addAll(kids);
-    }
-
-    // Whatever is left
-    if (remaining.isNotEmpty) spans.add(TextSpan(text: remaining, style: base));
-
-    // If we failed to create spans (string shape differs), fall back to plain text.
-    if (spans.isEmpty) {
-      return TX(detail, style: base);
-    }
-    return RichText(text: TextSpan(children: spans));
-  }
-
   late AnimationController _animCtrl;
   late Animation<double> _fadeAnim;
 
@@ -7052,6 +7023,7 @@ class FieldDetailScreenState extends State<FieldDetailScreen>
         ? List.generate(npk.potassiumTrend.length,
             (i) => FlSpot(i.toDouble(), npk.potassiumTrend[i]))
         : const <FlSpot>[];
+    final List<String> npkTrendDates = npk?.trendDates ?? const <String>[];
 
     final bool hasChartData = apiType == 'nutrient'
         ? (nSpots.isNotEmpty || pSpots.isNotEmpty || kSpots.isNotEmpty)
@@ -7131,20 +7103,19 @@ class FieldDetailScreenState extends State<FieldDetailScreen>
             padding: const EdgeInsets.fromLTRB(16, 20, 16, 32),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
 
-              // Field Analysis card — hidden for water/irrigation (info now
-              // covered by the water balance widget below, avoiding duplication)
-              if (apiType != 'water') ...[
+              // Field Analysis card — hidden for water (covered by water
+              // balance below) and pest (removed — recommendation + layers
+              // are the pest deep-dive content).
+              if (apiType != 'water' && apiType != 'pest') ...[
                 _sectionCard(
                   header: _cardHeader(Icons.info_outline, 'FIELD ANALYSIS', gradColors),
-                  child: apiType == 'pest'
-                      ? _pestDetailRichText(ins, color)
-                      : TX(ins['detail'] as String,
-                          style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w500,
-                            color: AppColors.textDark,
-                            height: 1.6,
-                          )),
+                  child: TX(ins['detail'] as String,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w500,
+                        color: AppColors.textDark,
+                        height: 1.6,
+                      )),
                 ),
                 const SizedBox(height: 14),
               ],
@@ -7358,7 +7329,7 @@ class FieldDetailScreenState extends State<FieldDetailScreen>
                 ),
                 const SizedBox(height: 14),
 
-                // Historical NPK trend — line chart, new color scheme
+                // Historical NPK trend — 3-line chart with full X/Y axes
                 _sectionCard(
                   header: TX('NPK Trend (Historical)',
                       style: TextStyle(fontSize: 14, fontWeight: FontWeight.w900, color: color)),
@@ -7375,81 +7346,284 @@ class FieldDetailScreenState extends State<FieldDetailScreen>
                                 style: TextStyle(fontSize: 12, color: Colors.grey.shade400)),
                           ]),
                         )
-                      : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          // Legend — top, line-swatches (not circles), matching the new reference
-                          Row(children: [
-                            Container(width: 16, height: 3, color: const Color(0xFFC0392B)),
-                            const SizedBox(width: 5),
-                            const TX('N', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFFC0392B))),
-                            const SizedBox(width: 14),
-                            Container(width: 16, height: 3, color: const Color(0xFF2E86AB)),
-                            const SizedBox(width: 5),
-                            const TX('P', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFF2E86AB))),
-                            const SizedBox(width: 14),
-                            Container(width: 16, height: 3, color: const Color(0xFFE67E22)),
-                            const SizedBox(width: 5),
-                            const TX('K', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: Color(0xFFE67E22))),
-                          ]),
-                          const SizedBox(height: 10),
-                          SizedBox(
-                          height: 190,
-                          child: LineChart(LineChartData(
-                            maxY: ([...nSpots, ...pSpots, ...kSpots]
-                                .map((s) => s.y).fold(0.0, (a, b) => a > b ? a : b) * 1.25)
-                                .clamp(10.0, double.infinity),
-                            minY: 0,
-                            lineTouchData: LineTouchData(
-                              touchTooltipData: LineTouchTooltipData(
-                                getTooltipItems: (spots) => spots.map((s) {
-                                  final labels = ['N', 'P', 'K'];
-                                  final colors = [const Color(0xFFC0392B), const Color(0xFF2E86AB), const Color(0xFFE67E22)];
-                                  return LineTooltipItem(
-                                    '${labels[s.barIndex]}: ${s.y.toStringAsFixed(1)}',
-                                    TextStyle(color: colors[s.barIndex], fontWeight: FontWeight.w700, fontSize: 13),
-                                  );
-                                }).toList(),
-                              ),
-                            ),
-                            titlesData: FlTitlesData(
-                              bottomTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                              leftTitles: AxisTitles(sideTitles: SideTitles(
-                                showTitles: true, reservedSize: 34,
-                                getTitlesWidget: (v, _) => TX('${v.toInt()}',
-                                    style: const TextStyle(fontSize: 12, color: AppColors.textLight)))),
-                              topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                              rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                            ),
-                            gridData: FlGridData(
-                              show: true, drawVerticalLine: false,
-                              getDrawingHorizontalLine: (_) =>
-                                  const FlLine(color: Color(0xFFF0F0F0), strokeWidth: 1)),
-                            borderData: FlBorderData(show: false),
-                            lineBarsData: [
+                      : Builder(builder: (_) {
+                          const nColor = Color(0xFFC0392B);
+                          const pColor = Color(0xFF2E86AB);
+                          const kColor = Color(0xFFE67E22);
+                          final allYs = [...nSpots, ...pSpots, ...kSpots].map((s) => s.y);
+                          final rawMax = allYs.fold<double>(0, (a, b) => a > b ? a : b);
+                          final maxY = (rawMax <= 0 ? 10.0 : rawMax * 1.2).clamp(10.0, double.infinity);
+                          final rawInterval = maxY / 4;
+                          final yInterval = rawInterval <= 10
+                              ? 5.0
+                              : rawInterval <= 25
+                                  ? 10.0
+                                  : rawInterval <= 50
+                                      ? 25.0
+                                      : (rawInterval / 50).ceil() * 50.0;
+                          final pointCount = [
+                            nSpots.length,
+                            pSpots.length,
+                            kSpots.length,
+                            npkTrendDates.length,
+                          ].fold<int>(1, (a, b) => a > b ? a : b);
+                          final maxX = (pointCount - 1).toDouble().clamp(1.0, double.infinity);
+                          final xLabelStep = pointCount <= 6
+                              ? 1
+                              : (pointCount / 5).ceil().clamp(1, 99);
+
+                          Widget legendChip(String label, Color c) => Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 10, vertical: 5),
+                                decoration: BoxDecoration(
+                                  color: c.withOpacity(0.10),
+                                  borderRadius: BorderRadius.circular(20),
+                                  border: Border.all(color: c.withOpacity(0.35)),
+                                ),
+                                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                                  Container(
+                                    width: 14,
+                                    height: 3,
+                                    decoration: BoxDecoration(
+                                      color: c,
+                                      borderRadius: BorderRadius.circular(2),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 6),
+                                  TX(label,
+                                      style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w800,
+                                          color: c)),
+                                ]),
+                              );
+
+                          LineChartBarData npkLine(
+                            List<FlSpot> spots,
+                            Color c,
+                          ) =>
                               LineChartBarData(
-                                spots: nSpots, isCurved: true, curveSmoothness: 0.35,
-                                color: const Color(0xFFC0392B), barWidth: 2.5,
-                                dotData: FlDotData(show: true, getDotPainter: (spot, pct, bar, idx) =>
-                                    FlDotCirclePainter(radius: 3, color: const Color(0xFFC0392B), strokeWidth: 0)),
-                                belowBarData: BarAreaData(show: false),
+                                spots: spots,
+                                isCurved: true,
+                                curveSmoothness: 0.28,
+                                color: c,
+                                barWidth: 3.0,
+                                isStrokeCapRound: true,
+                                dotData: FlDotData(
+                                  show: true,
+                                  getDotPainter: (spot, pct, bar, idx) =>
+                                      FlDotCirclePainter(
+                                    radius: 4,
+                                    color: c,
+                                    strokeWidth: 2,
+                                    strokeColor: Colors.white,
+                                  ),
+                                ),
+                                belowBarData: BarAreaData(
+                                  show: true,
+                                  gradient: LinearGradient(
+                                    begin: Alignment.topCenter,
+                                    end: Alignment.bottomCenter,
+                                    colors: [
+                                      c.withOpacity(0.18),
+                                      c.withOpacity(0.02),
+                                    ],
+                                  ),
+                                ),
+                              );
+
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 6,
+                                children: [
+                                  legendChip('N  Nitrogen', nColor),
+                                  legendChip('P  Phosphorus', pColor),
+                                  legendChip('K  Potassium', kColor),
+                                ],
                               ),
-                              LineChartBarData(
-                                spots: pSpots, isCurved: true, curveSmoothness: 0.35,
-                                color: const Color(0xFF2E86AB), barWidth: 2.5,
-                                dotData: FlDotData(show: true, getDotPainter: (spot, pct, bar, idx) =>
-                                    FlDotCirclePainter(radius: 3, color: const Color(0xFF2E86AB), strokeWidth: 0)),
-                                belowBarData: BarAreaData(show: false),
-                              ),
-                              LineChartBarData(
-                                spots: kSpots, isCurved: true, curveSmoothness: 0.35,
-                                color: const Color(0xFFE67E22), barWidth: 2.5,
-                                dotData: FlDotData(show: true, getDotPainter: (spot, pct, bar, idx) =>
-                                    FlDotCirclePainter(radius: 3, color: const Color(0xFFE67E22), strokeWidth: 0)),
-                                belowBarData: BarAreaData(show: false),
+                              const SizedBox(height: 6),
+                              TX('kg/ha over time',
+                                  style: TextStyle(
+                                      fontSize: 11,
+                                      color: Colors.grey.shade500,
+                                      fontWeight: FontWeight.w600)),
+                              const SizedBox(height: 10),
+                              SizedBox(
+                                height: 230,
+                                child: LineChart(
+                                  LineChartData(
+                                    minX: 0,
+                                    maxX: maxX,
+                                    minY: 0,
+                                    maxY: maxY,
+                                    clipData: const FlClipData.all(),
+                                    lineTouchData: LineTouchData(
+                                      handleBuiltInTouches: true,
+                                      touchTooltipData: LineTouchTooltipData(
+                                        getTooltipColor: (_) =>
+                                            const Color(0xFF1E293B),
+                                        tooltipRoundedRadius: 10,
+                                        tooltipPadding:
+                                            const EdgeInsets.symmetric(
+                                                horizontal: 10, vertical: 8),
+                                        fitInsideHorizontally: true,
+                                        fitInsideVertically: true,
+                                        getTooltipItems: (spots) {
+                                          return spots.map((s) {
+                                            final labels = ['N', 'P', 'K'];
+                                            final colors = [
+                                              nColor,
+                                              pColor,
+                                              kColor,
+                                            ];
+                                            final idx = s.spotIndex;
+                                            final date = idx >= 0 &&
+                                                    idx < npkTrendDates.length
+                                                ? npkTrendDates[idx]
+                                                : '';
+                                            final name = s.barIndex >= 0 &&
+                                                    s.barIndex < labels.length
+                                                ? labels[s.barIndex]
+                                                : '?';
+                                            final c = s.barIndex >= 0 &&
+                                                    s.barIndex < colors.length
+                                                ? colors[s.barIndex]
+                                                : Colors.white;
+                                            final head = date.isNotEmpty
+                                                ? '$name  ${s.y.toStringAsFixed(0)} kg/ha\n$date'
+                                                : '$name  ${s.y.toStringAsFixed(0)} kg/ha';
+                                            return LineTooltipItem(
+                                              head,
+                                              TextStyle(
+                                                color: c,
+                                                fontWeight: FontWeight.w700,
+                                                fontSize: 12,
+                                                height: 1.35,
+                                              ),
+                                            );
+                                          }).toList();
+                                        },
+                                      ),
+                                    ),
+                                    titlesData: FlTitlesData(
+                                      topTitles: const AxisTitles(
+                                          sideTitles:
+                                              SideTitles(showTitles: false)),
+                                      rightTitles: const AxisTitles(
+                                          sideTitles:
+                                              SideTitles(showTitles: false)),
+                                      leftTitles: AxisTitles(
+                                        sideTitles: SideTitles(
+                                          showTitles: true,
+                                          reservedSize: 42,
+                                          interval: yInterval,
+                                          getTitlesWidget: (v, meta) {
+                                            if (v < 0) {
+                                              return const SizedBox.shrink();
+                                            }
+                                            return Padding(
+                                              padding: const EdgeInsets.only(
+                                                  right: 6),
+                                              child: TX(
+                                                v >= 1000
+                                                    ? '${(v / 1000).toStringAsFixed(1)}k'
+                                                    : '${v.toInt()}',
+                                                style: TextStyle(
+                                                  fontSize: 11,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: Colors.grey.shade700,
+                                                ),
+                                              ),
+                                            );
+                                          },
+                                        ),
+                                      ),
+                                      bottomTitles: AxisTitles(
+                                        sideTitles: SideTitles(
+                                          showTitles: true,
+                                          reservedSize: 30,
+                                          interval: 1,
+                                          getTitlesWidget: (v, meta) {
+                                            final i = v.round();
+                                            if ((v - i).abs() > 0.01) {
+                                              return const SizedBox.shrink();
+                                            }
+                                            if (i < 0 || i >= pointCount) {
+                                              return const SizedBox.shrink();
+                                            }
+                                            if (i % xLabelStep != 0 &&
+                                                i != pointCount - 1) {
+                                              return const SizedBox.shrink();
+                                            }
+                                            final label = i <
+                                                    npkTrendDates.length
+                                                ? npkTrendDates[i]
+                                                : '${i + 1}';
+                                            return Padding(
+                                              padding: const EdgeInsets.only(
+                                                  top: 8),
+                                              child: TX(
+                                                label,
+                                                style: TextStyle(
+                                                  fontSize: 10,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: Colors.grey.shade600,
+                                                ),
+                                              ),
+                                            );
+                                          },
+                                        ),
+                                      ),
+                                    ),
+                                    gridData: FlGridData(
+                                      show: true,
+                                      drawVerticalLine: true,
+                                      horizontalInterval: yInterval,
+                                      verticalInterval: 1,
+                                      getDrawingHorizontalLine: (v) => FlLine(
+                                        color: v == 0
+                                            ? Colors.grey.shade400
+                                            : const Color(0xFFEEF1F4),
+                                        strokeWidth: v == 0 ? 1.2 : 1,
+                                      ),
+                                      getDrawingVerticalLine: (_) =>
+                                          const FlLine(
+                                        color: Color(0xFFF3F5F7),
+                                        strokeWidth: 1,
+                                      ),
+                                    ),
+                                    borderData: FlBorderData(
+                                      show: true,
+                                      border: Border(
+                                        left: BorderSide(
+                                          color: Colors.grey.shade500,
+                                          width: 1.3,
+                                        ),
+                                        bottom: BorderSide(
+                                          color: Colors.grey.shade500,
+                                          width: 1.3,
+                                        ),
+                                        top: BorderSide.none,
+                                        right: BorderSide.none,
+                                      ),
+                                    ),
+                                    lineBarsData: [
+                                      if (nSpots.isNotEmpty)
+                                        npkLine(nSpots, nColor),
+                                      if (pSpots.isNotEmpty)
+                                        npkLine(pSpots, pColor),
+                                      if (kSpots.isNotEmpty)
+                                        npkLine(kSpots, kColor),
+                                    ],
+                                  ),
+                                ),
                               ),
                             ],
-                          )),
-                          ),
-                        ]),
+                          );
+                        }),
                 ),
                 const SizedBox(height: 14),
 

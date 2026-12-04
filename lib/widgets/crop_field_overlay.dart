@@ -405,10 +405,8 @@ CropFamily classifyCropFamily(String cropType, [String? fieldName]) {
   // Only classify as "no crop" here — not earlier — so a field whose
   // crop type is empty but whose NAME suggests a crop (e.g. a plot
   // named "Pomegranate Plot" with no crop_type set on the backend)
-  // still gets correctly classified via the name, exactly as this
-  // function already did before "no crop" support existed. Treating an
-  // empty cropType as automatically "no crop" without checking the name
-  // first was breaking that existing fallback for real, working fields.
+  // still gets correctly classified via the name. The overlay maps
+  // `none` → grass so the polygon always gets a visible animation.
   final trimmed = cropType.trim().toLowerCase();
   const noCropSentinels = {'', 'no crop', 'none', 'n/a', 'na', 'null', 'nil', '-', 'not set', 'no_crop'};
   if (noCropSentinels.contains(trimmed) && (fieldName == null || fieldName.trim().isEmpty)) {
@@ -539,6 +537,11 @@ class _CropFieldLayerState extends State<CropFieldLayer>
   bool _usesBitmap = false;
 
   /// True if the plantation date is within 21 days of today.
+  ///
+  /// New registrations always send today's date, so every fresh plot used
+  /// to enter seedling-only mode. That path was easy to miss when the PNG
+  /// / layer sizing failed — prefer the real crop family animation and
+  /// keep seedlings as a soft overlay only when the bitmap is ready.
   bool get _isSeedlingStage {
     final dateStr = widget.plantationDate;
     if (dateStr == null || dateStr.isEmpty) return false;
@@ -547,6 +550,12 @@ class _CropFieldLayerState extends State<CropFieldLayer>
       final days = DateTime.now().difference(planted).inDays;
       return days >= 0 && days <= 21;
     } catch (_) { return false; }
+  }
+
+  /// Resolve a paint family that never blanks the polygon.
+  CropFamily get _paintFamily {
+    final f = _family == CropFamily.none ? CropFamily.grass : _family;
+    return f;
   }
   ui.Image? _customImg;   // loaded when widget.imagePath != null
 
@@ -618,26 +627,16 @@ class _CropFieldLayerState extends State<CropFieldLayer>
       );
     }
 
-    // ── Seedling stage override ───────────────────────────────────────────
-    // If planted within 21 days, show the seedling image across the whole field
+    _family = classifyCropFamily(widget.cropType, widget.fieldName);
+    if (_family == CropFamily.none) _family = CropFamily.grass;
+
+    // Preload seedling bitmap for young plantations, but do NOT skip the
+    // real crop-family rebuild — new plots must still show crop animation.
     if (_isSeedlingStage) {
-      _family = CropFamily.grass;  // minimal base
-      _usesBitmap = false;
-      // Use tight spacing so seedlings are dense (0.3m x 0.3m)
-      final spacing = widget.rowSpacingM > 0
-          ? (widget.rowSpacingM, widget.plantSpacingM > 0 ? widget.plantSpacingM : widget.rowSpacingM)
-          : (0.30, 0.30);
-      _plants = _buildGrid(widget.polygon, spacing.$1, spacing.$2);
-      // Load seedling bitmap
       _ImgCache.get('assets/crops/seedling.png').then((img) {
         if (mounted) setState(() => _seedlingImg = img);
       });
-      _acquireClock(_family);
-      if (mounted) setState(() {});
-      return;
     }
-
-    _family = classifyCropFamily(widget.cropType, widget.fieldName);
     _usesBitmap = _family == CropFamily.corn || _family == CropFamily.wheat || _family == CropFamily.grape || _family == CropFamily.brinjal || _family == CropFamily.tomato || _family == CropFamily.pepper;
     // Attach to (or switch to) the shared clock for this crop family.
     // All fields of the same family will share one AnimationController,
@@ -970,31 +969,34 @@ class _CropFieldLayerState extends State<CropFieldLayer>
       final sp = cam.latLngToScreenPoint(plant.ll);
       px.add(_PxPlant(Offset(sp.x.toDouble(), sp.y.toDouble()), plant));
     }
-    return IgnorePointer(
-      child: AnimatedBuilder(
-        animation: Listenable.merge([_windCtrl, _rustleCtrl]),
-        builder: (_, __) => ClipPath(
-          clipper: _PolygonClipper(polyPx),
-          child: CustomPaint(
-            painter: _FieldPainter(
-              // Tea PNG missing → grass vectors still sway; never a blank plot.
-              family:        _teaFallbackImg != null
-                  ? CropFamily.teaBitmap
-                  : CropFamily.grass,
-              polygonPx:     polyPx,
-              plants:        px,
-              wind:          _windCtrl.value,
-              rustle:        _rustleCtrl.value,
-              windSpeedMs:   widget.windSpeedMs,
-              windDeg:       widget.windDeg,
-              mpp:           mpp,
-              bitmapImg:     _teaFallbackImg,
-              customImg:     null,
-              seedlingImg:   null,
-              grapeRowImg:   null,
-              heatmapActive: widget.heatmapActive,
+    final mapSize = Size(cam.size.x, cam.size.y);
+    return MobileLayerTransformer(
+      child: IgnorePointer(
+        child: AnimatedBuilder(
+          animation: Listenable.merge([_windCtrl, _rustleCtrl]),
+          builder: (_, __) => ClipPath(
+            clipper: _PolygonClipper(polyPx),
+            child: CustomPaint(
+              painter: _FieldPainter(
+                // Tea PNG missing → grass vectors still sway; never a blank plot.
+                family:        _teaFallbackImg != null
+                    ? CropFamily.teaBitmap
+                    : CropFamily.grass,
+                polygonPx:     polyPx,
+                plants:        px,
+                wind:          _windCtrl.value,
+                rustle:        _rustleCtrl.value,
+                windSpeedMs:   widget.windSpeedMs,
+                windDeg:       widget.windDeg,
+                mpp:           mpp,
+                bitmapImg:     _teaFallbackImg,
+                customImg:     null,
+                seedlingImg:   null,
+                grapeRowImg:   null,
+                heatmapActive: widget.heatmapActive,
+              ),
+              size: mapSize,
             ),
-            size: Size.infinite,
           ),
         ),
       ),
@@ -1004,6 +1006,7 @@ class _CropFieldLayerState extends State<CropFieldLayer>
   @override
   Widget build(BuildContext context) {
     if (widget.polygon.length < 3) return const SizedBox.shrink();
+    if (_clock == null) _acquireClock(_paintFamily);
 
     // Read MapCamera at build() level so Flutter registers this widget as a
     // dependent of the map — every pan/zoom triggers rebuild with fresh camera.
@@ -1021,17 +1024,12 @@ class _CropFieldLayerState extends State<CropFieldLayer>
       CropFamily.wheatBitmap, CropFamily.sugarcaneBitmap,
       CropFamily.apple, CropFamily.banana, CropFamily.coconut,
     };
-    if (_plants.isEmpty && !screenSpace.contains(_family)) {
+    final family = _paintFamily;
+    if (_plants.isEmpty && !screenSpace.contains(family)) {
       return _teaFallback(cam);
     }
     // Wait for custom image to load before painting
     if (widget.imagePath != null && _customImg == null) {
-      return _teaFallback(cam);
-    }
-    // Seedling overlay: keep a swaying fallback until the PNG is ready.
-    // Other bitmap families paint animated vectors immediately and swap
-    // to the orchard renderer once the image arrives — never a static fill.
-    if (_isSeedlingStage && _seedlingImg == null) {
       return _teaFallback(cam);
     }
 
@@ -1049,52 +1047,51 @@ class _CropFieldLayerState extends State<CropFieldLayer>
 
     // Pre-project plants once per build (camera change), reused each frame.
     //
-    // FIX: was `if (i % skip != 0) continue` — skipping by position in the
-    // FLAT _plants list. _buildGrid emits plants row by row, but different
-    // rows contain different numbers of in-polygon points for any
-    // non-rectangular field (which is most real fields) — so "every Nth
-    // flat-list element" does NOT line up with "every Nth column within
-    // every row". The skip stride drifts row to row, which is exactly
-    // what was producing the scattered look even though the underlying
-    // grid generated by _buildGrid was already correctly aligned. This is
-    // the same category of bug that was already found and fixed inside
-    // _buildGrid itself — turns out it also existed here, one step
-    // downstream, in the rendering path.
-    //
-    // Fix: skip using the plant's real (rowIndex, colIndex) instead of
-    // its position in the flat list — this preserves grid structure
-    // (every rendered row keeps evenly-spaced columns) regardless of how
-    // many points any particular row happens to contain.
+    // Skip using the plant's real (rowIndex, colIndex) instead of its
+    // position in the flat list — this preserves grid structure.
     final plants = <_PxPlant>[];
-    for (int i = 0; i < _plants.length; i++) {
-      final plant = _plants[i];
+    final srcPlants = _plants.isNotEmpty
+        ? _plants
+        : (_teaFallbackPlants.isNotEmpty
+            ? _teaFallbackPlants
+            : const <_Plant>[]);
+    for (int i = 0; i < srcPlants.length; i++) {
+      final plant = srcPlants[i];
       if (plant.rowIndex % skip != 0 || plant.colIndex % skip != 0) continue;
       final sp = cam.latLngToScreenPoint(plant.ll);
       plants.add(_PxPlant(Offset(sp.x.toDouble(), sp.y.toDouble()), plant));
     }
+    if (plants.isEmpty && !screenSpace.contains(family)) {
+      return _teaFallback(cam);
+    }
 
-    return IgnorePointer(
-      child: AnimatedBuilder(
-        animation: Listenable.merge([_windCtrl, _rustleCtrl]),
-        builder: (_, __) => ClipPath(
-          clipper: _PolygonClipper(polyPx),
-          child: CustomPaint(
-            painter: _FieldPainter(
-              family:        _family,
-              polygonPx:     polyPx,
-              plants:        plants,
-              wind:          _windCtrl.value,
-              rustle:        _rustleCtrl.value,
-              windSpeedMs:   widget.windSpeedMs,
-              windDeg:       widget.windDeg,
-              mpp:           mpp,
-              bitmapImg:     _bitmapImg,
-              customImg:     _customImg,
-              seedlingImg:   _isSeedlingStage ? _seedlingImg : null,
-              grapeRowImg:   _grapeRowImg,
-              heatmapActive: widget.heatmapActive,
+    final mapSize = Size(cam.size.x, cam.size.y);
+    return MobileLayerTransformer(
+      child: IgnorePointer(
+        child: AnimatedBuilder(
+          animation: Listenable.merge([_windCtrl, _rustleCtrl]),
+          builder: (_, __) => ClipPath(
+            clipper: _PolygonClipper(polyPx),
+            child: CustomPaint(
+              painter: _FieldPainter(
+                family:        family,
+                polygonPx:     polyPx,
+                plants:        plants,
+                wind:          _windCtrl.value,
+                rustle:        _rustleCtrl.value,
+                windSpeedMs:   widget.windSpeedMs,
+                windDeg:       widget.windDeg,
+                mpp:           mpp,
+                bitmapImg:     _bitmapImg,
+                customImg:     _customImg,
+                // Never replace the crop animation with seedlings-only —
+                // young plots still need the crop-family sway visible.
+                seedlingImg:   null,
+                grapeRowImg:   _grapeRowImg,
+                heatmapActive: widget.heatmapActive,
+              ),
+              size: mapSize,
             ),
-            size: Size.infinite,
           ),
         ),
       ),
@@ -1230,41 +1227,38 @@ class _FieldPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     if (polygonPx.length < 3) return;
-    // No crop selected — plot registered without one. Render nothing at
-    // all, not the generic grass/fallback animation.
-    if (family == CropFamily.none) return;
+    // `none` is remapped to grass by CropFieldLayer before paint; keep a
+    // hard fallback here so a stale painter can never blank the polygon.
+    final paintFamily = family == CropFamily.none ? CropFamily.grass : family;
     // Screen-space renderers (grape, cabbage, marigold, etc.) don't use the
     // plant grid — only bail on empty plants for geo-grid families.
     if (plants.isEmpty &&
-        family != CropFamily.cabbage  &&
-        family != CropFamily.marigold && family != CropFamily.sesame  &&
-        family != CropFamily.mango   && family != CropFamily.pomegranate &&
-        family != CropFamily.strawberry &&
-        family != CropFamily.watermelon &&
-        family != CropFamily.lychee       &&
-        family != CropFamily.kiwi         &&
-        family != CropFamily.okra         &&
-        family != CropFamily.sweetlime    &&
-        family != CropFamily.cottonBitmap &&
-        family != CropFamily.bambooBitmap &&
-        family != CropFamily.teaBitmap    &&
-        family != CropFamily.cabbageBitmap     &&
-        family != CropFamily.cauliflowerBitmap &&
-        family != CropFamily.wheatBitmap       &&
-        family != CropFamily.sugarcaneBitmap   &&
-        family != CropFamily.apple    && family != CropFamily.banana   &&
-        family != CropFamily.coconut) {
+        paintFamily != CropFamily.cabbage  &&
+        paintFamily != CropFamily.marigold && paintFamily != CropFamily.sesame  &&
+        paintFamily != CropFamily.mango   && paintFamily != CropFamily.pomegranate &&
+        paintFamily != CropFamily.strawberry &&
+        paintFamily != CropFamily.watermelon &&
+        paintFamily != CropFamily.lychee       &&
+        paintFamily != CropFamily.kiwi         &&
+        paintFamily != CropFamily.okra         &&
+        paintFamily != CropFamily.sweetlime    &&
+        paintFamily != CropFamily.cottonBitmap &&
+        paintFamily != CropFamily.bambooBitmap &&
+        paintFamily != CropFamily.teaBitmap    &&
+        paintFamily != CropFamily.cabbageBitmap     &&
+        paintFamily != CropFamily.cauliflowerBitmap &&
+        paintFamily != CropFamily.wheatBitmap       &&
+        paintFamily != CropFamily.sugarcaneBitmap   &&
+        paintFamily != CropFamily.apple    && paintFamily != CropFamily.banana   &&
+        paintFamily != CropFamily.coconut) {
+      // Last-resort fill so the fence is never alone on a registered plot.
+      final clip = _clipPath();
+      canvas.drawPath(clip, Paint()..color = const Color(0xFF3E7A28).withOpacity(0.45));
       return;
     }
 
     final clip   = _clipPath();
     final bounds = _polyBounds();
-
-    // ── Seedling stage — newly planted crop overlay ──────────────────────
-    if (seedlingImg != null) {
-      _drawSeedlingField(canvas, bounds, clip);
-      return;
-    }
 
     // ── Grape vineyard — bitmap image in straight rows like coconut ──
     if (family == CropFamily.grape && bitmapImg != null) {

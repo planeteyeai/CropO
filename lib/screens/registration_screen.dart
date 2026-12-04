@@ -4,12 +4,16 @@ import 'package:intl/intl.dart';
 import 'package:latlong2/latlong.dart';
 import '../constants/app_constants.dart';
 import '../constants/crop_data.dart';
+import '../constants/registration_strings.dart';
+import '../main.dart' show appLocale, saveLocale;
+import '../services/admin_boundary_api.dart';
 import '../services/api_service.dart';
 import '../widgets/common_widgets.dart';
 import '../widgets/cropo_registering_overlay.dart';
 import '../widgets/photo_picker_field.dart';
 import 'map_plot_screen.dart';
 import 'face_auth_screen.dart';
+import 'add_plot_screen.dart' show CropSpacingSection;
 import '../utils/mixpanel_events.dart';
 import '../services/mixpanel_service.dart';
 
@@ -27,6 +31,9 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   final _key = GlobalKey<FormState>();
   bool _showMap = false, _loading = false;
   String? _error;
+  /// Registration-form language (en/hi/mr/kn/ta/te/or). Also syncs appLocale
+  /// so the rest of the app continues in the same language after signup.
+  late String _regLang;
 
   final _first = TextEditingController();
   final _last = TextEditingController();
@@ -47,6 +54,9 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   String _cropType = '', _cropVariety = '', _irrigation = irrigationTypes[0];
   DateTime _plantDate = DateTime.now();
   String _soilType = 'Clay Loam';
+  // Crop spacing — same as Add Plot; 0 = use crop default on the map animation.
+  double _rowSpacingM = 0.0;
+  double _plantSpacingM = 0.0;
   static const Map<String, Map<String, int>> _soilPresets = {
     'Clay':       {'sand': 23, 'silt': 31, 'clay': 46},
     'Sandy Loam': {'sand': 47, 'silt': 22, 'clay': 31},
@@ -54,9 +64,204 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
     'Loam':       {'sand': 51, 'silt': 29, 'clay': 20},
   };
 
+  // Cascading Maharashtra admin location (exact API name strings).
+  static const String _defaultState = 'Maharashtra';
+  List<String> _districtOptions = const [];
+  List<String> _subdistrictOptions = const [];
+  List<String> _villageOptions = const [];
+  String? _selectedDistrict;
+  String? _selectedSubdistrict;
+  String? _selectedVillage;
+  bool _loadingDistricts = false;
+  bool _loadingSubdistricts = false;
+  bool _loadingVillages = false;
+  String? _locationLoadError;
+
   // Face enroll state — shown after registration succeeds
   final bool _showFaceEnroll  = false;
   Map<String, dynamic>? _pendingCompleteData; // held until face step done/skipped
+
+  RegistrationStrings get _s => RegistrationStrings.of(_regLang);
+
+  @override
+  void initState() {
+    super.initState();
+    final code = appLocale.value.languageCode;
+    _regLang = RegistrationStrings.supported.containsKey(code) ? code : 'en';
+    _state.text = _defaultState;
+    _loadDistricts();
+  }
+
+  Future<void> _loadDistricts() async {
+    setState(() {
+      _loadingDistricts = true;
+      _locationLoadError = null;
+    });
+    try {
+      final list = await AdminBoundaryApi.fetchDistricts();
+      if (!mounted) return;
+      setState(() {
+        _districtOptions = list;
+        _loadingDistricts = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loadingDistricts = false;
+        _locationLoadError = 'Could not load districts. Check your connection.';
+      });
+    }
+  }
+
+  Future<void> _onDistrictChanged(String? value) async {
+    final d = value?.trim();
+    setState(() {
+      _selectedDistrict = (d == null || d.isEmpty) ? null : d;
+      _selectedSubdistrict = null;
+      _selectedVillage = null;
+      _subdistrictOptions = const [];
+      _villageOptions = const [];
+      _district.text = _selectedDistrict ?? '';
+      _taluka.clear();
+      _village.clear();
+      _locationLoadError = null;
+    });
+    if (_selectedDistrict == null) return;
+
+    setState(() => _loadingSubdistricts = true);
+    try {
+      final list = await AdminBoundaryApi.fetchSubdistricts(_selectedDistrict!);
+      if (!mounted) return;
+      setState(() {
+        _subdistrictOptions = list;
+        _loadingSubdistricts = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loadingSubdistricts = false;
+        _locationLoadError = 'Could not load subdistricts.';
+      });
+    }
+  }
+
+  Future<void> _onSubdistrictChanged(String? value) async {
+    final s = value?.trim();
+    setState(() {
+      _selectedSubdistrict = (s == null || s.isEmpty) ? null : s;
+      _selectedVillage = null;
+      _villageOptions = const [];
+      _taluka.text = _selectedSubdistrict ?? '';
+      _village.clear();
+      _locationLoadError = null;
+    });
+    if (_selectedSubdistrict == null) return;
+
+    setState(() => _loadingVillages = true);
+    try {
+      final list = await AdminBoundaryApi.fetchVillages(_selectedSubdistrict!);
+      if (!mounted) return;
+      setState(() {
+        _villageOptions = list;
+        _loadingVillages = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loadingVillages = false;
+        _locationLoadError = 'Could not load villages.';
+      });
+    }
+  }
+
+  void _onVillageChanged(String? value) {
+    final v = value?.trim();
+    setState(() {
+      _selectedVillage = (v == null || v.isEmpty) ? null : v;
+      _village.text = _selectedVillage ?? '';
+    });
+  }
+
+  Widget _adminDropdown({
+    required String label,
+    required String? value,
+    required List<String> items,
+    required bool loading,
+    required bool enabled,
+    required ValueChanged<String?> onChanged,
+    String? hint,
+  }) {
+    final validValue = (value != null && items.contains(value)) ? value : null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(left: 8, bottom: 8),
+          child: Text(
+            label.toUpperCase(),
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w900,
+              color: AppColors.textLight,
+              letterSpacing: 1.5,
+            ),
+          ),
+        ),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(color: AppColors.borderLight, width: 2),
+          ),
+          child: DropdownButtonHideUnderline(
+            child: DropdownButton<String>(
+              value: validValue,
+              isExpanded: true,
+              hint: Text(
+                loading
+                    ? 'Loading…'
+                    : (hint ?? 'Select'),
+                style: TextStyle(
+                  fontWeight: FontWeight.w600,
+                  color: Colors.grey.shade500,
+                  fontSize: 14,
+                ),
+              ),
+              icon: loading
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.expand_more, color: AppColors.textLight),
+              style: const TextStyle(
+                fontWeight: FontWeight.w700,
+                color: AppColors.textDark,
+                fontSize: 15,
+              ),
+              items: items
+                  .map((name) => DropdownMenuItem(
+                        value: name,
+                        child: Text(name),
+                      ))
+                  .toList(),
+              onChanged: (!enabled || loading) ? null : onChanged,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _setRegLanguage(String code) async {
+    if (!RegistrationStrings.supported.containsKey(code) || code == _regLang) {
+      return;
+    }
+    setState(() => _regLang = code);
+    appLocale.value = Locale(code);
+    await saveLocale(code);
+  }
 
   @override
   void dispose() {
@@ -66,9 +271,28 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
     super.dispose();
   }
 
-  String? req(String? v) => (v == null || v.isEmpty) ? 'Required' : null;
+  String? req(String? v) => (v == null || v.isEmpty) ? _s.required : null;
+
+  /// spacing_a / spacing_b must be 0–999.99 m with ≤2 decimals (or blank).
+  String? _validateSpacingBeforeContinue() {
+    bool ok(double m) {
+      if (m <= 0) return true; // blank / omit
+      if (m > 999.99) return false;
+      final rounded = double.parse(m.toStringAsFixed(2));
+      return (m - rounded).abs() < 1e-9;
+    }
+    if (!ok(_rowSpacingM) || !ok(_plantSpacingM)) {
+      return 'Spacing A/B must be 0–999.99 m with at most 2 decimals';
+    }
+    return null;
+  }
 
   Future<void> _onMapDone(List<LatLng> polygon, String? locationLabel) async {
+    final spacingErr = _validateSpacingBeforeContinue();
+    if (spacingErr != null) {
+      setState(() { _loading = false; _error = spacingErr; _showMap = false; });
+      return;
+    }
     setState(() { _loading = true; _error = null; });
     if (!await ApiService.hasNetwork()) {
       setState(() { _loading = false; _error = 'No internet connection. Please check your network.'; });
@@ -99,6 +323,14 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
         siltPct: _soilPresets[_soilType]!['silt']!,
         clayPct: _soilPresets[_soilType]!['clay']!,
         profilePicture: _profilePhoto.s3Key ?? '',
+        language: RegistrationStrings.backendNameForCode(_regLang),
+        // crop_details.spacing_a / spacing_b (metres). Omitted when 0 / no crop.
+        spacingA: _cropType.trim().isNotEmpty && _rowSpacingM > 0
+            ? double.parse(_rowSpacingM.toStringAsFixed(2))
+            : null,
+        spacingB: _cropType.trim().isNotEmpty && _plantSpacingM > 0
+            ? double.parse(_plantSpacingM.toStringAsFixed(2))
+            : null,
       );
 
       // Extract farmer_id from registration response
@@ -123,16 +355,31 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
             : '${_cropType.isNotEmpty ? _cropType : "Main"} Plot';
         final polygonCoords = polygon.map((p) => [p.latitude, p.longitude]).toList();
 
-        final plotResult = await ApiService.addPlot(
-          farmerId: farmerId,
-          name: plotName,
-          center: [avgLat, avgLng],
-          polygon: polygonCoords,
-        );
-        serverPlotId = plotResult['id']?.toString();
+        try {
+          final plotResult = await ApiService.addPlot(
+            farmerId: farmerId,
+            name: plotName,
+            center: [avgLat, avgLng],
+            polygon: polygonCoords,
+            cropType: _cropType.isNotEmpty ? _cropType : null,
+            cropVariety: _cropVariety.isNotEmpty ? _cropVariety : null,
+            plantationDate: dateStr,
+            irrigationType: _irrigation,
+            areaLabel: areaLabel,
+            areaM2: areaMetrics?.sqm,
+            areaAcres: areaMetrics?.acres,
+            areaHectares: areaMetrics?.hectares,
+            rowSpacingM: _rowSpacingM > 0 ? _rowSpacingM : null,
+            plantSpacingM: _plantSpacingM > 0 ? _plantSpacingM : null,
+          );
+          serverPlotId = plotResult['id']?.toString();
+        } catch (_) {
+          serverPlotId = null;
+        }
         // Store in ApiService so further calls use it
         await ApiService.saveFarmerId(farmerId);
         await ApiService.saveFarmLocation(
+          village: _village.text.trim(),
           district: _district.text.trim(),
           state: _state.text.trim(),
         );
@@ -149,6 +396,8 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
         'farmer_id': farmerId,
         'area': areaLabel,
         'location': effectiveLocation,
+        'rowSpacingM': _rowSpacingM,
+        'plantSpacingM': _plantSpacingM,
         'plot_id': serverPlotId ??
             response['plot_id']?.toString() ??
             response['field_id']?.toString(),
@@ -298,6 +547,9 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
       return Stack(children: [
         MapPlotScreen(
           title: 'Draw Your First Plot',
+          district: _selectedDistrict,
+          subdistrict: _selectedSubdistrict,
+          village: _selectedVillage,
           onComplete: _loading ? (_, __) {} : _onMapDone,
           onBack: () => setState(() => _showMap = false),
         ),
@@ -305,6 +557,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
       ]);
     }
 
+    final s = _s;
     return Scaffold(
       backgroundColor: AppColors.background,
       body: SafeArea(child: Stack(children: [
@@ -314,10 +567,10 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
           child: Form(key: _key, child: ListView(children: [
             const SizedBox(height: 72),
 
-            Text(AppStrings.of(context).registration,
+            Text(s.registration,
               style: const TextStyle(fontSize: 32, fontWeight: FontWeight.w900, color: AppColors.textDark, letterSpacing: -0.5)),
             const SizedBox(height: 4),
-            Text(AppStrings.of(context).createFarmerAccount,
+            Text(s.createFarmerAccount,
               style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.textLight, letterSpacing: 2)),
             const SizedBox(height: 28),
 
@@ -325,11 +578,11 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
               Container(margin: const EdgeInsets.only(bottom: 16), padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(color: Colors.red.shade50, borderRadius: BorderRadius.circular(16),
                   border: Border.all(color: Colors.red.shade200)),
-                child: TX(_error!, style: TextStyle(color: Colors.red.shade700, fontSize: 14))),
+                child: Text(_error!, style: TextStyle(color: Colors.red.shade700, fontSize: 14))),
             ],
 
             // ─── Photo (optional) ────────────────────────────────────────
-            const TX('PROFILE PHOTO', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900,
+            Text(s.profilePhoto, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w900,
                 color: AppColors.textLight, letterSpacing: 1.5)),
             const SizedBox(height: 8),
             Row(children: [
@@ -340,12 +593,11 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                 shape: PhotoFieldShape.circle,
                 width: 84, height: 84,
                 placeholderIcon: Icons.person_outline_rounded,
-                placeholderLabel: 'Add',
+                placeholderLabel: s.addPhoto,
               ),
               const SizedBox(width: 16),
               Expanded(
-                child: TX('A clear photo of your face — shown on your profile and to '
-                    'warehouses you book with. Optional, add it later if you skip now.',
+                child: Text(s.profilePhotoHint,
                     style: TextStyle(fontSize: 12.5, color: Colors.grey.shade600, height: 1.35)),
               ),
             ]),
@@ -356,54 +608,97 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
 
             // ─── Personal Info ─────────────────────────────────────────
             Row(children: [
-              Expanded(child: LabeledField(label: tr('First Name'), controller: _first, validator: req)),
+              Expanded(child: LabeledField(label: s.firstName, controller: _first, validator: req)),
               const SizedBox(width: 14),
-              Expanded(child: LabeledField(label: tr('Last Name'), controller: _last, validator: req)),
+              Expanded(child: LabeledField(label: s.lastName, controller: _last, validator: req)),
             ]),
             const SizedBox(height: 20),
-            LabeledField(label: tr('Username'), controller: _user, validator: req),
+            LabeledField(label: s.username, controller: _user, validator: req),
             const SizedBox(height: 20),
-            LabeledField(label: tr('Email Address'), controller: _email,
+            LabeledField(label: s.email, controller: _email,
               keyboardType: TextInputType.emailAddress,
-              validator: (v) => v!.isEmpty ? 'Required' : !v.contains('@') ? 'Invalid email' : null),
+              validator: (v) => v!.isEmpty ? s.required : !v.contains('@') ? s.invalidEmail : null),
             const SizedBox(height: 20),
-            LabeledField(label: tr('Password'), controller: _pass, obscure: true,
-              validator: (v) => v!.length < 6 ? 'Min 6 characters' : null),
+            LabeledField(label: s.password, controller: _pass, obscure: true,
+              validator: (v) => v!.length < 6 ? s.minPassword : null),
             const SizedBox(height: 20),
-            LabeledField(label: tr('Confirm Password'), controller: _passConfirm, obscure: true,
-              validator: (v) => v!.isEmpty ? 'Please confirm your password' : null),
+            LabeledField(label: s.confirmPassword, controller: _passConfirm, obscure: true,
+              validator: (v) => v!.isEmpty ? s.confirmPasswordRequired : null),
             const SizedBox(height: 20),
-            LabeledField(label: tr('Phone Number'), controller: _phone,
-              hint: '+91XXXXXXXXXX', keyboardType: TextInputType.phone, validator: req),
+            LabeledField(label: s.phone, controller: _phone,
+              hint: s.phoneHint, keyboardType: TextInputType.phone, validator: req),
             const SizedBox(height: 20),
 
             // ─── Location ────────────────────────────────────────────────
-            Row(children: [
-              Expanded(child: LabeledField(label: tr('Village'), controller: _village, validator: req)),
-              const SizedBox(width: 14),
-              Expanded(child: LabeledField(label: tr('Taluka'), controller: _taluka, validator: req)),
-            ]),
-            const SizedBox(height: 20),
-            Row(children: [
-              Expanded(child: LabeledField(label: tr('District'), controller: _district, validator: req)),
-              const SizedBox(width: 14),
-              Expanded(child: LabeledField(label: tr('State'), controller: _state, validator: req)),
-            ]),
+            // Location — cascading District / Subdistrict / Village
+            _adminDropdown(
+              label: s.district,
+              value: _selectedDistrict,
+              items: _districtOptions,
+              loading: _loadingDistricts,
+              enabled: true,
+              hint: 'Select district',
+              onChanged: _onDistrictChanged,
+            ),
+            const SizedBox(height: 16),
+            _adminDropdown(
+              label: s.taluka,
+              value: _selectedSubdistrict,
+              items: _subdistrictOptions,
+              loading: _loadingSubdistricts,
+              enabled: _selectedDistrict != null,
+              hint: _selectedDistrict == null
+                  ? 'Select district first'
+                  : 'Select subdistrict',
+              onChanged: _onSubdistrictChanged,
+            ),
+            const SizedBox(height: 16),
+            _adminDropdown(
+              label: s.village,
+              value: _selectedVillage,
+              items: _villageOptions,
+              loading: _loadingVillages,
+              enabled: _selectedSubdistrict != null,
+              hint: _selectedSubdistrict == null
+                  ? 'Select subdistrict first'
+                  : 'Select village',
+              onChanged: _onVillageChanged,
+            ),
+            const SizedBox(height: 16),
+            LabeledField(
+              label: s.state,
+              controller: _state,
+              validator: req,
+            ),
+            if (_locationLoadError != null) ...[
+              const SizedBox(height: 8),
+              Padding(
+                padding: const EdgeInsets.only(left: 8),
+                child: Text(
+                  _locationLoadError!,
+                  style: const TextStyle(
+                    color: Color(0xFFC62828),
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(height: 28),
 
             const SectionDivider(),
             const SizedBox(height: 16),
 
             // ─── Crop Details ─────────────────────────────────────────────
-            Text(AppStrings.of(context).cropDetails,
+            Text(s.cropDetails,
               style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: AppColors.textDark)),
             const SizedBox(height: 4),
-            Text(AppStrings.of(context).primaryFieldInfo,
+            Text(s.primaryFieldInfo,
               style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.textLight, letterSpacing: 2)),
             const SizedBox(height: 20),
 
             AutocompleteSearchField(
-              label: tr('Crop Type'), hint: tr('Type to search crops...'),
+              label: s.cropType, hint: s.cropTypeHint,
               suggestions: commonCrops,
               onSelected: (v) => setState(() { _cropType = v; _cropVariety = ''; }),
               initial: _cropType,
@@ -411,7 +706,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
             const SizedBox(height: 20),
 
             AutocompleteSearchField(
-              label: tr('Crop Variety'), hint: tr('Type to search variety...'),
+              label: s.cropVariety, hint: s.cropVarietyHint,
               suggestions: (_cropType.isNotEmpty && commonVarieties.containsKey(_cropType))
                   ? commonVarieties[_cropType]!
                   : commonVarieties.values.expand((v) => v).toSet().toList(),
@@ -423,7 +718,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
             // Plantation Date picker
             Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Padding(padding: const EdgeInsets.only(left: 8, bottom: 8),
-                child: Text(AppStrings.of(context).plantationDate,
+                child: Text(s.plantationDate.toUpperCase(),
                   style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w900, color: AppColors.textLight, letterSpacing: 1.5))),
               GestureDetector(
                 onTap: _pickDate,
@@ -434,7 +729,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                   child: Row(children: [
                     const Icon(Icons.calendar_today, size: 18, color: AppColors.textLight),
                     const SizedBox(width: 12),
-                    TX(DateFormat('dd-MM-yyyy').format(_plantDate),
+                    Text(DateFormat('dd-MM-yyyy').format(_plantDate),
                       style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.textDark)),
                   ])),
               ),
@@ -447,10 +742,10 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
 
             // ─── Soil Type ────────────────────────────────────────
             Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Padding(
-                padding: EdgeInsets.only(left: 8, bottom: 8),
-                child: TX('SOIL TYPE',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w900,
+              Padding(
+                padding: const EdgeInsets.only(left: 8, bottom: 8),
+                child: Text(s.soilType,
+                    style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w900,
                         color: AppColors.textLight, letterSpacing: 1.5)),
               ),
               Container(
@@ -477,23 +772,48 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
               Padding(
                 padding: const EdgeInsets.only(left: 8),
                 child: Builder(builder: (ctx) {
-                  final s = _soilPresets[_soilType]!;
-                  return Text('${tr('Sand ')}${s['sand']}${tr('%  ·  Silt ')}${s['silt']}${tr('%  ·  Clay ')}${s['clay']}%',
+                  final soil = _soilPresets[_soilType]!;
+                  return Text(
+                      s.sandSiltClay(soil['sand']!, soil['silt']!, soil['clay']!),
                       style: TextStyle(fontSize: 13, color: Colors.grey.shade500,
                           fontWeight: FontWeight.w600));
                 }),
               ),
             ]),
+            const SizedBox(height: 28),
+
+            // ─── Crop Spacing (row / plant gap) ─────────────────
+            CropSpacingSection(
+              rowSpacingM: _rowSpacingM,
+              plantSpacingM: _plantSpacingM,
+              cropType: _cropType,
+              onChanged: (row, plant) => setState(() {
+                _rowSpacingM = row;
+                _plantSpacingM = plant;
+              }),
+            ),
             const SizedBox(height: 32),
 
             PrimaryButton(
-              label: tr('Register'),
+              label: s.register,
               loading: _loading,
               icon: Icons.arrow_forward,
               onTap: () {
                 if (_key.currentState!.validate()) {
                   if (_pass.text != _passConfirm.text) {
-                    setState(() => _error = 'Passwords do not match.');
+                    setState(() => _error = s.passwordsDoNotMatch);
+                    return;
+                  }
+                  if (_selectedDistrict == null ||
+                      _selectedSubdistrict == null ||
+                      _selectedVillage == null) {
+                    setState(() => _error =
+                        'Please select district, subdistrict, and village');
+                    return;
+                  }
+                  final spacingErr = _validateSpacingBeforeContinue();
+                  if (spacingErr != null) {
+                    setState(() => _error = spacingErr);
                     return;
                   }
                   setState(() { _error = null; _showMap = true; });
@@ -506,6 +826,61 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
 
         // Back button rendered ON TOP of the ListView so it receives taps
         Positioned(top: 8, left: 16, child: BackCircleButton(onTap: widget.onBack)),
+
+        // Language picker — top right
+        Positioned(
+          top: 8,
+          right: 16,
+          child: Material(
+            color: Colors.white,
+            elevation: 1.5,
+            borderRadius: BorderRadius.circular(24),
+            child: PopupMenuButton<String>(
+              tooltip: s.language,
+              onSelected: _setRegLanguage,
+              offset: const Offset(0, 44),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              itemBuilder: (_) => RegistrationStrings.supported.entries
+                  .map((e) => PopupMenuItem<String>(
+                        value: e.key,
+                        child: Row(children: [
+                          SizedBox(
+                            width: 22,
+                            child: e.key == _regLang
+                                ? const Icon(Icons.check, size: 18, color: AppColors.primary)
+                                : null,
+                          ),
+                          const SizedBox(width: 6),
+                          Text(e.value,
+                              style: TextStyle(
+                                fontWeight: e.key == _regLang
+                                    ? FontWeight.w800
+                                    : FontWeight.w600,
+                                color: AppColors.textDark,
+                              )),
+                        ]),
+                      ))
+                  .toList(),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  const Icon(Icons.language, size: 18, color: AppColors.primary),
+                  const SizedBox(width: 6),
+                  Text(
+                    RegistrationStrings.supported[_regLang] ?? 'English',
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.textDark,
+                    ),
+                  ),
+                  const SizedBox(width: 2),
+                  const Icon(Icons.expand_more, size: 18, color: AppColors.textLight),
+                ]),
+              ),
+            ),
+          ),
+        ),
       ])),
     );
   }
