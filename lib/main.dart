@@ -65,7 +65,7 @@ bool _isRealCropValue(String? raw) {
 Future<Locale> loadLocale() async {
   final prefs = await SharedPreferences.getInstance();
   final code  = prefs.getString(_kLocaleKey) ?? 'en';
-  const supported = ['en', 'hi', 'mr', 'kn', 'ta', 'or', 'te'];
+  const supported = ['en', 'hi', 'mr', 'kn', 'ta', 'or', 'te', 'ml', 'gu'];
   return Locale(supported.contains(code) ? code : 'en');
 }
 
@@ -170,6 +170,8 @@ class CropOApp extends StatelessWidget {
         Locale('ta'),
         Locale('or'),
         Locale('te'),
+        Locale('ml'),
+        Locale('gu'),
       ],
       localizationsDelegates: const [
         GlobalMaterialLocalizations.delegate,
@@ -331,12 +333,44 @@ class _AppNavigatorState extends State<AppNavigator> with WidgetsBindingObserver
   Future<void> _loadOpeningOffer() async {
     try {
       OfferImageCache.clear();
-      final offers = await SubscriptionService.fetchOffers(force: true);
-      if (offers.isNotEmpty) await OfferImageCache.preload(offers.first);
+      // Backend-driven only: GET /api/offers/ must return an active row
+      // with a real image. Empty list / no image / fetch error → no
+      // opening image-trail component at all.
+      // Ensure /me/ is fresh so premium farmers don't get the 3-day trial poster.
+      if (ApiService.accessToken?.isNotEmpty == true) {
+        try {
+          await SubscriptionService.fetchMe(force: true);
+        } catch (_) {}
+      }
+      final offers = SubscriptionService.filterOffersForViewer(
+        await SubscriptionService.fetchOffers(force: true),
+      );
+      if (offers.isEmpty) {
+        if (!mounted) return;
+        setState(() => _openingOffer = null);
+        return;
+      }
+      final candidates =
+          offers.where((o) => o.isOpeningPosterEligible).toList();
+      final offer = candidates.isEmpty ? null : candidates.first;
+      if (offer != null) {
+        await OfferImageCache.preload(offer)
+            .timeout(const Duration(seconds: 20), onTimeout: () {});
+        final url = offer.resolvedImageUrl ?? offer.resolvedPosterUrl;
+        final loaded = offer.decodedImageBytes != null ||
+            (url != null && OfferImageCache.peek(url) != null);
+        if (!loaded) {
+          if (!mounted) return;
+          setState(() => _openingOffer = null);
+          return;
+        }
+      }
       if (!mounted) return;
-      setState(() => _openingOffer = offers.isEmpty ? null : offers.first);
+      setState(() => _openingOffer = offer);
     } catch (_) {
-      // Offers are optional; an unavailable endpoint must not block startup.
+      // Offers are optional; hide the poster when the endpoint fails.
+      if (!mounted) return;
+      setState(() => _openingOffer = null);
     }
   }
 
@@ -503,16 +537,21 @@ class _AppNavigatorState extends State<AppNavigator> with WidgetsBindingObserver
   void _selectField(String id, {bool persist = true}) {
     if (!_fields.any((f) => f.id == id)) return;
     final changed = _selectedFieldId != id;
-    setState(() {
-      _selectedFieldId = id;
-      _isFirstTime = false;
-    });
+    // Do NOT clear _isFirstTime here — plot fetch after registration
+    // remounts the dashboard and would cancel the post-register app tour.
+    setState(() => _selectedFieldId = id);
     if (persist) ApiService.saveSelectedFieldId(id);
     if (changed) {
       PlotApiPrefetch.invalidate();
       _fetchAndApplySoilData();
       _refreshAlertsForSelectedPlot(force: true);
     }
+  }
+
+  /// Called when the post-registration tour finishes (or is skipped).
+  void _onRegistrationTourFinished() {
+    if (!_isFirstTime) return;
+    setState(() => _isFirstTime = false);
   }
 
   // ────────────────────────────────────────────────────────────────
@@ -708,13 +747,22 @@ class _AppNavigatorState extends State<AppNavigator> with WidgetsBindingObserver
 
     dev.log('_plotToField id=${p['id']} cropType=$cropType polygon_pts=${_parsePolygon(p['boundary'] ?? p['polygon']).length}');
 
-    // FIX 1: Compute real area from polygon boundary
+    // Area: same equirectangular shoelace as Measure → Area (not Web Mercator).
+    // Prefer polygon measure; fall back to server area / water-remain area_m2.
     final areaMetrics = PlotAreaCalculator.calculate(polygon);
     final computedArea = areaMetrics?.displayLabel;
-    final serverArea   = p['area']?.toString();
-    final areaLabel    = (serverArea != null && serverArea.isNotEmpty && serverArea != '5.0 Acres')
-        ? serverArea
-        : (computedArea ?? '0.00 Ac');
+    final serverArea = p['area']?.toString();
+    final serverAreaM2 = (p['area_m2'] as num?)?.toDouble();
+    final fromApiM2 = serverAreaM2 != null
+        ? PlotAreaCalculator.fromAreaM2(serverAreaM2)?.displayLabel
+        : null;
+    final areaLabel = computedArea ??
+        fromApiM2 ??
+        ((serverArea != null &&
+                serverArea.isNotEmpty &&
+                serverArea != '5.0 Acres')
+            ? serverArea
+            : '0.00 Ac');
 
     return FieldModel(
       id:             id,
@@ -736,6 +784,22 @@ class _AppNavigatorState extends State<AppNavigator> with WidgetsBindingObserver
       rowSpacingM:    (p['row_spacing_m'] as num?)?.toDouble() ?? 0.0,
       plantSpacingM:  (p['plant_spacing_m'] as num?)?.toDouble() ?? 0.0,
     );
+  }
+
+  /// Restore locally-saved row/plant spacing onto loaded fields.
+  Future<List<FieldModel>> _hydrateSpacing(List<FieldModel> fields) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return fields.map((f) {
+        final row = prefs.getDouble('plot_row_spacing_${f.id}') ?? f.rowSpacingM;
+        final plant =
+            prefs.getDouble('plot_plant_spacing_${f.id}') ?? f.plantSpacingM;
+        if (row == f.rowSpacingM && plant == f.plantSpacingM) return f;
+        return f.copyWith(rowSpacingM: row, plantSpacingM: plant);
+      }).toList();
+    } catch (_) {
+      return fields;
+    }
   }
 
   // ────────────────────────────────────────────────────────────────
@@ -778,7 +842,8 @@ class _AppNavigatorState extends State<AppNavigator> with WidgetsBindingObserver
     }
 
     if (!mounted) return;
-    final loaded = plots.map((p) => _plotToField(p)).toList();
+    final loaded =
+        await _hydrateSpacing(plots.map((p) => _plotToField(p)).toList());
     final savedId = selectId == null
         ? await ApiService.loadSelectedFieldId()
         : null;
@@ -994,8 +1059,11 @@ class _AppNavigatorState extends State<AppNavigator> with WidgetsBindingObserver
     }
 
     // Show the new field immediately; refresh server IDs/cache in background.
+    // Allow the dashboard to auto-start the tour again for this registration
+    // even if a previous session already marked the tour gate as done.
+    DashboardScreen.prepareRegistrationTour();
     setState(() {
-      _isFirstTime = true;   // fresh registration → show tour on dashboard
+      _isFirstTime = true;   // fresh registration → show tour on dashboard (not on login)
       _view = _fields.isNotEmpty ? AppView.dashboard : AppView.noPlots;
     });
     unawaited(_fetchAndLoadPlots(preserveExistingWhenEmpty: true));
@@ -1106,6 +1174,22 @@ class _AppNavigatorState extends State<AppNavigator> with WidgetsBindingObserver
       _loading = false;
     });
     ApiService.saveSelectedFieldId(id);
+    // Persist spacing from registration / add-plot so a later GET plots
+    // refresh still restores row/plant gaps via _hydrateSpacing.
+    if (newField.rowSpacingM > 0 || newField.plantSpacingM > 0) {
+      unawaited(() async {
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          if (newField.rowSpacingM > 0) {
+            await prefs.setDouble('plot_row_spacing_$id', newField.rowSpacingM);
+          }
+          if (newField.plantSpacingM > 0) {
+            await prefs.setDouble(
+                'plot_plant_spacing_$id', newField.plantSpacingM);
+          }
+        } catch (_) {}
+      }());
+    }
     DiaryService.log(
       category: DiaryCategory.plot,
       title: 'New plot added',
@@ -1120,17 +1204,68 @@ class _AppNavigatorState extends State<AppNavigator> with WidgetsBindingObserver
       try {
         final plots = await ApiService.getPlots();
         if (!mounted || plots.isEmpty) return;
-        final loaded = plots.map((p) => _plotToField(p)).toList();
+        final loaded =
+            await _hydrateSpacing(plots.map((p) => _plotToField(p)).toList());
         if (!mounted) return;
+        // Keep local crop/date when the list API omits them — otherwise the
+        // yellow fence stays and crop animation disappears after register.
+        final merged = loaded.map((server) {
+          FieldModel? local;
+          for (final f in _fields) {
+            if (f.id == server.id ||
+                f.id == id ||
+                f.name == server.name ||
+                f.name == displayName) {
+              local = f;
+              break;
+            }
+          }
+          if (local == null) return server;
+          final keepCrop = server.crop.trim().isEmpty && local.crop.trim().isNotEmpty;
+          final keepDate = (server.plantationDate == null ||
+                  server.plantationDate!.trim().isEmpty) &&
+              local.plantationDate != null &&
+              local.plantationDate!.trim().isNotEmpty;
+          final keepNameCrop = !server.hasCrop && local.hasCrop;
+          if (!keepCrop && !keepDate && !keepNameCrop) return server;
+          return FieldModel(
+            id: server.id,
+            name: server.name,
+            plotNameForAnalysis: server.plotNameForAnalysis,
+            center: server.center,
+            soilData: server.soilData,
+            crop: keepCrop ? local.crop : server.crop,
+            hasCrop: server.hasCrop || local.hasCrop,
+            cropVariety: server.cropVariety ?? local.cropVariety,
+            cropId: server.cropId ?? local.cropId,
+            plantationDate:
+                keepDate ? local.plantationDate : server.plantationDate,
+            foundationPruningDate:
+                server.foundationPruningDate ?? local.foundationPruningDate,
+            fruitPruningDate:
+                server.fruitPruningDate ?? local.fruitPruningDate,
+            irrigationType: server.irrigationType ?? local.irrigationType,
+            area: server.area,
+            stage: server.stage,
+            polygon: server.polygon.isNotEmpty ? server.polygon : local.polygon,
+            rowSpacingM: server.rowSpacingM > 0
+                ? server.rowSpacingM
+                : local.rowSpacingM,
+            plantSpacingM: server.plantSpacingM > 0
+                ? server.plantSpacingM
+                : local.plantSpacingM,
+            location: server.location ?? local.location,
+          );
+        }).toList();
         // Cache the fresh server data
         ApiService.savePlotsCache(plots);
         final resolved = _resolveSelectedFieldId(
-          loaded,
+          merged,
           preferId: id,
           preferAnalysisName: analysisName,
           preferDisplayName: displayName,
         );
-        setState(() => _fields = loaded);
+        setState(() => _fields = merged);
         if (resolved != null) _selectField(resolved);
       } catch (_) {
         // Silently ignore — local field is already showing correctly
@@ -1250,7 +1385,17 @@ class _AppNavigatorState extends State<AppNavigator> with WidgetsBindingObserver
         }) async {
           // Name + boundary — real backend support, confirmed via the
           // same PUT endpoint _renameField already uses successfully.
-          final nameOk = await ApiService.renamePlot(id, name, center: center, polygon: polygon);
+          final areaMetrics = PlotAreaCalculator.calculate(polygon);
+          final nameOk = await ApiService.renamePlot(
+            id,
+            name,
+            center: center,
+            polygon: polygon,
+            areaLabel: areaMetrics?.displayLabel,
+            areaM2: areaMetrics?.sqm,
+            areaAcres: areaMetrics?.acres,
+            areaHectares: areaMetrics?.hectares,
+          );
 
           // Soil type — real backend support via a PATCH method that
           // existed in the codebase but had never actually been called
@@ -1624,6 +1769,7 @@ class _AppNavigatorState extends State<AppNavigator> with WidgetsBindingObserver
           onAddNewField:   () => setState(() => _view = AppView.addPlot),
           onResolveAlert:  _resolveAlert,
           onLogout:        _handleLogout,
+          onRegistrationTourFinished: _onRegistrationTourFinished,
           pendingAlert:    _pendingAlert,
           actionableAlerts: _actionableAlerts,
         );

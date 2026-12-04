@@ -196,8 +196,52 @@ class NotificationCenterService {
   static const _kWeatherAlertDate = 'notif_weather_alert_date_v1';
   static const _maxStored = 100;
 
-  /// Full merged feed: real backend notifications + daily-push inbox +
-  /// local weather alerts, newest first.
+  /// Bell feed is farm-critical only: weather changes and factors that
+  /// affect farm status (pest/moisture/irrigation/heat/etc.). Walk-the-farm
+  /// nudges, diary reminders, and marketplace booking noise are excluded.
+  static bool isImportantFarmAlert(AppNotification n) {
+    switch (n.type) {
+      case AppNotificationType.weatherAlert:
+        return true;
+      case AppNotificationType.dailyMorning:
+      case AppNotificationType.dailyNight:
+      case AppNotificationType.diary:
+      case AppNotificationType.youtubeVideo:
+      case AppNotificationType.subsidyNews:
+      case AppNotificationType.bookingAccepted:
+      case AppNotificationType.bookingRejected:
+      case AppNotificationType.quotationReceived:
+        return false;
+      case AppNotificationType.other:
+        return _looksLikeFarmStatusText('${n.title} ${n.body}');
+    }
+  }
+
+  static bool _looksLikeFarmStatusText(String raw) {
+    final t = raw.toLowerCase();
+    // Explicitly drop stroll / walk / path / diary-style prompts.
+    if (t.contains('walk') ||
+        t.contains('stroll') ||
+        t.contains('path log') ||
+        t.contains('diary') ||
+        t.contains('good morning') ||
+        t.contains('good night') ||
+        t.contains('remind')) {
+      return false;
+    }
+    const keys = [
+      'rain', 'storm', 'drizzle', 'thunder', 'weather', 'forecast',
+      'pest', 'insect', 'disease', 'blight',
+      'moisture', 'irrigation', 'drought', 'flood', 'water uptake', 'water stress',
+      'heat', 'frost', 'wind', 'hail', 'cyclone',
+      'soil', 'npk', 'nutrient',
+      'spray', 'canopy', 'growth stress', 'farm status', 'field score', 'risk',
+    ];
+    return keys.any(t.contains);
+  }
+
+  /// Full merged feed, newest first — already filtered to important
+  /// weather / farm-status alerts only.
   static Future<List<AppNotification>> getAll() async {
     List<AppNotification> backend = [];
     try {
@@ -218,6 +262,8 @@ class NotificationCenterService {
 
     final local = await _getLocalAlerts();
     final all = [...backend, ...dailyPush, ...local]
+        .where(isImportantFarmAlert)
+        .toList()
       ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
     return all;
   }
@@ -300,7 +346,8 @@ class NotificationCenterService {
     await _saveLocalAlerts(all.map((n) => n.copyWith(read: true)).toList());
   }
 
-  /// Once-a-day rain/storm check against the field's current live weather.
+  /// Once-a-day check for weather that can affect farm work (rain, storm,
+  /// extreme heat, strong wind, frost). Quiet "walk the farm" days are ignored.
   static Future<void> checkWeatherAlert(WeatherData weather) async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -309,19 +356,46 @@ class NotificationCenterService {
       if (prefs.getString(_kWeatherAlertDate) == todayKey) return;
 
       final desc = weather.description.toLowerCase();
-      final looksWet = desc.contains('rain') || desc.contains('storm') ||
-          desc.contains('drizzle') || desc.contains('thunder') ||
-          (weather.rainMmLastHour ?? 0) > 0;
-      if (!looksWet) return;
+      final rainMm = weather.rainMmLastHour ?? 0;
+      final temp = weather.tempC;
+      final wind = weather.windSpeedMs;
+
+      String? title;
+      String? body;
+      if (desc.contains('rain') ||
+          desc.contains('storm') ||
+          desc.contains('drizzle') ||
+          desc.contains('thunder') ||
+          rainMm > 0) {
+        title = 'Rain / storm alert';
+        body = 'Current conditions: ${weather.description}'
+            '${rainMm > 0 ? ' (${rainMm.toStringAsFixed(1)} mm last hour)' : ''}. '
+            'Delay spraying and protect harvested produce.';
+      } else if (temp >= 40) {
+        title = 'Extreme heat alert';
+        body = 'Field temperature is ${temp.toStringAsFixed(0)}°C. '
+            'Irrigate early/late and avoid midday spraying.';
+      } else if (temp <= 5) {
+        title = 'Cold / frost risk';
+        body = 'Field temperature is ${temp.toStringAsFixed(0)}°C. '
+            'Protect sensitive crops from cold stress.';
+      } else if (wind >= 10) {
+        title = 'Strong wind alert';
+        body = 'Wind is about ${wind.toStringAsFixed(1)} m/s. '
+            'Avoid spraying and secure loose covers.';
+      } else if (desc.contains('hail') || desc.contains('cyclone')) {
+        title = 'Severe weather alert';
+        body = 'Current conditions: ${weather.description}. Check the field when safe.';
+      }
+      if (title == null || body == null) return;
 
       final all = await _getLocalAlerts();
       await _saveLocalAlerts([
         AppNotification(
           id: 'weather_${DateTime.now().microsecondsSinceEpoch}',
           type: AppNotificationType.weatherAlert,
-          title: 'Rain in the forecast',
-          body: 'Current conditions: ${weather.description}. Consider delaying spraying '
-              'and protecting any harvested produce.',
+          title: title,
+          body: body,
           timestamp: DateTime.now(),
         ),
         ...all,

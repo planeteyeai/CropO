@@ -7,81 +7,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
+import '../services/admin_boundary_api.dart';
 import 'package:geolocator/geolocator.dart';
-import '../config/app_env.dart';
 import '../constants/app_constants.dart';
 import '../utils/map_tile_provider.dart';
 
 import '../widgets/tx.dart';
-import '../utils/mixpanel_events.dart';
-// ── Field Boundary Detector API ──────────────────────────────────────────
-class _FieldBoundaryService {
-  static String get _base => AppEnv.fieldBoundaryBaseUrl;
-
-  static Future<List<LatLng>> detect(double lat, double lng) async {
-    final uri = Uri.parse('$_base/detect');
-    final body = jsonEncode({
-      'lat':        lat,
-      'lng':        lng,
-      'zoom':       18,
-      'tile_size':  1024,
-      'simplify_m': 2,
-      'smooth_m':   1.2,
-    });
-    final r = await http
-        .post(uri,
-            headers: {
-              'Content-Type': 'application/json',
-              'Accept':       'application/json',
-            },
-            body: body)
-        .timeout(const Duration(seconds: 30));
-    if (r.statusCode != 200) {
-      throw Exception('Could not detect field boundary. Please try again.');
-    }
-    return _parseGeoJson(jsonDecode(r.body));
-  }
-
-  // Parses a GeoJSON FeatureCollection or Feature with Polygon geometry
-  static List<LatLng> _parseGeoJson(dynamic j) {
-    List? coords;
-
-    if (j is Map) {
-      final type = j['type'] as String? ?? '';
-      if (type == 'FeatureCollection') {
-        final features = j['features'] as List?;
-        if (features != null && features.isNotEmpty) {
-          j = features.first;
-        }
-      }
-      if (j is Map && j['type'] == 'Feature') {
-        j = j['geometry'];
-      }
-      if (j is Map) {
-        final gType = j['type'] as String? ?? '';
-        if (gType == 'Polygon') {
-          // coords[0] = outer ring as [[lng, lat], ...]
-          coords = (j['coordinates'] as List?)?.first as List?;
-        } else if (gType == 'MultiPolygon') {
-          coords = ((j['coordinates'] as List?)?.first as List?)?.first as List?;
-        }
-      }
-    }
-
-    if (coords == null || coords.isEmpty) {
-      throw Exception('Could not find a field boundary in this image. Try again.');
-    }
-
-    // GeoJSON is [lng, lat] — convert to LatLng
-    return coords
-        .whereType<List>()
-        .map((c) => LatLng(
-              (c[1] as num).toDouble(),
-              (c[0] as num).toDouble(),
-            ))
-        .toList();
-  }
-}
 
 // ─── Nominatim result model ───────────────────────────────────────────────
 
@@ -390,12 +321,21 @@ class MapPlotScreen extends StatefulWidget {
   /// drawing a brand new one.
   final List<LatLng>? initialPoints;
 
+  /// Cascading admin selection from registration — used to fetch and draw
+  /// the district / subdistrict / village outline as map guidance.
+  final String? district;
+  final String? subdistrict;
+  final String? village;
+
   const MapPlotScreen({
     super.key,
     required this.onComplete,
     required this.onBack,
     this.title = 'Draw Your Plot',
     this.initialPoints,
+    this.district,
+    this.subdistrict,
+    this.village,
   });
 
   @override
@@ -408,16 +348,14 @@ class _MapPlotScreenState extends State<MapPlotScreen>
   final GlobalKey _mapKey = GlobalKey();
 
   List<LatLng> _pts = [];
+  List<List<LatLng>> _adminRings = const [];
+  String? _adminLabel;
+  double? _adminAreaHa;
+  bool _adminLoading = false;
+  String? _adminError;
   LatLng _gpsCenter = const LatLng(20.5937, 78.9629);
   bool _locating = true;
-
-  // ── Auto-detect mode ──────────────────────────────────────────────────
-  // When true, the next tap calls _FieldBoundaryService.detect() instead
-  // of adding a manual point.  The farmer can then adjust the result.
-  bool _autoDetectMode = false;
-  bool _detecting = false;
   bool _finishing = false;
-  String? _detectError;
 
   // Dragging
   int? _draggingIndex;
@@ -493,6 +431,70 @@ class _MapPlotScreenState extends State<MapPlotScreen>
       });
     } else {
       WidgetsBinding.instance.addPostFrameCallback((_) => _locate());
+    }
+    if (widget.district != null && widget.district!.trim().isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _loadAdminBoundary());
+    }
+  }
+
+  Future<void> _loadAdminBoundary() async {
+    final district = widget.district?.trim() ?? '';
+    if (district.isEmpty) return;
+    setState(() {
+      _adminLoading = true;
+      _adminError = null;
+    });
+    try {
+      final result = await AdminBoundaryApi.fetchBoundaries(
+        district: district,
+        subdistrict: widget.subdistrict,
+        village: widget.village,
+      );
+      if (!mounted) return;
+      if (result == null) {
+        setState(() {
+          _adminRings = const [];
+          _adminLabel = null;
+          _adminAreaHa = null;
+          _adminLoading = false;
+          _adminError = null; // 404: clear outline, keep dropdowns as-is upstream
+        });
+        return;
+      }
+      setState(() {
+        _adminRings = result.outerRings;
+        _adminLabel = result.label;
+        _adminAreaHa = result.areaHa;
+        _adminLoading = false;
+      });
+      _fitAdminBoundary();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _adminLoading = false;
+        _adminError = 'Could not load admin boundary';
+        _adminRings = const [];
+      });
+    }
+  }
+
+  void _fitAdminBoundary() {
+    final all = <LatLng>[for (final ring in _adminRings) ...ring];
+    if (all.length < 2) return;
+    try {
+      _mapCtrl.fitCamera(
+        CameraFit.bounds(
+          bounds: LatLngBounds.fromPoints(all),
+          padding: const EdgeInsets.all(48),
+          maxZoom: 17,
+        ),
+      );
+      setState(() => _locating = false);
+    } catch (_) {
+      final lat = all.map((p) => p.latitude).reduce((a, b) => a + b) / all.length;
+      final lng = all.map((p) => p.longitude).reduce((a, b) => a + b) / all.length;
+      _mapCtrl.move(LatLng(lat, lng), 14);
+      setState(() => _locating = false);
     }
   }
 
@@ -698,7 +700,13 @@ class _MapPlotScreenState extends State<MapPlotScreen>
           );
         }
       });
-      _mapCtrl.move(loc, 18);
+      // When an admin district/village outline is framing the map for
+      // registration, keep that view — still track GPS for the blue pin.
+      final hasAdmin = widget.district != null &&
+          widget.district!.trim().isNotEmpty;
+      if (!hasAdmin) {
+        _mapCtrl.move(loc, 18);
+      }
     } catch (_) {
       if (mounted) setState(() => _locating = false);
     }
@@ -748,77 +756,8 @@ class _MapPlotScreenState extends State<MapPlotScreen>
       });
       return;
     }
-    if (_autoDetectMode) {
-      _runAutoDetect(ll);
-      return;
-    }
     setState(() => _pts = [..._pts, ll]);
     _addDotAnimation();
-  }
-
-  // ── Auto-detect field boundary ─────────────────────────────────────────
-  Future<void> _runAutoDetect(LatLng tap) async {
-    setState(() {
-      _detecting    = true;
-      _detectError  = null;
-    });
-    try {
-      final boundary = await _FieldBoundaryService.detect(
-          tap.latitude, tap.longitude);
-      if (!mounted) return;
-      if (boundary.length < 3) {
-        throw Exception('Detected polygon has fewer than 3 points');
-      }
-      // Replace existing points with auto-detected boundary
-      _clearDotAnimations();
-      setState(() {
-        _pts            = boundary;
-        _detecting      = false;
-        _autoDetectMode = false; // return to manual mode for adjustment
-      });
-      for (var i = 0; i < _pts.length; i++) {
-        _addDotAnimation();
-      }
-
-      // Zoom to fit the detected polygon
-      final lats = _pts.map((p) => p.latitude).toList();
-      final lngs = _pts.map((p) => p.longitude).toList();
-      _mapCtrl.fitCamera(CameraFit.bounds(
-        bounds: LatLngBounds(
-          LatLng(lats.reduce(min), lngs.reduce(min)),
-          LatLng(lats.reduce(max), lngs.reduce(max)),
-        ),
-        padding: const EdgeInsets.all(60),
-      ));
-
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: TX('✅ Field boundary detected — drag dots to adjust'),
-          backgroundColor: Color(0xFF2E7D32),
-          behavior: SnackBarBehavior.floating,
-          duration: Duration(seconds: 3),
-        ));
-      }
-    } catch (e) {
-      if (!mounted) return;
-      final raw = e.toString();
-      // "ClientException: Failed to fetch" → CORS on web
-      // Clean up the error for display
-      String msg;
-      if (raw.contains('Failed to fetch') || raw.contains('XMLHttpRequest')) {
-        msg = kIsWeb
-            ? 'CORS blocked on Chrome.\nTest on Android/iOS, or run:\nflutter run --web-browser-flag="--disable-web-security"'
-            : 'Network error — check connection';
-      } else {
-        // Strip leading "XxxException: " prefix cleanly
-        msg = raw.replaceAll(RegExp(r'^[A-Za-z]+Exception:\s*'), '').trim();
-        if (msg.isEmpty) msg = raw;
-      }
-      setState(() {
-        _detecting   = false;
-        _detectError = msg;
-      });
-    }
   }
 
   void _clearDotAnimations() {
@@ -885,10 +824,8 @@ class _MapPlotScreenState extends State<MapPlotScreen>
 
   String get _statusText {
     if (_locating) return 'Getting your GPS location...';
-    if (_detecting) return '🌱 CropO detecting field boundary...';
     if (_isDragging) return 'Drag to fine-tune point position';
-    if (_autoDetectMode) return '🎯 Tap anywhere inside your field to auto-detect boundary';
-    if (_pts.isEmpty) return '✨ Tap "Auto-detect" (bottom-left) or tap map corners manually';
+    if (_pts.isEmpty) return 'Tap map corners to draw your field boundary';
     if (_pts.length < _minPoints) {
       final rem = _minPoints - _pts.length;
       return 'Add $rem more point${rem > 1 ? "s" : ""} (${_pts.length} added)';
@@ -1300,6 +1237,20 @@ class _MapPlotScreenState extends State<MapPlotScreen>
               maxZoom: 22,
               panBuffer: 2,
             ),
+            // Admin district / taluka / village outline (guide only)
+            if (_adminRings.isNotEmpty)
+              PolygonLayer(
+                polygons: [
+                  for (final ring in _adminRings)
+                    if (ring.length >= 3)
+                      Polygon(
+                        points: ring,
+                        color: const Color(0xFF1565C0).withOpacity(0.10),
+                        borderColor: const Color(0xFF1565C0),
+                        borderStrokeWidth: 2.2,
+                      ),
+                ],
+              ),
             if (_pts.length >= 3)
               PolygonLayer(polygons: [
                 Polygon(
@@ -1372,6 +1323,61 @@ class _MapPlotScreenState extends State<MapPlotScreen>
             ),
           ],
         ),
+
+        // Admin boundary status / area
+        if (widget.district != null && widget.district!.trim().isNotEmpty)
+          Positioned(
+            top: topPad + 64,
+            left: 16,
+            right: 16,
+            child: IgnorePointer(
+              child: Align(
+                alignment: Alignment.topCenter,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withOpacity(0.72),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (_adminLoading)
+                        const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      else
+                        const Icon(Icons.map_outlined, color: Color(0xFF90CAF9), size: 16),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          _adminLoading
+                              ? 'Loading boundary…'
+                              : (_adminError ??
+                                  (_adminLabel == null
+                                      ? 'No boundary found'
+                                      : (_adminAreaHa != null
+                                          ? '$_adminLabel · ${_adminAreaHa!.toStringAsFixed(1)} ha'
+                                          : _adminLabel!))),
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
 
         // Top + bottom gradient scrim
         IgnorePointer(
@@ -1616,125 +1622,6 @@ class _MapPlotScreenState extends State<MapPlotScreen>
                       : Colors.orange.shade700,
                   onTap: _pts.isEmpty ? null : _undoLast),
             ]),
-          ),
-
-        // ── Auto-detect button ──────────────────────────────────────────
-        Positioned(
-          bottom: 185,
-          left: 18,
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            // Error chip
-            if (_detectError != null)
-              Container(
-                constraints: const BoxConstraints(maxWidth: 230),
-                margin: const EdgeInsets.only(bottom: 8),
-                padding: const EdgeInsets.symmetric(
-                    horizontal: 12, vertical: 8),
-                decoration: BoxDecoration(
-                  color: Colors.red.shade800.withOpacity(0.93),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const TX('⚠️', style: TextStyle(fontSize: 14)),
-                    const SizedBox(width: 6),
-                    Flexible(child: TX(_detectError!,
-                        style: const TextStyle(
-                            color: Colors.white, fontSize: 13,
-                            fontWeight: FontWeight.w600, height: 1.4),
-                        maxLines: 5)),
-                  ],
-                ),
-              ),
-            // Auto-detect toggle button
-            GestureDetector(
-              onTap: _detecting
-                  ? null
-                  : () => setState(() {
-                    _autoDetectMode = !_autoDetectMode;
-                    _detectError    = null;
-                  }),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 220),
-                padding: const EdgeInsets.symmetric(
-                    horizontal: 14, vertical: 10),
-                decoration: BoxDecoration(
-                  gradient: _autoDetectMode
-                      ? const LinearGradient(colors: [
-                          Color(0xFF6A1B9A), Color(0xFF9C27B0)])
-                      : LinearGradient(colors: [
-                          Colors.black.withOpacity(0.80),
-                          Colors.black.withOpacity(0.70),
-                        ]),
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: _autoDetectMode
-                        ? const Color(0xFFCE93D8)
-                        : Colors.white.withOpacity(0.20),
-                    width: 1.5,
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: (_autoDetectMode
-                          ? const Color(0xFF9C27B0)
-                          : Colors.black).withOpacity(0.35),
-                      blurRadius: 10, offset: const Offset(0, 4),
-                    ),
-                  ],
-                ),
-                child: _detecting
-                    ? const SizedBox(width: 20, height: 20,
-                        child: CircularProgressIndicator(
-                            color: Colors.white, strokeWidth: 2))
-                    : Row(mainAxisSize: MainAxisSize.min, children: [
-                        TX(_autoDetectMode ? '🎯' : '✨',
-                            style: const TextStyle(fontSize: 16)),
-                        const SizedBox(width: 6),
-                        TX(
-                          _autoDetectMode
-                              ? 'Tap your field'
-                              : 'Auto-detect',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 14,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ]),
-              ),
-            ),
-          ]),
-        ),
-
-        // Detecting overlay
-        if (_detecting)
-          IgnorePointer(
-            child: Container(
-              color: Colors.black.withOpacity(0.35),
-              child: Center(
-                child: Container(
-                  padding: const EdgeInsets.all(24),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withOpacity(0.80),
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Column(mainAxisSize: MainAxisSize.min, children: [
-                    const CircularProgressIndicator(
-                        color: Color(0xFF9C27B0), strokeWidth: 3),
-                    const SizedBox(height: 14),
-                    const TX('Detecting field boundary…',
-                        style: TextStyle(color: Colors.white,
-                            fontWeight: FontWeight.w700, fontSize: 14)),
-                    const SizedBox(height: 4),
-                    TX('CropO analysis in progress',
-                        style: TextStyle(color: Colors.white.withOpacity(0.6),
-                            fontSize: 13)),
-                  ]),
-                ),
-              ),
-            ),
           ),
 
         // Bottom controls

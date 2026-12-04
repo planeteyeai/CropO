@@ -12,10 +12,8 @@ class AppEnv {
   
   static bool get geminiConfigured => geminiApiKey.isNotEmpty;
 
-  /// CropO Chatbot Backend — FastAPI service with Redis-cached context and
-  /// SSE-streamed responses. Local/ngrok for now; will move to a hosted
-  /// URL later, same as the other backends this app has migrated.
-  static const String chatbotBackendUrl = String.fromEnvironment('CHATBOT_BACKEND_URL', 
+  /// CropO Chatbot Backend (AskO text) — hosted Railway service.
+  static const String chatbotBackendUrl = String.fromEnvironment('CHATBOT_BACKEND_URL',
       defaultValue: 'https://cropochatbot-production.up.railway.app');
 
   /// Google Places API key — used for Market & Storage nearby search.
@@ -27,30 +25,38 @@ class AppEnv {
       _webSafeApi(const String.fromEnvironment('FIELD_BOUNDARY_BASE_URL',
           defaultValue: _defaultApi));
 
-  // Main farmer Django API. Override with API_BASE_URL when the backend host changes.
+  /// Maharashtra admin boundaries — district / subdistrict / village lists
+  /// and GeoJSON outlines for registration map guidance. CORS-open, no auth.
+  static const String adminBoundaryBaseUrl = String.fromEnvironment(
+    'ADMIN_BOUNDARY_BASE_URL',
+    defaultValue: 'https://web-production-72a7.up.railway.app',
+  );
+
+  // Main farmer Django API (login / register / offers / notifications).
+  // Matches cropo_fix hosted backends — not ngrok.
   static const _defaultApi =
       'https://cropeye-mobilebackend-production.up.railway.app';
+  // Live CropO market analysis API (Gemini estimates via api.crop-o.com).
+  static const _defaultMarketApi = 'https://api.crop-o.com';
   static const _defaultPlotLayer =
       'https://cropoappapis.up.railway.app';
   static const _defaultScanner = 'https://api.crop-o.com';
   static const _defaultWebApiProxy = 'http://127.0.0.1:8006';
 
-  /// Chrome cannot call ngrok-free.dev directly: the skip-interstitial
-  /// header is not in the API's Access-Control-Allow-Headers list, so
-  /// login/offers preflight fails. Flutter web therefore talks to the
-  /// local CORS proxy (`python local_api_proxy_server.py`) which adds
-  /// that header server-side. Phones never use this.
-  static const String _webApiProxyUrl = String.fromEnvironment('WEB_API_PROXY_URL', 
+  /// Optional Chrome-only CORS proxy (`python local_api_proxy_server.py` on
+  /// :8006). **Off by default** so Network shows the real Railway /
+  /// api.crop-o.com hosts. Opt in with `--dart-define=WEB_API_PROXY=1`
+  /// only if the browser blocks CORS.
+  static const String _webApiProxyUrl = String.fromEnvironment('WEB_API_PROXY_URL',
       defaultValue: _defaultWebApiProxy);
 
   static bool _useWebApiProxyFor(String url) {
     if (!kIsWeb) return false;
-    const flag = String.fromEnvironment('WEB_API_PROXY', defaultValue: '');
-    if (flag == '0' || flag == 'false' || flag == 'off') return false;
-    const proxyUrl = String.fromEnvironment('WEB_API_PROXY_URL', defaultValue: '');
-    if (proxyUrl.isNotEmpty) return true;
+    const flag = String.fromEnvironment('WEB_API_PROXY', defaultValue: '0');
+    final on = flag == '1' || flag == 'true' || flag == 'yes' || flag == 'on';
+    if (!on) return false;
     final host = Uri.tryParse(url)?.host.toLowerCase() ?? '';
-    return host.contains('ngrok');
+    return host.contains('ngrok') || host.contains('railway.app');
   }
 
   static String _webSafeApi(String url) {
@@ -60,6 +66,13 @@ class AppEnv {
 
   static String get apiBaseUrl =>
       _webSafeApi(const String.fromEnvironment('API_BASE_URL', defaultValue: _defaultApi));
+
+  /// Gemini market analysis host (separate from farmer login/register).
+  /// Not sent through the Chrome CORS proxy — that proxy only forwards to
+  /// the farmer Django host (`API_BASE_URL`).
+  static String get marketApiBaseUrl =>
+      const String.fromEnvironment('MARKET_API_BASE_URL',
+          defaultValue: _defaultMarketApi);
 
   /// Shared app gate from `ACCESS_TOKEN` in assets/app.env.
   /// Not a farmer login JWT. Same value as backend `ACCESS_TOKEN`.
@@ -89,6 +102,7 @@ class AppEnv {
     return {
       if (farmer.isNotEmpty) 'Authorization': 'Bearer $farmer',
       if (gate.isNotEmpty) 'X-Access-Token': gate,
+      if (isNgrokUrl(directApiBaseUrl)) 'ngrok-skip-browser-warning': 'true',
     };
   }
 
@@ -117,25 +131,43 @@ class AppEnv {
     return trimmed.endsWith('/') ? trimmed.substring(0, trimmed.length - 1) : trimmed;
   }
 
-  /// Offer photos live on the Django host. If a URL was rewritten to the
-  /// local Chrome proxy (`http://127.0.0.1:8006/api/offers/image/`), put
-  /// it back on [directApiBaseUrl].
+  /// Offer / trial images always load from the current Django host
+  /// ([directApiBaseUrl], e.g. the ngrok tunnel). Rewrites:
+  /// - relative paths
+  /// - Chrome CORS proxy (`127.0.0.1:8006`)
+  /// - stale absolute hosts from the API (old Railway URLs in `image_url`)
   static String offerImageUrl(String url) {
-    final parsed = Uri.tryParse(url.trim());
+    final trimmed = url.trim();
+    final parsed = Uri.tryParse(trimmed);
+    final base = Uri.parse(directApiBaseUrl);
+
     if (parsed == null || parsed.host.isEmpty) {
-      final base = directApiBaseUrl;
-      final path = url.startsWith('/') ? url : '/$url';
-      return '$base$path';
+      final path = trimmed.startsWith('/') ? trimmed : '/$trimmed';
+      return '$directApiBaseUrl$path';
     }
+
+    final path = parsed.path.isEmpty ? '/' : parsed.path;
+    final isOfferAsset = path.contains('/api/offers/') ||
+        path.contains('trial-image') ||
+        path.contains('/offers/image');
     final host = parsed.host.toLowerCase();
     final isLocalProxy = host == '127.0.0.1' || host == 'localhost';
-    if (!isLocalProxy) return url;
-    final base = Uri.parse(directApiBaseUrl);
+    final alreadyOnCurrentHost =
+        host == base.host.toLowerCase() &&
+        parsed.scheme == base.scheme &&
+        (parsed.hasPort ? parsed.port : null) ==
+            (base.hasPort ? base.port : null);
+
+    // Keep non-offer absolute URLs as-is; always pin offer/trial images
+    // to the configured backend (ngrok / Railway override).
+    if (!isOfferAsset && !isLocalProxy) return trimmed;
+    if (alreadyOnCurrentHost && !isLocalProxy) return trimmed;
+
     return Uri(
       scheme: base.scheme,
       host: base.host,
       port: base.hasPort ? base.port : null,
-      path: parsed.path,
+      path: path,
       query: parsed.hasQuery ? parsed.query : null,
     ).toString();
   }

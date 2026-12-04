@@ -208,11 +208,18 @@ class _DiaryCalendarScreenState extends State<DiaryCalendarScreen> {
   Future<void> _exportMonth() async {
     setState(() => _exporting = true);
     try {
-      await DiaryPdfService.export(DiaryReportRange.month, _visibleMonth);
+      final saved =
+          await DiaryPdfService.export(DiaryReportRange.month, _visibleMonth);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: TX('Farm report saved to ${saved.locationLabel}'),
+          duration: const Duration(seconds: 4),
+        ));
+      }
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-            content: TX('Could not generate the PDF. Please try again.')));
+            content: TX('Could not save the PDF to this phone. Please try again.')));
       }
     } finally {
       if (mounted) setState(() => _exporting = false);

@@ -108,4 +108,6 @@ assets/.env.override
 
 # Local Flutter env (secrets) — use assets/app.env.example
 assets/app.env
+assets/local-api-values.txt
+_patch_langs.py
 

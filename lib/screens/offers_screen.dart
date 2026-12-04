@@ -34,10 +34,16 @@ class _OffersScreenState extends State<OffersScreen> {
     MixpanelEvents.trackScreenViewed(screenName: 'Offers');
     final cached = SubscriptionService.cachedOffers;
     if (cached != null) {
-      _offers = cached;
+      _offers = SubscriptionService.filterOffersForViewer(cached);
       _loading = false;
-      _promoAlreadyRedeemed = SubscriptionService.cachedPlan?.isPremium == true;
+      _promoAlreadyRedeemed = SubscriptionService.hasRedeemedPromoOffer;
     }
+    // Prefer local redeem flag immediately so Redeem does not flash after
+    // logout/login before /me/ returns.
+    SubscriptionService.isPromoRedeemedLocally().then((v) {
+      if (!mounted || !v) return;
+      setState(() => _promoAlreadyRedeemed = true);
+    });
     _load(force: true);
   }
 
@@ -45,22 +51,38 @@ class _OffersScreenState extends State<OffersScreen> {
     final showSpinner = force && _offers.isEmpty;
     if (mounted && showSpinner) setState(() { _loading = true; _error = null; });
     try {
+      await ApiService.restoreFarmerId();
       final token = ApiService.accessToken;
       final results = await Future.wait<Object?>([
         SubscriptionService.fetchOffers(force: force),
-        if (token != null) SubscriptionService.fetchMe() else Future<void>.value(),
+        if (token != null)
+          SubscriptionService.fetchMe(force: force)
+        else
+          Future<void>.value(),
       ]);
-      final offers = results.first as List<SubscriptionOffer>;
+      final offers = SubscriptionService.filterOffersForViewer(
+        results.first as List<SubscriptionOffer>,
+      );
+      final redeemed = await SubscriptionService.resolvePromoAlreadyRedeemed();
       if (mounted) setState(() {
         _offers = offers;
         _loading = false;
         _error = null;
-        _promoAlreadyRedeemed = SubscriptionService.cachedPlan?.isPremium == true;
+        _promoAlreadyRedeemed = redeemed;
       });
     } catch (e) {
+      final redeemed = await SubscriptionService.resolvePromoAlreadyRedeemed();
+      final noContent = e is SubscriptionApiException &&
+          (e.statusCode == 204 || e.statusCode == 205);
       if (mounted) setState(() {
-        _error = _offers.isEmpty ? e.toString() : null;
+        if (noContent) {
+          _offers = [];
+          _error = null;
+        } else {
+          _error = _offers.isEmpty ? e.toString() : null;
+        }
         _loading = false;
+        _promoAlreadyRedeemed = redeemed;
       });
     }
   }
@@ -81,11 +103,14 @@ class _OffersScreenState extends State<OffersScreen> {
     setState(() => _redeeming = true);
     try {
       await SubscriptionService.startPromoTrial();
-      await SubscriptionService.fetchMe(force: true);
+      try { await SubscriptionService.fetchMe(force: true); } catch (_) {}
+      await SubscriptionService.markPromoRedeemedLocally();
       if (!mounted) return;
       setState(() {
         _redeeming = false;
-        _promoAlreadyRedeemed = SubscriptionService.cachedPlan?.isPremium == true;
+        // Always lock the button after a successful redeem — even if /me/
+        // has not yet reflected premium/trial flags.
+        _promoAlreadyRedeemed = true;
       });
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Offer redeemed — full access is now active.')),
@@ -98,13 +123,14 @@ class _OffersScreenState extends State<OffersScreen> {
         return;
       }
       final already = e.statusCode == 409;
+      if (already) {
+        await SubscriptionService.markPromoRedeemedLocally();
+        try { await SubscriptionService.fetchMe(force: true); } catch (_) {}
+      }
       setState(() {
         _redeeming = false;
         if (already) _promoAlreadyRedeemed = true;
       });
-      if (already) {
-        try { await SubscriptionService.fetchMe(force: true); } catch (_) {}
-      }
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -249,7 +275,9 @@ class _OffersScreenState extends State<OffersScreen> {
     final dates = offer.validityLabel;
     final planCode = offer.grantPlanCode;
     final promo = offer.isPromoRedeemable;
+    final trialRedeem = offer.isShortFreeTrial;
 
+    // Plain cards (incl. 3-day FREE_TRIAL) — Redeem when it's a short trial.
     if (!promo) {
       return Card(
         margin: const EdgeInsets.only(bottom: 13),
@@ -274,19 +302,63 @@ class _OffersScreenState extends State<OffersScreen> {
                 if (dates != null) Chip(label: Text(dates)),
               ]),
             ],
-            const SizedBox(height: 8),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: IconButton.filled(
-                tooltip: 'Share this offer',
-                onPressed: () => _shareOffer(offer),
-                style: IconButton.styleFrom(
-                  backgroundColor: const Color(0xFF2E7D32),
-                  foregroundColor: Colors.white,
+            const SizedBox(height: 12),
+            if (trialRedeem)
+              Row(children: [
+                Expanded(
+                  child: FilledButton(
+                    onPressed:
+                        (_promoAlreadyRedeemed || _redeeming) ? null : _redeemOffer,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFF2E7D32),
+                      foregroundColor: Colors.white,
+                      disabledBackgroundColor: const Color(0xFFA5D6A7),
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                    child: _redeeming
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : Text(
+                            _promoAlreadyRedeemed
+                                ? tr('Already redeemed')
+                                : tr('Redeem'),
+                            style: const TextStyle(fontWeight: FontWeight.w800),
+                          ),
+                  ),
                 ),
-                icon: const Icon(Icons.ios_share_rounded),
+                const SizedBox(width: 8),
+                IconButton.filled(
+                  tooltip: tr('Share this offer'),
+                  onPressed: () => _shareOffer(offer),
+                  style: IconButton.styleFrom(
+                    backgroundColor: const Color(0xFFE8F5E9),
+                    foregroundColor: const Color(0xFF2E7D32),
+                  ),
+                  icon: const Icon(Icons.ios_share_rounded),
+                ),
+              ])
+            else
+              Align(
+                alignment: Alignment.centerLeft,
+                child: IconButton.filled(
+                  tooltip: tr('Share this offer'),
+                  onPressed: () => _shareOffer(offer),
+                  style: IconButton.styleFrom(
+                    backgroundColor: const Color(0xFF2E7D32),
+                    foregroundColor: Colors.white,
+                  ),
+                  icon: const Icon(Icons.ios_share_rounded),
+                ),
               ),
-            ),
           ]),
         ),
       );

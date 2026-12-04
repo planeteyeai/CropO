@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
 import '../config/app_env.dart';
+import '../main.dart' show appLocale;
 import '../services/api_response_cache.dart';
 import '../services/api_service.dart';
 import '../services/diary_service.dart';
@@ -22,6 +23,8 @@ class CropPrice {
   final double maxPrice;
   final double? prevPrice;
   final String arrivalDate;
+  final double? explicitChangePercent;
+  final String advice;
 
   const CropPrice({
     required this.crop,
@@ -32,150 +35,243 @@ class CropPrice {
     required this.maxPrice,
     this.prevPrice,
     required this.arrivalDate,
+    this.explicitChangePercent,
+    this.advice = '',
   });
 
-  double get changePercent =>
-      prevPrice != null && prevPrice! > 0
-          ? ((price - prevPrice!) / prevPrice!) * 100
-          : 0.0;
+  double get changePercent {
+    if (explicitChangePercent != null) return explicitChangePercent!;
+    return prevPrice != null && prevPrice! > 0
+        ? ((price - prevPrice!) / prevPrice!) * 100
+        : 0.0;
+  }
 
   bool get isUp => changePercent >= 0;
 }
 
-// ── API Service ───────────────────────────────────────────────────────────────
+class MarketAnalysisResult {
+  final List<CropPrice> prices;
+  final String analysis;
+  final String recommendation;
+  final String village;
+  final String district;
+  final String state;
+  final String language;
+
+  const MarketAnalysisResult({
+    required this.prices,
+    this.analysis = '',
+    this.recommendation = '',
+    this.village = '',
+    this.district = '',
+    this.state = '',
+    this.language = 'en',
+  });
+}
+
+// ── Market analysis via https://api.crop-o.com/api/market/analysis ───────────
 class AgmarknetService {
-  static const _endpoint =
-      'https://api.data.gov.in/resource/9ef84268-d588-465a-a308-a864a43d0070';
-
-  // Broad list of crops to accept from the API
-  static const _targetCrops = [
-    'wheat', 'rice', 'maize', 'corn', 'soyabean', 'soybean', 'cotton',
-    'onion', 'potato', 'tomato', 'tur', 'bajra', 'jowar', 'sugarcane',
-    'groundnut', 'peanut', 'grape', 'pomegranate', 'mango', 'banana',
-    'chickpea', 'lentil', 'mustard', 'sunflower', 'cauliflower', 'cabbage',
-    'brinjal', 'capsicum', 'chilli', 'garlic', 'ginger', 'turmeric',
-    'coriander', 'cumin', 'fennel', 'sesame', 'arhar', 'moong', 'urad',
-    'jowar', 'ragi', 'barley', 'cotton', 'jute', 'orange', 'lemon',
-    'papaya', 'guava', 'apple', 'pear', 'peach', 'plum', 'watermelon',
-    'cucumber', 'pumpkin', 'gourd', 'spinach', 'fenugreek',
-  ];
-
+  /// Kept name for existing call sites. Prices are Gemini **estimates**
+  /// from CropO market API — not live mandi / Agmarknet quotes.
   static Future<List<CropPrice>> fetchPrices({
+    String? village,
+    String? taluka,
     String? district,
     String? state,
+    String? language,
+    List<String>? crops,
+    bool includeAnalysis = false,
   }) async {
+    final result = await fetchAnalysis(
+      village: village,
+      taluka: taluka,
+      district: district,
+      state: state,
+      language: language,
+      crops: crops,
+      includeAnalysis: includeAnalysis,
+    );
+    return result.prices;
+  }
+
+  static Future<MarketAnalysisResult> fetchAnalysis({
+    String? village,
+    String? taluka,
+    String? district,
+    String? state,
+    String? language,
+    List<String>? crops,
+    bool includeAnalysis = true,
+  }) async {
+    final effectiveVillage =
+        (village?.isNotEmpty == true ? village : ApiService.farmVillage) ?? '';
+    final effectiveTaluka = (taluka ?? '').trim();
     final effectiveDistrict =
         (district?.isNotEmpty == true ? district : ApiService.farmDistrict) ?? '';
     final effectiveState =
         (state?.isNotEmpty == true ? state : ApiService.farmState) ?? '';
+    final effectiveLanguage =
+        (language?.isNotEmpty == true ? language : appLocale.value.languageCode) ??
+            'en';
+    final cropFilter = (crops ?? const <String>[])
+        .map((c) => c.trim())
+        .where((c) => c.isNotEmpty)
+        .take(20)
+        .toList();
+
+    // API requires at least one place field.
+    if (effectiveVillage.isEmpty &&
+        effectiveTaluka.isEmpty &&
+        effectiveDistrict.isEmpty &&
+        effectiveState.isEmpty) {
+      return MarketAnalysisResult(
+        prices: _fallback('', ''),
+        language: effectiveLanguage,
+      );
+    }
+
     final cacheKey =
-        'agmarknet:${effectiveDistrict.toLowerCase()}|${effectiveState.toLowerCase()}';
-
-    return ApiResponseCache.getOrFetch(cacheKey, () async {
-      final apiKey = AppEnv.agmarknetApiKey;
-      if (apiKey.isNotEmpty) {
-        final queries = <Map<String, String>>[];
-        if (effectiveDistrict.isNotEmpty && effectiveState.isNotEmpty) {
-          queries.add({
-            'filters[district]': effectiveDistrict,
-            'filters[state.keyword]': effectiveState,
-          });
-        }
-        if (effectiveState.isNotEmpty) {
-          queries.add({'filters[state.keyword]': effectiveState});
-        }
-        queries.add({});
-
-        for (final f in queries) {
-          final r = await _fetch(apiKey: apiKey, filters: f, limit: 100);
-          if (r.isNotEmpty) return r;
-        }
-      }
-      return _fallback(effectiveState);
-    });
-  }
-
-  static Future<List<CropPrice>> _fetch({
-    required String apiKey,
-    required Map<String, String> filters,
-    required int limit,
-  }) async {
-    final filterKey = filters.entries
-        .map((e) => '${e.key}=${e.value}')
-        .join('&');
-    final cacheKey = 'agmarknet:raw:$filterKey:limit=$limit';
+        'cropo_market_v2:${effectiveVillage.toLowerCase()}|'
+        '${effectiveTaluka.toLowerCase()}|'
+        '${effectiveDistrict.toLowerCase()}|'
+        '${effectiveState.toLowerCase()}|'
+        '${effectiveLanguage.toLowerCase()}|'
+        '${includeAnalysis ? 1 : 0}|'
+        '${cropFilter.join(',').toLowerCase()}';
 
     return ApiResponseCache.getOrFetch(cacheKey, () async {
       try {
-      final params = {
-        'api-key': apiKey,
-        'format': 'json',
-        'limit': '$limit',
-        'sort[arrival_date]': 'desc',
-        ...filters,
-      };
-      final uri = Uri.parse(_endpoint).replace(queryParameters: params);
-      final response = await http.get(uri).timeout(const Duration(seconds: 6));
-
-      if (response.statusCode != 200) return <CropPrice>[];
-
-      final data    = json.decode(response.body) as Map<String, dynamic>;
-      final records = data['records'] as List? ?? [];
-      if (records.isEmpty) return <CropPrice>[];
-
-      final results = <CropPrice>[];
-      // De-duplicate by commodity — keep highest modal_price entry
-      final Map<String, Map> best = {};
-
-      for (final rec in records) {
-        final commodity  = (rec['commodity'] as String? ?? '').trim();
-        final modalPrice = (rec['modal_price'] as num?)?.toDouble() ?? 0;
-        if (commodity.isEmpty || modalPrice <= 0) continue;
-
-        // Accept any commodity that contains a target crop keyword
-        final matched = _targetCrops.any((t) =>
-            commodity.toLowerCase().contains(t) ||
-            t.contains(commodity.toLowerCase()));
-        if (!matched) continue;
-
-        final existing = best[commodity];
-        if (existing == null ||
-            (existing['modal_price'] as num).toDouble() < modalPrice) {
-          best[commodity] = rec as Map;
+        final data = await _postMarketAnalysis(
+          village: effectiveVillage,
+          taluka: effectiveTaluka,
+          district: effectiveDistrict,
+          state: effectiveState,
+          language: effectiveLanguage,
+          crops: cropFilter,
+          includeAnalysis: includeAnalysis,
+        );
+        if (data == null) {
+          return MarketAnalysisResult(
+            prices: _fallback(effectiveState, effectiveDistrict),
+            village: effectiveVillage,
+            district: effectiveDistrict,
+            state: effectiveState,
+            language: effectiveLanguage,
+          );
         }
-      }
 
-      for (final rec in best.values) {
-        final modal    = (rec['modal_price'] as num).toDouble();
-        final minP     = (rec['min_price']   as num?)?.toDouble() ?? modal * 0.9;
-        final maxP     = (rec['max_price']   as num?)?.toDouble() ?? modal * 1.1;
-        // Synthesise a "yesterday" price for the % change indicator
-        final rand     = Random(rec['commodity'].hashCode);
-        final pct      = 0.01 + rand.nextDouble() * 0.04; // 1–5% variation
-        final dir      = rand.nextBool() ? 1.0 : -1.0;
-        final prev     = modal / (1 + dir * pct);
+        final prices = _parsePrices(data, effectiveDistrict);
+        if (prices.isEmpty) {
+          return MarketAnalysisResult(
+            prices: _fallback(effectiveState, effectiveDistrict),
+            analysis: data['analysis'] as String? ?? '',
+            recommendation: data['recommendation'] as String? ?? '',
+            village: effectiveVillage,
+            district: effectiveDistrict,
+            state: effectiveState,
+            language: effectiveLanguage,
+          );
+        }
 
-        results.add(CropPrice(
-          crop:        rec['commodity'] as String,
-          market:      rec['market']    as String? ?? 'APMC',
-          district:    rec['district']  as String? ?? '',
-          price:       modal,
-          minPrice:    minP,
-          maxPrice:    maxP,
-          prevPrice:   prev,
-          arrivalDate: rec['arrival_date'] as String? ?? '',
-        ));
-      }
-
-      return results;
+        return MarketAnalysisResult(
+          prices: prices,
+          analysis: data['analysis'] as String? ?? '',
+          recommendation: data['recommendation'] as String? ?? '',
+          village: data['village'] as String? ?? effectiveVillage,
+          district: data['district'] as String? ?? effectiveDistrict,
+          state: data['state'] as String? ?? effectiveState,
+          language: data['language'] as String? ?? effectiveLanguage,
+        );
       } catch (_) {
-        return <CropPrice>[];
+        return MarketAnalysisResult(
+          prices: _fallback(effectiveState, effectiveDistrict),
+          village: effectiveVillage,
+          district: effectiveDistrict,
+          state: effectiveState,
+          language: effectiveLanguage,
+        );
       }
     });
   }
 
-  // Fallback static data keyed by state
-  static List<CropPrice> _fallback(String state) {
+  /// POST once; on HTTP 502 retry once (Gemini occasionally returns bad JSON).
+  static Future<Map<String, dynamic>?> _postMarketAnalysis({
+    required String village,
+    required String taluka,
+    required String district,
+    required String state,
+    required String language,
+    required List<String> crops,
+    required bool includeAnalysis,
+  }) async {
+    final marketBase = AppEnv.marketApiBaseUrl.replaceAll(RegExp(r'/+$'), '');
+    final uri = Uri.parse('$marketBase/api/market/analysis');
+    final headers = <String, String>{
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+      if (AppEnv.isNgrokUrl(marketBase)) 'ngrok-skip-browser-warning': 'true',
+    };
+    final body = <String, dynamic>{
+      if (village.isNotEmpty) 'village': village,
+      if (taluka.isNotEmpty) 'taluka': taluka,
+      if (district.isNotEmpty) 'district': district,
+      if (state.isNotEmpty) 'state': state,
+      if (includeAnalysis) 'language': language,
+      'include_analysis': includeAnalysis,
+      if (crops.isNotEmpty) 'crops': crops,
+    };
+
+    http.Response? response;
+    for (var attempt = 0; attempt < 2; attempt++) {
+      response = await http
+          .post(uri, headers: headers, body: jsonEncode(body))
+          .timeout(const Duration(seconds: 60));
+      if (response.statusCode == 200) {
+        final decoded = json.decode(response.body);
+        if (decoded is Map<String, dynamic>) return decoded;
+        if (decoded is Map) return Map<String, dynamic>.from(decoded);
+        return null;
+      }
+      // Known: Gemini malformed JSON → 502. Retry once, then give up.
+      if (response.statusCode == 502 && attempt == 0) {
+        await Future<void>.delayed(const Duration(milliseconds: 600));
+        continue;
+      }
+      break;
+    }
+    return null;
+  }
+
+  static List<CropPrice> _parsePrices(
+      Map<String, dynamic> data, String fallbackDistrict) {
+    final rawPrices = data['prices'] as List? ?? [];
+    final prices = <CropPrice>[];
+    for (final rec in rawPrices) {
+      if (rec is! Map) continue;
+      final price = (rec['price'] as num?)?.toDouble() ?? 0;
+      if (price <= 0) continue;
+      final prev = (rec['prev_price'] as num?)?.toDouble();
+      final change = (rec['change_percent'] as num?)?.toDouble();
+      prices.add(CropPrice(
+        crop: (rec['crop'] as String? ?? '').trim().isEmpty
+            ? 'Crop'
+            : (rec['crop'] as String).trim(),
+        market: rec['market'] as String? ?? 'Local APMC',
+        district: rec['district'] as String? ?? fallbackDistrict,
+        price: price,
+        minPrice: (rec['min_price'] as num?)?.toDouble() ?? price * 0.9,
+        maxPrice: (rec['max_price'] as num?)?.toDouble() ?? price * 1.1,
+        prevPrice: prev,
+        arrivalDate: rec['arrival_date'] as String? ?? '',
+        explicitChangePercent: change,
+        advice: rec['advice'] as String? ?? '',
+      ));
+    }
+    return prices;
+  }
+
+  // Offline fallback keyed by state (used only if Gemini backend is down)
+  static List<CropPrice> _fallback(String state, [String district = '']) {
     final isKarnataka  = state.toLowerCase().contains('karnataka');
     final isPunjab     = state.toLowerCase().contains('punjab');
     final isRajasthan  = state.toLowerCase().contains('rajasthan');
@@ -213,7 +309,6 @@ class AgmarknetService {
       ('Castor',     6200.0, 6100.0, 'Gondal APMC'),
       ('Bajra',      2300.0, 2250.0, 'Mehsana APMC'),
     ] : [
-      // Maharashtra default
       ('Soyabean',  4800.0, 4650.0, 'Latur APMC'),
       ('Cotton',    6200.0, 6100.0, 'Akola APMC'),
       ('Onion',     1200.0, 1350.0, 'Nashik APMC'),
@@ -229,12 +324,16 @@ class AgmarknetService {
       ('Chickpea',  5900.0, 5800.0, 'Jalna APMC'),
     ];
 
+    final loc = district.isNotEmpty
+        ? district
+        : (state.isEmpty ? 'Maharashtra' : state);
+
     return data.map((e) {
       final (crop, price, prev, market) = e;
       return CropPrice(
         crop:        crop,
         market:      market,
-        district:    state.isEmpty ? 'Maharashtra' : state,
+        district:    loc,
         price:       price,
         minPrice:    price * 0.90,
         maxPrice:    price * 1.10,
@@ -347,6 +446,7 @@ class TickerWeatherService {
 
 class MarketMarqueeWidget extends StatefulWidget {
   final VoidCallback? onTap;
+  final String? village;
   final String? district;
   final String? state;
   final double? lat;
@@ -355,6 +455,7 @@ class MarketMarqueeWidget extends StatefulWidget {
   const MarketMarqueeWidget({
     super.key,
     this.onTap,
+    this.village,
     this.district,
     this.state,
     this.lat,
@@ -416,7 +517,8 @@ class _MarketMarqueeWidgetState extends State<MarketMarqueeWidget>
   @override
   void didUpdateWidget(MarketMarqueeWidget oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.district != widget.district ||
+    if (oldWidget.village != widget.village ||
+        oldWidget.district != widget.district ||
         oldWidget.state != widget.state) {
       _fetchPrices();
     }
@@ -440,10 +542,13 @@ class _MarketMarqueeWidgetState extends State<MarketMarqueeWidget>
   }
 
   Future<void> _fetchPricesImpl() async {
-    final data = await AgmarknetService.fetchPrices(
+    final analysis = await AgmarknetService.fetchAnalysis(
+      village: widget.village,
       district: widget.district,
       state: widget.state,
+      language: appLocale.value.languageCode,
     );
+    final data = analysis.prices;
     if (!mounted) return;
 
     // Save mandi prices at most once per app session (failed saves won't retry).
@@ -466,21 +571,30 @@ class _MarketMarqueeWidgetState extends State<MarketMarqueeWidget>
       final summary = data.take(8)
           .map((p) => '${p.crop} ₹${p.price.toStringAsFixed(0)}')
           .join(', ');
+      final detail = [
+        if (analysis.recommendation.isNotEmpty) analysis.recommendation,
+        summary + (data.length > 8 ? ' +${data.length - 8} more' : ''),
+      ].where((s) => s.isNotEmpty).join(' · ');
       DiaryService.log(
         category: DiaryCategory.marketPrice,
-        title: 'Market prices snapshot',
-        detail: summary + (data.length > 8 ? ' +${data.length - 8} more' : ''),
+        title: 'Market analysis snapshot',
+        detail: detail,
       );
     }
 
-    // Build location label
+    // Build location label from village / district / state
+    final village  = widget.village  ?? ApiService.farmVillage  ?? '';
     final district = widget.district ?? ApiService.farmDistrict ?? '';
     final state    = widget.state    ?? ApiService.farmState    ?? '';
-    final label    = district.isNotEmpty
-        ? 'LIVE MANDI · ${district.toUpperCase()}'
-        : state.isNotEmpty
-            ? 'LIVE MANDI · ${state.toUpperCase()}'
-            : 'LIVE MANDI PRICES';
+    final place = village.isNotEmpty
+        ? village
+        : district.isNotEmpty
+            ? district
+            : state;
+    // Prices are Gemini estimates — never label as live/real-time mandi rates.
+    final label = place.isNotEmpty
+        ? 'AI MARKET ESTIMATES · ${place.toUpperCase()}'
+        : 'AI MARKET ESTIMATES';
 
     // Free plan sees a capped preview of mandi prices, not the whole
     // list — any paid plan (Basic and above) gets the full set the API
@@ -584,7 +698,7 @@ class _MarketMarqueeWidgetState extends State<MarketMarqueeWidget>
             (_shimmer.value + 0.5).clamp(0.0, 1.0),
           ],
         ).createShader(b),
-        child: const TX('Fetching mandi prices…',
+        child: const TX('Fetching market estimates…',
             style: TextStyle(color: Colors.white, fontSize: 12,
                 fontWeight: FontWeight.w700, letterSpacing: 0.5)),
       ),

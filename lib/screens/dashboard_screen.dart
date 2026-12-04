@@ -13,6 +13,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:geolocator/geolocator.dart';
 import '../constants/app_constants.dart';
+import '../constants/registration_strings.dart';
 import '../widgets/common_widgets.dart';
 import '../widgets/weather_widgets.dart';
 import '../widgets/market_marquee_widget.dart';
@@ -56,7 +57,6 @@ import '../widgets/farm_bubble_popup.dart';
 import '../widgets/animal_popup.dart';
 import '../widgets/photo_picker_field.dart';
 import 'package:image_picker/image_picker.dart';
-import '../services/streak_service.dart';
 import '../services/path_log_service.dart';
 import '../services/diary_service.dart';
 import '../services/todays_plan_service.dart';
@@ -72,6 +72,7 @@ import 'alert_feed_screen.dart' show ActionableAlert;
 import '../widgets/farmer_animations.dart';
 import '../utils/mixpanel_events.dart';
 
+import '../services/translator.dart';
 import '../widgets/tx.dart';
 class DashboardScreen extends StatefulWidget {
   final FieldModel field;
@@ -81,7 +82,8 @@ class DashboardScreen extends StatefulWidget {
   final int streak;
   final int longestStreak;
   final bool isNewDayOpen;
-  /// True when the farmer just registered — triggers the app tour immediately
+  /// True when the farmer just registered — auto-starts the app tour once.
+  /// Login never sets this; Profile → "Show app tour" can replay anytime.
   final bool isFirstTime;
   final void Function(String) onSelectField;
   final Future<void> Function(String) onDeleteField;
@@ -90,6 +92,8 @@ class DashboardScreen extends StatefulWidget {
   final VoidCallback onAddNewField;
   final void Function(String) onResolveAlert;
   final Future<void> Function() onLogout;
+  /// Clears the registration-tour flag in the parent after the tour ends.
+  final VoidCallback? onRegistrationTourFinished;
   /// Alert tapped from the feed — dashboard will zoom to it and open the panel
   final ActionableAlert? pendingAlert;
   /// Full list of actionable alerts for AI Recommendation Centre
@@ -112,9 +116,16 @@ class DashboardScreen extends StatefulWidget {
     required this.onAddNewField,
     required this.onResolveAlert,
     required this.onLogout,
+    this.onRegistrationTourFinished,
     this.pendingAlert,
     this.actionableAlerts = const [],
   });
+
+  /// Call before navigating to the dashboard after a fresh registration so
+  /// the auto tour can run again even if a prior login already flipped the gate.
+  static void prepareRegistrationTour() {
+    _DashboardScreenState._registrationTourStarted = false;
+  }
 
   @override
   State<DashboardScreen> createState() => _DashboardScreenState();
@@ -123,15 +134,15 @@ class DashboardScreen extends StatefulWidget {
 class _DashboardScreenState extends State<DashboardScreen>
     with TickerProviderStateMixin, WidgetsBindingObserver {
 
-  // ── Static: persists across plot switches within the same app session ──
-  static bool _tourDone = false;
+  // ── Static: prevents re-auto-starting the registration tour when the
+  // dashboard remounts (plot id key change) during the same signup flow.
+  static bool _registrationTourStarted = false;
   ActivePanel _panel = ActivePanel.none;
   final bool _is3D = false;
   bool _showMapSettings = false;
   String _mapType = 'satellite';
   bool _showProfile     = false;   // profile/settings panel
   bool _loggingOut      = false;
-  bool _showStreakToast  = false;  // new-day streak celebration toast
   bool _showCarbonCreditPopup = false; // rice-field carbon credit nudge
   // Farmer's own profile photo — shown on the small avatar button instead
   // of initials once loaded. Kept in sync with _ProfilePanel via the
@@ -143,6 +154,8 @@ class _DashboardScreenState extends State<DashboardScreen>
   Timer? _miniMapSyncDebounce;
   /// Mini-map inset visibility — torn down before layer state to avoid FlutterMap crash.
   bool _showMiniMapInset = false;
+  /// Collapses the layer inset to a small chip (layer stays active).
+  bool _miniMapMinimized = false;
 
   // ── Cinema mode (double-tap My Land) — hides all UI chrome ───────────
   bool _cinemaMode = false;
@@ -191,7 +204,11 @@ class _DashboardScreenState extends State<DashboardScreen>
   // ── Footprint trail ──────────────────────────────────────────────
   final List<LatLng> _footprintTrail = [];
   final List<double> _footprintOpacity = [];
-  static const int _maxFootprints = 200; // max trail length (longer history)
+  /// Last place a footprint was laid (may differ from latest GPS fix).
+  LatLng? _lastFootprintPos;
+  /// Typical adult step ≈ 0.55–0.7 m — keep trail dense / realistic.
+  static const double _footprintStepM = 0.55;
+  static const int _maxFootprints = 600; // denser steps need longer history
 
   // ── Weather ──────────────────────────────────────────────────────
   WeatherData? _weather;
@@ -479,22 +496,10 @@ class _DashboardScreenState extends State<DashboardScreen>
       _loadPlotPixelGrid();
     });
 
-    // Show streak celebration toast on the first frame if this is a new day open
-    if (widget.isNewDayOpen && widget.streak > 0) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) {
-          setState(() => _showStreakToast = true);
-          Future.delayed(const Duration(seconds: 4), () {
-            if (mounted) setState(() => _showStreakToast = false);
-          });
-        }
-      });
-    }
-
     // Nudge toward the Carbon Credit calculator on rice fields — shown a
-    // few seconds after load (after the streak toast has had its moment),
-    // and only when this field is actually recognised as rice, so it
-    // never shows up as a confusing non-sequitur on other crops.
+    // few seconds after load, and only when this field is actually
+    // recognised as rice, so it never shows up as a confusing
+    // non-sequitur on other crops.
     if (classifyCropFamily(widget.field.crop, widget.field.name) == CropFamily.rice) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         Future.delayed(const Duration(seconds: 3), () {
@@ -538,25 +543,35 @@ class _DashboardScreenState extends State<DashboardScreen>
     _scheduleNextEngagePopup();
 
     // ── Farmer greeting bubble — show 4s after splash vanishes ───────
-    // Only show greeting when tour is NOT shown
+    // Skip greeting when the registration tour is about to run.
     if (!widget.isFirstTime) {
       Future.delayed(const Duration(milliseconds: 4500), () {
         if (mounted) setState(() => _showFarmerGreeting = true);
       });
     }
 
-    // ── App tour — shows ONCE per app launch, not on every plot switch ────
-    if (!_tourDone) {
+    // ── App tour — ONLY after fresh registration (never after login).
+    // Profile → "Show app tour" can replay it later via [_startAppTour].
+    if (widget.isFirstTime && !_registrationTourStarted) {
+      _registrationTourStarted = true;
       Future.delayed(const Duration(milliseconds: 3500), () {
-        if (mounted) {
-          setState(() {
-          _showFarmerSplash   = false;
-          _showFarmerGreeting = false;
-          _showAppTour        = true;
-          _tourDone           = true;
-        });
-        }
+        if (!mounted) return;
+        _startAppTour(fromRegistration: true);
       });
+    }
+  }
+
+  void _startAppTour({bool fromRegistration = false}) {
+    if (!mounted) return;
+    setState(() {
+      _showProfile          = false;
+      _showFarmerSplash     = false;
+      _showFarmerGreeting   = false;
+      _showTodaysPlanIntro  = false;
+      _showAppTour          = true;
+    });
+    if (fromRegistration) {
+      // Keep parent flag until tour finishes so remounts mid-tour stay correct.
     }
   }
 
@@ -901,6 +916,7 @@ class _DashboardScreenState extends State<DashboardScreen>
           _activePlotLayerResponse = res;
           _showLayerTiles = false;
           _showMiniMapInset = true;
+          _miniMapMinimized = false;
           _clearFieldPixelPopup();
         });
         _scheduleLayerTileReveal();
@@ -1184,7 +1200,10 @@ class _DashboardScreenState extends State<DashboardScreen>
     }
 
     if (_showMiniMapInset) {
-      setState(() => _showMiniMapInset = false);
+      setState(() {
+        _showMiniMapInset = false;
+        _miniMapMinimized = false;
+      });
       WidgetsBinding.instance.addPostFrameCallback((_) {
         Future.delayed(const Duration(milliseconds: 150), clearLayerState);
       });
@@ -1283,11 +1302,13 @@ class _DashboardScreenState extends State<DashboardScreen>
     if (old.field.id != widget.field.id) {
       _cancelLayerTileReveal();
       _showMiniMapInset = false;
+      _miniMapMinimized = false;
       _plotAnalysisTileUrls.clear();
       _activePlotLayerResponse = null;
       _showLayerTiles = false;
       _footprintTrail.clear();
       _footprintOpacity.clear();
+      _lastFootprintPos = null;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _startZoomIn(widget.field);
       });
@@ -1446,6 +1467,7 @@ class _DashboardScreenState extends State<DashboardScreen>
         _activePlotLayerResponse = response;
         _showLayerTiles = false;
         _showMiniMapInset = true;
+        _miniMapMinimized = false;
         _clearFieldPixelPopup();
         // Keep the FARM STATUS trigger button visible, but do NOT force the
         // radial layer picker back open — it was just deliberately closed
@@ -2133,21 +2155,12 @@ class _DashboardScreenState extends State<DashboardScreen>
         final isFirst = _userPos == null;
         setState(() {
           final newPos = LatLng(pos.latitude, pos.longitude);
-          // Add footprint dot if moved > 3m (avoids GPS jitter noise)
-          if (_userPos != null && _calcDistanceM(
-              _userPos!.latitude, _userPos!.longitude,
-              newPos.latitude, newPos.longitude) > 1.5) {
-            _footprintTrail.add(newPos);
-            _footprintOpacity.add(1.0);
-            if (_footprintTrail.length > _maxFootprints) {
-              _footprintTrail.removeAt(0);
-              _footprintOpacity.removeAt(0);
-            }
-            // Fade oldest → newest
-            for (int i = 0; i < _footprintOpacity.length; i++) {
-              _footprintOpacity[i] = (i + 1) / _footprintOpacity.length;
-            }
-          }
+          // Dense real-step trail from last footprint (not last GPS tick)
+          // so short updates still accumulate into ~0.55 m steps.
+          _appendFootprintsAlong(
+            _lastFootprintPos ?? _userPos ?? newPos,
+            newPos,
+          );
           _userPos = newPos;
           _bearing = bearing;
           _deviceHeading = (pos.heading >= 0)
@@ -2305,6 +2318,56 @@ class _DashboardScreenState extends State<DashboardScreen>
     final a = sin(dp / 2) * sin(dp / 2) +
         cos(p1) * cos(p2) * sin(dl / 2) * sin(dl / 2);
     return R * 2 * atan2(sqrt(a), sqrt(1 - a));
+  }
+
+  /// Drop footprints every [_footprintStepM] along [from]→[to], so the
+  /// path looks like a continuous walked trail (not sparse GPS dots).
+  void _appendFootprintsAlong(LatLng from, LatLng to) {
+    final dist = _calcDistanceM(
+      from.latitude, from.longitude, to.latitude, to.longitude,
+    );
+    if (dist < _footprintStepM) return;
+
+    final steps = (dist / _footprintStepM).floor().clamp(1, 40);
+    LatLng last = from;
+    for (int s = 1; s <= steps; s++) {
+      final t = (s * _footprintStepM) / dist;
+      if (t > 1.0) break;
+      last = LatLng(
+        from.latitude + (to.latitude - from.latitude) * t,
+        from.longitude + (to.longitude - from.longitude) * t,
+      );
+      _footprintTrail.add(last);
+      _footprintOpacity.add(1.0);
+      if (_footprintTrail.length > _maxFootprints) {
+        _footprintTrail.removeAt(0);
+        _footprintOpacity.removeAt(0);
+      }
+    }
+    _lastFootprintPos = last;
+    // Fade oldest → newest
+    final n = _footprintOpacity.length;
+    for (int i = 0; i < n; i++) {
+      _footprintOpacity[i] = (i + 1) / n;
+    }
+  }
+
+  /// Heading (radians) of footprint [i] along the walked path (toe forward).
+  double _footprintHeadingRad(int i) {
+    if (_footprintTrail.length < 2) return 0;
+    final LatLng a;
+    final LatLng b;
+    if (i > 0) {
+      a = _footprintTrail[i - 1];
+      b = _footprintTrail[i];
+    } else {
+      a = _footprintTrail[0];
+      b = _footprintTrail[1];
+    }
+    final deg = _calcBearing(
+      a.latitude, a.longitude, b.latitude, b.longitude,
+    );
+    return deg * pi / 180;
   }
 
   String get _tileUrl {
@@ -2642,9 +2705,11 @@ class _DashboardScreenState extends State<DashboardScreen>
                   polygon.length >= 3 &&
                   _plotAnalysisTileUrls.isEmpty)
                 CropFieldLayer(
-                    key:           ValueKey('${widget.field.id}_${widget.field.crop}'),
+                    key:           ValueKey('${widget.field.id}_${widget.field.crop}_${widget.field.name}'),
                     polygon:       polygon,
-                    cropType:      widget.field.hasCrop ? widget.field.crop : '',
+                    // Always pass crop + name — overlay falls back to grass
+                    // so every registered polygon gets a visible animation.
+                    cropType:      widget.field.crop,
                     fieldName:     widget.field.name,
                     fieldId:       widget.field.id,
                     windSpeedMs:   _weather?.windSpeedMs ?? 0.0,
@@ -2692,10 +2757,11 @@ class _DashboardScreenState extends State<DashboardScreen>
                   CropFieldLayer(
                     key: ValueKey(
                       'layer_${widget.field.id}_${widget.field.crop}_'
+                      '${widget.field.name}_'
                       '${_plotAnalysisTileUrls.keys.first}',
                     ),
                     polygon:       polygon,
-                    cropType:      widget.field.hasCrop ? widget.field.crop : '',
+                    cropType:      widget.field.crop,
                     fieldName:     widget.field.name,
                     fieldId:       widget.field.id,
                     windSpeedMs:   _weather?.windSpeedMs ?? 0.0,
@@ -2711,47 +2777,42 @@ class _DashboardScreenState extends State<DashboardScreen>
               // ── Farm-status heatmap clipped to polygon ─────────────────
               // Layer applied via PolygonLayer above
 
-              // ── Google Maps style path trail ──────────────────────
-              // Layer 1: Solid blue polyline (the path itself)
+              // ── Walked path + footprints — ALWAYS above analysis layers
+              // (water / growth / soil / pest) so the farmer still sees
+              // where they walked after applying a field layer.
+              // Soft path underlay (thin) so footprints read as the path.
               if (_footprintTrail.length >= 2)
                 PolylineLayer(polylines: [
-                  // White border stroke (slightly wider, behind)
                   Polyline(
                     points: _footprintTrail,
-                    color: Colors.white.withOpacity(0.90),
-                    strokeWidth: 6.0,
+                    color: Colors.white.withOpacity(0.55),
+                    strokeWidth: 3.0,
                   ),
-                  // Blue fill stroke (on top)
                   Polyline(
                     points: _footprintTrail,
-                    color: const Color(0xFF1E88E5),
-                    strokeWidth: 4.0,
+                    color: const Color(0xFF1565C0).withOpacity(0.45),
+                    strokeWidth: 1.6,
                   ),
                 ]),
-              // Layer 2: Small glowing waypoint dots every 5 points
-              if (_footprintTrail.length >= 2)
+              // Dense footprint markers — every step, alternating L/R,
+              // rotated along travel direction (real path look).
+              if (_footprintTrail.isNotEmpty)
                 MarkerLayer(
                   markers: List.generate(_footprintTrail.length, (i) {
-                    // Only show a dot every 5th point — avoids clutter
-                    if (i % 5 != 0 || i == _footprintTrail.length - 1) {
-                      return Marker(
-                          point: _footprintTrail[i],
-                          width: 0, height: 0,
-                          child: const SizedBox.shrink());
-                    }
-                    final opacity = _footprintOpacity[i].clamp(0.25, 0.85);
+                    final opacity = _footprintOpacity.length > i
+                        ? _footprintOpacity[i].clamp(0.40, 0.95)
+                        : 0.85;
                     return Marker(
                       point: _footprintTrail[i],
-                      width: 8, height: 8,
+                      width: 16,
+                      height: 26,
                       child: Opacity(
                         opacity: opacity,
-                        child: Container(
-                          width: 8, height: 8,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: Colors.white,
-                            border: Border.all(
-                                color: const Color(0xFF1E88E5), width: 2),
+                        child: Transform.rotate(
+                          angle: _footprintHeadingRad(i),
+                          child: CustomPaint(
+                            size: const Size(16, 26),
+                            painter: _FootprintPainter(isLeft: i.isEven),
                           ),
                         ),
                       ),
@@ -3099,6 +3160,9 @@ class _DashboardScreenState extends State<DashboardScreen>
                 bottom: false,
                 child: MarketMarqueeWidget(
                   onTap: () => setState(() => _panel = ActivePanel.market),
+                  village: ApiService.farmVillage,
+                  district: ApiService.farmDistrict,
+                  state: ApiService.farmState,
                   lat: widget.field.center[0],
                   lon: widget.field.center[1],
                 ),
@@ -3339,17 +3403,35 @@ class _DashboardScreenState extends State<DashboardScreen>
           Positioned(
             top: _MapInsetLayout.top(context),
             left: _MapInsetLayout.left,
-            width: _MapInsetLayout.width(context),
-            height: _MapInsetLayout.height(context),
-            child: _SyncedMiniMap(
-              key:         ValueKey('farm_layer_minimap_${_plotAnalysisTileUrls.values.first}'),
-              polygon:     widget.field.polygon,
-              layerColor:  _layerFillColor(_plotAnalysisTileUrls.keys.first),
-              borderColor: _layerAccentColor(_plotAnalysisTileUrls.keys.first),
-              tileUrl:     _plotAnalysisTileUrls.values.first,
-              onRecenter:  _recenterOnActiveLayer,
-              onClose:     _closeActiveFarmLayer,
-            ),
+            width: _miniMapMinimized
+                ? null
+                : _MapInsetLayout.width(context),
+            height: _miniMapMinimized
+                ? null
+                : _MapInsetLayout.height(context),
+            child: _miniMapMinimized
+                ? _MinimizedLayerChip(
+                    label: _plotAnalysisTileUrls.keys.first,
+                    accent: _layerAccentColor(
+                        _plotAnalysisTileUrls.keys.first),
+                    onExpand: () =>
+                        setState(() => _miniMapMinimized = false),
+                    onClose: _closeActiveFarmLayer,
+                  )
+                : _SyncedMiniMap(
+                    key: ValueKey(
+                        'farm_layer_minimap_${_plotAnalysisTileUrls.values.first}'),
+                    polygon: widget.field.polygon,
+                    layerColor: _layerFillColor(
+                        _plotAnalysisTileUrls.keys.first),
+                    borderColor: _layerAccentColor(
+                        _plotAnalysisTileUrls.keys.first),
+                    tileUrl: _plotAnalysisTileUrls.values.first,
+                    onRecenter: _recenterOnActiveLayer,
+                    onMinimize: () =>
+                        setState(() => _miniMapMinimized = true),
+                    onClose: _closeActiveFarmLayer,
+                  ),
           ),
 
         // ─── TOP RIGHT: PROFILE AVATAR — always visible ──
@@ -3404,45 +3486,6 @@ class _DashboardScreenState extends State<DashboardScreen>
                           ),
                   ),
                 ),
-                // Streak flame badge — shown only when streak > 0
-                if (widget.streak > 0)
-                  Positioned(
-                    right: -4, bottom: -4,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 5, vertical: 2),
-                      decoration: BoxDecoration(
-                        color: widget.streak >= 7
-                            ? const Color(0xFFFF6D00)
-                            : const Color(0xFFFFA000),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: Colors.white, width: 1.5),
-                        boxShadow: [
-                          BoxShadow(
-                              color: Colors.orange.withOpacity(0.5),
-                              blurRadius: 6)
-                        ],
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          TX(
-                            StreakService.streakEmoji(widget.streak),
-                            style: const TextStyle(fontSize: 12),
-                          ),
-                          const SizedBox(width: 2),
-                          TX(
-                            '${widget.streak}',
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.w900,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
               ],
             ),
           ),
@@ -3451,18 +3494,8 @@ class _DashboardScreenState extends State<DashboardScreen>
           ), // AnimatedOpacity
         ),
 
-        // ─── STREAK CELEBRATION TOAST ─────────────────────────────
-        if (_showStreakToast)
-          Positioned(
-            top: 140, left: 16, right: 16,
-            child: _StreakToast(
-              streak: widget.streak,
-              onDismiss: () => setState(() => _showStreakToast = false),
-            ),
-          ),
-
         // ─── CARBON CREDIT NUDGE ────────────────────────────────────
-        if (_showCarbonCreditPopup && !_showStreakToast)
+        if (_showCarbonCreditPopup)
           Positioned(
             top: 140, left: 16, right: 16,
             child: _CarbonCreditPopup(
@@ -3860,6 +3893,7 @@ class _DashboardScreenState extends State<DashboardScreen>
                 if (mounted) setState(() => _loggingOut = false);
               },
               onProfilePhotoChanged: (url) => setState(() => _profilePhotoUrl = url),
+              onShowAppTour: () => _startAppTour(),
             ),
           ),
 
@@ -3971,7 +4005,7 @@ class _DashboardScreenState extends State<DashboardScreen>
             },
           ),
 
-        // ─── APP TOUR (every session, skippable) ─────────────────────
+        // ─── APP TOUR (registration once, or Profile → Show app tour) ─
         if (_showAppTour)
           TourWrapper(
             tourKeys: TourKeys(
@@ -3998,6 +4032,7 @@ class _DashboardScreenState extends State<DashboardScreen>
             onComplete: () {
               _tourCloseClusterFabs();
               if (mounted) setState(() => _showAppTour = false);
+              widget.onRegistrationTourFinished?.call();
               // Give the dashboard a beat to settle, then introduce Today's
               // Plan — it later "minimizes" into the profile avatar.
               Future.delayed(const Duration(milliseconds: 500), () {
@@ -4737,6 +4772,8 @@ class _ProfilePanel extends StatefulWidget {
   final VoidCallback onClose;
   final Future<void> Function() onLogout;
   final ValueChanged<String?>? onProfilePhotoChanged;
+  /// Replay the dashboard walkthrough from Profile → Settings.
+  final VoidCallback? onShowAppTour;
   final FieldModel? currentField;
   final bool isPathRecording;
   final DateTime? pathRecordingStartTime;
@@ -4753,6 +4790,7 @@ class _ProfilePanel extends StatefulWidget {
     required this.onClose,
     required this.onLogout,
     this.onProfilePhotoChanged,
+    this.onShowAppTour,
     this.currentField,
     this.isPathRecording = false,
     this.pathRecordingStartTime,
@@ -4771,7 +4809,7 @@ class _ProfilePanelState extends State<_ProfilePanel>
   late Animation<Offset> _slide;
   late String _language;
   bool _showLangPicker = false;
-  bool _showSettings   = false;
+  bool _showNecessities = false;
   List<PathLogEntry> _pathLogs = [];
   bool _pathLogsLoaded = false;
   Timer? _elapsedTicker;
@@ -4801,18 +4839,31 @@ class _ProfilePanelState extends State<_ProfilePanel>
   bool _profileUploading = false;
 
   String _localeToLanguage(String code) {
-    switch (code) {
-      case 'hi': return 'हिंदी (Hindi)';
-      case 'mr': return 'मराठी (Marathi)';
-      case 'kn': return 'ಕನ್ನಡ (Kannada)';
-      case 'ta': return 'தமிழ் (Tamil)';
-      default:   return 'English';
-    }
+    return Translator.languageNames[code] ?? Translator.languageNames['en']!;
   }
 
-  // 5 supported languages; each maps to a real locale code
-  static const _languages = ['English', 'हिंदी (Hindi)', 'मराठी (Marathi)', 'ಕನ್ನಡ (Kannada)', 'தமிழ் (Tamil)', 'ଓଡ଼ିଆ (Odia)', 'తెలుగు (Telugu)'];
-  static const _localeCodes = ['en', 'hi', 'mr', 'kn', 'ta', 'or', 'te'];
+  static final _languages =
+      Translator.localeCodes.map((c) => Translator.languageNames[c]!).toList();
+  static const _localeCodes = Translator.localeCodes;
+
+  void _selectLanguage(String lang) {
+    final idx = _languages.indexOf(lang);
+    if (idx < 0) return;
+    final code = _localeCodes[idx];
+    appLocale.value = Locale(code);
+    saveLocale(code);
+    final backendName = RegistrationStrings.backendNameForCode(code);
+    unawaited(ApiService.updateFarmerLanguage(backendName));
+    DiaryService.log(
+      category: DiaryCategory.language,
+      title: 'App language changed',
+      detail: 'Switched to $lang',
+    );
+    setState(() {
+      _language = lang;
+      _showLangPicker = false;
+    });
+  }
 
   @override
   void initState() {
@@ -5029,102 +5080,173 @@ class _ProfilePanelState extends State<_ProfilePanel>
                   child: ListView(
                       padding: EdgeInsets.zero,
                       children: [
-                    // ── Header — plain gradient + editable profile photo ──
-                    Container(
+                    // ── Header — gold when Premium; else brand green ──
+                    Builder(builder: (context) {
+                      final isPremium =
+                          SubscriptionService.cachedPlan?.isPremium == true;
+                      final headerColors = isPremium
+                          ? const [Color(0xFFE0A800), Color(0xFF8B6914)]
+                          : const [AppColors.primary, AppColors.secondary];
+                      return Container(
                       padding: const EdgeInsets.all(20),
-                      decoration: const BoxDecoration(
+                      decoration: BoxDecoration(
                         gradient: LinearGradient(
-                          colors: [AppColors.primary, AppColors.secondary],
+                          colors: headerColors,
                           begin: Alignment.topLeft,
                           end: Alignment.bottomRight,
                         ),
-                        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+                        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
                       ),
-                      child: Row(children: [
-                        _profileAvatar(),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                TX(widget.userName,
-                                    style: const TextStyle(
-                                        color: Colors.white,
-                                        fontWeight: FontWeight.w900,
-                                        fontSize: 18)),
-                                const SizedBox(height: 2),
-                                TX(
-                                  '${widget.plotCount} ${widget.plotCount == 1 ? 'Plot' : 'Plots'}',
-                                  style: TextStyle(
-                                      color: Colors.white.withOpacity(0.8),
-                                      fontWeight: FontWeight.w600,
-                                      fontSize: 14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(children: [
+                            _profileAvatar(),
+                            const SizedBox(width: 14),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(children: [
+                                    Expanded(
+                                      child: TX(widget.userName,
+                                          style: const TextStyle(
+                                              color: Colors.white,
+                                              fontWeight: FontWeight.w900,
+                                              fontSize: 18)),
+                                    ),
+                                    if (isPremium)
+                                      Container(
+                                        margin: const EdgeInsets.only(right: 4),
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 8, vertical: 3),
+                                        decoration: BoxDecoration(
+                                          color: Colors.black.withOpacity(0.28),
+                                          borderRadius: BorderRadius.circular(999),
+                                          border: Border.all(
+                                              color: const Color(0xFFFFE082)),
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            const Icon(Icons.workspace_premium_rounded,
+                                                color: Color(0xFFFFE082), size: 14),
+                                            const SizedBox(width: 4),
+                                            TX(tr('Premium'),
+                                                style: const TextStyle(
+                                                    color: Color(0xFFFFE082),
+                                                    fontWeight: FontWeight.w900,
+                                                    fontSize: 11)),
+                                          ],
+                                        ),
+                                      ),
+                                  ]),
+                                  const SizedBox(height: 4),
+                                  TX(
+                                    '${widget.plotCount} ${widget.plotCount == 1 ? 'Plot' : 'Plots'}',
+                                    style: TextStyle(
+                                        color: Colors.white.withOpacity(0.85),
+                                        fontWeight: FontWeight.w600,
+                                        fontSize: 14),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            IconButton(
+                              onPressed: _close,
+                              icon: const Icon(Icons.close, color: Colors.white, size: 22),
+                            ),
+                          ]),
+                          const SizedBox(height: 14),
+                          GestureDetector(
+                            onTap: () => setState(
+                                () => _showLangPicker = !_showLangPicker),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 12, vertical: 10),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withOpacity(0.18),
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                    color: Colors.white.withOpacity(0.35)),
+                              ),
+                              child: Row(children: [
+                                const Icon(Icons.language_rounded,
+                                    color: Colors.white, size: 18),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      TX(tr('Language'),
+                                          style: TextStyle(
+                                              color: Colors.white.withOpacity(0.75),
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w700)),
+                                      TX(_language,
+                                          style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 14,
+                                              fontWeight: FontWeight.w900)),
+                                    ],
+                                  ),
+                                ),
+                                Icon(
+                                  _showLangPicker
+                                      ? Icons.expand_less_rounded
+                                      : Icons.expand_more_rounded,
+                                  color: Colors.white,
+                                  size: 22,
                                 ),
                               ]),
-                        ),
-                        IconButton(
-                          onPressed: _close,
-                          icon: const Icon(Icons.close, color: Colors.white, size: 22),
-                        ),
-                      ]),
-                    ),
+                            ),
+                          ),
+                          if (_showLangPicker) ...[
+                            const SizedBox(height: 8),
+                            Container(
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                              child: Column(
+                                children: _languages.map((lang) {
+                                  final sel = lang == _language;
+                                  return InkWell(
+                                    onTap: () => _selectLanguage(lang),
+                                    borderRadius: BorderRadius.circular(14),
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 14, vertical: 11),
+                                      child: Row(children: [
+                                        Expanded(
+                                          child: TX(lang,
+                                              style: TextStyle(
+                                                  fontSize: 14,
+                                                  fontWeight: sel
+                                                      ? FontWeight.w900
+                                                      : FontWeight.w600,
+                                                  color: sel
+                                                      ? AppColors.primary
+                                                      : AppColors.textDark)),
+                                        ),
+                                        if (sel)
+                                          const Icon(Icons.check_circle,
+                                              color: AppColors.primary, size: 18),
+                                      ]),
+                                    ),
+                                  );
+                                }).toList(),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    );
+                    }),
 
-                    // ── Streaks section header ──────────────────
+                    // ── SUBSCRIPTION (plan status) ───────────────
                     const Padding(
                       padding: EdgeInsets.fromLTRB(20, 12, 20, 8),
-                      child: TX('STREAKS',
-                          style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w900,
-                              color: AppColors.textLight,
-                              letterSpacing: 1.5)),
-                    ),
-
-                    // ── SUBSCRIPTION summary ─────────────────────
-                    const Padding(
-                      padding: EdgeInsets.fromLTRB(20, 8, 20, 8),
-                      child: TX('BLOCKCHAIN TRACKING',
-                          style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w900,
-                              color: AppColors.textLight,
-                              letterSpacing: 1.5)),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-                      child: GestureDetector(
-                        onTap: _openFarmerCropJourney,
-                        child: Container(
-                          padding: const EdgeInsets.all(14),
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(color: AppColors.borderLight),
-                          ),
-                          child: Row(children: [
-                            Container(width: 38, height: 38,
-                              decoration: BoxDecoration(
-                                  color: const Color(0xFF8247E5).withOpacity(0.10),
-                                  borderRadius: BorderRadius.circular(10)),
-                              alignment: Alignment.center,
-                              child: const TX('⛓️', style: TextStyle(fontSize: 18))),
-                            const SizedBox(width: 12),
-                            const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                              TX("Track Your Crop's Journey",
-                                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800,
-                                      color: AppColors.textDark)),
-                              TX('See its full farm-to-buyer journey on-chain',
-                                  style: TextStyle(fontSize: 13, color: AppColors.textLight)),
-                            ])),
-                            const Icon(Icons.chevron_right_rounded, color: AppColors.textLight),
-                          ]),
-                        ),
-                      ),
-                    ),
-
-                    // ── SUBSCRIPTION summary ─────────────────────
-                    const Padding(
-                      padding: EdgeInsets.fromLTRB(20, 8, 20, 8),
                       child: TX('SUBSCRIPTION',
                           style: TextStyle(
                               fontSize: 12,
@@ -5137,151 +5259,14 @@ class _ProfilePanelState extends State<_ProfilePanel>
                       child: _SubscriptionSummaryCard(),
                     ),
 
-                    // ── Streak Card ─────────────────────────────
-                    _StreakCard(
-                      streak:        widget.streak,
-                      longestStreak: widget.longestStreak,
-                    ),
-
-                    // ── CARBON CREDITS reward section ────────────
-                    const Padding(
-                      padding: EdgeInsets.fromLTRB(20, 16, 20, 8),
-                      child: TX('CARBON CREDITS',
-                          style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w900,
-                              color: AppColors.textLight,
-                              letterSpacing: 1.5)),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-                      child: _CarbonCreditRewardCard(field: widget.currentField),
-                    ),
-
-                    // ── PATH LOG section ────────────────────────
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
-                      child: Row(children: [
-                        Text(AppStrings.of(context).pathLog,
-                            style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w900,
-                                color: AppColors.textLight,
-                                letterSpacing: 1.5)),
-                        const Spacer(),
-                        GestureDetector(
-                          onTap: widget.isPathRecording
-                              ? () => widget.onStopPathRecording()
-                              : widget.onStartPathRecording,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                            decoration: BoxDecoration(
-                              color: widget.isPathRecording
-                                  ? Colors.red.shade50
-                                  : AppColors.primary.withOpacity(0.10),
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(
-                                  color: widget.isPathRecording
-                                      ? Colors.red.shade300
-                                      : AppColors.primary.withOpacity(0.35)),
-                            ),
-                            child: Row(mainAxisSize: MainAxisSize.min, children: [
-                              Icon(
-                                widget.isPathRecording
-                                    ? Icons.stop_circle_outlined
-                                    : Icons.play_circle_outline,
-                                size: 14,
-                                color: widget.isPathRecording
-                                    ? Colors.red.shade700
-                                    : AppColors.primary,
-                              ),
-                              const SizedBox(width: 5),
-                              TX(
-                                widget.isPathRecording ? 'End Path' : 'Start Path',
-                                style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w800,
-                                    color: widget.isPathRecording
-                                        ? Colors.red.shade700
-                                        : AppColors.primary),
-                              ),
-                            ]),
-                          ),
-                        ),
-                      ]),
-                    ),
-
-                    // ── Live recording strip: time + distance while active ──
-                    if (widget.isPathRecording)
-                      Container(
-                        margin: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                        decoration: BoxDecoration(
-                          color: Colors.red.shade50,
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: Colors.red.shade200),
-                        ),
-                        child: Row(children: [
-                          Container(width: 7, height: 7,
-                              decoration: const BoxDecoration(
-                                  color: Colors.red, shape: BoxShape.circle)),
-                          const SizedBox(width: 8),
-                          TX(_fmtElapsed(_elapsed),
-                              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800,
-                                  color: Colors.red.shade700)),
-                          const Spacer(),
-                          Icon(Icons.route_outlined, size: 14, color: Colors.red.shade400),
-                          const SizedBox(width: 4),
-                          TX(_fmtDistance(widget.pathRecordingDistanceM),
-                              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700,
-                                  color: Colors.red.shade700)),
-                        ]),
-                      ),
-
-                    if (!_pathLogsLoaded)
-                      const Center(child: Padding(
-                        padding: EdgeInsets.all(12),
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      ))
-                    else if (_pathLogs.isEmpty)
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-                        child: Container(
-                          padding: const EdgeInsets.all(14),
-                          decoration: BoxDecoration(
-                            color: AppColors.background,
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(color: AppColors.borderLight),
-                          ),
-                          child: Row(children: [
-                            const Icon(Icons.route_outlined, color: AppColors.textLight, size: 18),
-                            const SizedBox(width: 10),
-                            Text('${AppStrings.of(context).noPathsSaved}${tr('\n')}${AppStrings.of(context).useMeasureTool}',
-                                style: const TextStyle(fontSize: 14, color: AppColors.textLight, height: 1.4)),
-                          ]),
-                        ),
-                      )
-                    else
-                      ...List.generate(_pathLogs.length, (i) {
-                        final log = _pathLogs[i];
-                        return _PathLogTile(
-                          entry: log,
-                          index: i + 1,
-                          fieldCenter: LatLng(
-                            log.points.first[0],
-                            log.points.first[1],
-                          ),
-                        );
-                      }),
-
-                    // ── TODAY'S PLAN section ─────────────────────
+                    // 1) TODAY'S PLAN
                     _TodaysPlanSection(field: widget.currentField),
 
-                    // ── PERSONAL DIARY section ───────────────────
-                    const Padding(
-                      padding: EdgeInsets.fromLTRB(20, 8, 20, 8),
-                      child: TX('PERSONAL DIARY',
-                          style: TextStyle(
+                    // 2) DAILY FARM DIARY
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+                      child: TX(tr('DAILY FARM DIARY'),
+                          style: const TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w900,
                               color: AppColors.textLight,
@@ -5307,12 +5292,12 @@ class _ProfilePanelState extends State<_ProfilePanel>
                               alignment: Alignment.center,
                               child: const TX('📅', style: TextStyle(fontSize: 18))),
                             const SizedBox(width: 12),
-                            const Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                              TX('Calendar & diary',
-                                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800,
+                            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              TX(tr('Calendar & diary'),
+                                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800,
                                       color: AppColors.textDark)),
-                              TX('Tap a date to see & edit what happened that day',
-                                  style: TextStyle(fontSize: 13, color: AppColors.textLight)),
+                              TX(tr('Tap a date to see & edit what happened that day'),
+                                  style: const TextStyle(fontSize: 13, color: AppColors.textLight)),
                             ])),
                             const Icon(Icons.chevron_right_rounded, color: AppColors.textLight),
                           ]),
@@ -5320,92 +5305,194 @@ class _ProfilePanelState extends State<_ProfilePanel>
                       ),
                     ),
 
-                    // ── SETTINGS row (tappable → expands) ───────
+                    // 3) NECESSITIES (replaces Settings) — carbon, tour, path, track crop
                     _settingRow(
-                      icon: Icons.settings_outlined,
-                      label: AppStrings.of(context).settings,
+                      icon: Icons.grid_view_rounded,
+                      label: tr('Necessities'),
                       trailing: Icon(
-                        _showSettings ? Icons.expand_less : Icons.chevron_right,
+                        _showNecessities ? Icons.expand_less : Icons.chevron_right,
                         color: AppColors.textLight, size: 18),
-                      onTap: () => setState(() => _showSettings = !_showSettings),
+                      onTap: () => setState(() => _showNecessities = !_showNecessities),
                     ),
 
-                    if (_showSettings) ...[
-                      // Language picker
-                      _settingRow(
-                        icon: Icons.language_outlined,
-                        label: t.language,
-                        trailing: Row(children: [
-                          TX(_language,
-                              style: const TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.textMedium)),
-                          const SizedBox(width: 4),
-                          const Icon(Icons.chevron_right,
-                              color: AppColors.textLight, size: 18),
-                        ]),
-                        onTap: () =>
-                            setState(() => _showLangPicker = true),
+                    if (_showNecessities) ...[
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+                        child: TX(tr('CARBON CREDITS'),
+                            style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w900,
+                                color: AppColors.textLight,
+                                letterSpacing: 1.5)),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                        child: _CarbonCreditRewardCard(field: widget.currentField),
                       ),
 
-                      if (_showLangPicker) ...[
-                        Container(
-                          margin: const EdgeInsets.symmetric(
-                              horizontal: 16, vertical: 4),
-                          decoration: BoxDecoration(
-                            color: AppColors.background,
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(
-                                color: AppColors.borderLight),
-                          ),
-                          child: Column(
-                            children: _languages.map((lang) {
-                              final sel = lang == _language;
-                              return InkWell(
-                                onTap: () {
-                                  final idx = _languages.indexOf(lang);
-                                  if (idx >= 0) {
-                                    appLocale.value = Locale(_localeCodes[idx]);
-                                    saveLocale(_localeCodes[idx]); // persist
-                                    DiaryService.log(
-                                      category: DiaryCategory.language,
-                                      title: 'App language changed',
-                                      detail: 'Switched to $lang',
-                                    );
-                                  }
-                                  setState(() {
-                                    _language = lang;
-                                    _showLangPicker = false;
-                                  });
-                                },
-                                borderRadius: BorderRadius.circular(16),
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 16, vertical: 11),
-                                  child: Row(children: [
-                                    Expanded(
-                                      child: TX(lang,
-                                          style: TextStyle(
-                                              fontSize: 14,
-                                              fontWeight: sel
-                                                  ? FontWeight.w900
-                                                  : FontWeight.w600,
-                                              color: sel
-                                                  ? AppColors.primary
-                                                  : AppColors.textDark)),
-                                    ),
-                                    if (sel)
-                                      const Icon(Icons.check_circle,
-                                          color: AppColors.primary,
-                                          size: 18),
-                                  ]),
+                      _settingRow(
+                        icon: Icons.tour_outlined,
+                        label: tr('App tour'),
+                        trailing: const Icon(Icons.play_arrow_rounded,
+                            color: AppColors.textLight, size: 20),
+                        onTap: () {
+                          widget.onClose();
+                          widget.onShowAppTour?.call();
+                        },
+                      ),
+
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+                        child: Row(children: [
+                          Text(AppStrings.of(context).pathLog,
+                              style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w900,
+                                  color: AppColors.textLight,
+                                  letterSpacing: 1.5)),
+                          const Spacer(),
+                          GestureDetector(
+                            onTap: widget.isPathRecording
+                                ? () => widget.onStopPathRecording()
+                                : widget.onStartPathRecording,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                              decoration: BoxDecoration(
+                                color: widget.isPathRecording
+                                    ? Colors.red.shade50
+                                    : AppColors.primary.withOpacity(0.10),
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(
+                                    color: widget.isPathRecording
+                                        ? Colors.red.shade300
+                                        : AppColors.primary.withOpacity(0.35)),
+                              ),
+                              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                                Icon(
+                                  widget.isPathRecording
+                                      ? Icons.stop_circle_outlined
+                                      : Icons.play_circle_outline,
+                                  size: 14,
+                                  color: widget.isPathRecording
+                                      ? Colors.red.shade700
+                                      : AppColors.primary,
                                 ),
-                              );
-                            }).toList(),
+                                const SizedBox(width: 5),
+                                TX(
+                                  widget.isPathRecording ? 'End Path' : 'Start Path',
+                                  style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w800,
+                                      color: widget.isPathRecording
+                                          ? Colors.red.shade700
+                                          : AppColors.primary),
+                                ),
+                              ]),
+                            ),
+                          ),
+                        ]),
+                      ),
+                      if (widget.isPathRecording)
+                        Container(
+                          margin: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          decoration: BoxDecoration(
+                            color: Colors.red.shade50,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: Colors.red.shade200),
+                          ),
+                          child: Row(children: [
+                            Container(width: 7, height: 7,
+                                decoration: const BoxDecoration(
+                                    color: Colors.red, shape: BoxShape.circle)),
+                            const SizedBox(width: 8),
+                            TX(_fmtElapsed(_elapsed),
+                                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800,
+                                    color: Colors.red.shade700)),
+                            const Spacer(),
+                            Icon(Icons.route_outlined, size: 14, color: Colors.red.shade400),
+                            const SizedBox(width: 4),
+                            TX(_fmtDistance(widget.pathRecordingDistanceM),
+                                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700,
+                                    color: Colors.red.shade700)),
+                          ]),
+                        ),
+                      if (!_pathLogsLoaded)
+                        const Center(child: Padding(
+                          padding: EdgeInsets.all(12),
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ))
+                      else if (_pathLogs.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                          child: Container(
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: AppColors.background,
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(color: AppColors.borderLight),
+                            ),
+                            child: Row(children: [
+                              const Icon(Icons.route_outlined, color: AppColors.textLight, size: 18),
+                              const SizedBox(width: 10),
+                              Text('${AppStrings.of(context).noPathsSaved}${tr('\n')}${AppStrings.of(context).useMeasureTool}',
+                                  style: const TextStyle(fontSize: 14, color: AppColors.textLight, height: 1.4)),
+                            ]),
+                          ),
+                        )
+                      else
+                        ...List.generate(_pathLogs.length, (i) {
+                          final log = _pathLogs[i];
+                          return _PathLogTile(
+                            entry: log,
+                            index: i + 1,
+                            fieldCenter: LatLng(
+                              log.points.first[0],
+                              log.points.first[1],
+                            ),
+                          );
+                        }),
+
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+                        child: TX(tr('TRACK CROP'),
+                            style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w900,
+                                color: AppColors.textLight,
+                                letterSpacing: 1.5)),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                        child: GestureDetector(
+                          onTap: _openFarmerCropJourney,
+                          child: Container(
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(color: AppColors.borderLight),
+                            ),
+                            child: Row(children: [
+                              Container(width: 38, height: 38,
+                                decoration: BoxDecoration(
+                                    color: const Color(0xFF8247E5).withOpacity(0.10),
+                                    borderRadius: BorderRadius.circular(10)),
+                                alignment: Alignment.center,
+                                child: const TX('⛓️', style: TextStyle(fontSize: 18))),
+                              const SizedBox(width: 12),
+                              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                TX(tr("Track Your Crop's Journey"),
+                                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w800,
+                                        color: AppColors.textDark)),
+                                TX(tr('See its full farm-to-buyer journey on-chain'),
+                                    style: const TextStyle(fontSize: 13, color: AppColors.textLight)),
+                              ])),
+                              const Icon(Icons.chevron_right_rounded, color: AppColors.textLight),
+                            ]),
                           ),
                         ),
-                      ],
+                      ),
                     ],
 
                     const SizedBox(height: 8),
@@ -5892,10 +5979,6 @@ class _FootprintPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = Colors.white
-      ..style = PaintingStyle.fill;
-
     final w = size.width;
     final h = size.height;
 
@@ -5905,98 +5988,52 @@ class _FootprintPainter extends CustomPainter {
       canvas.scale(-1, 1);
     }
 
-    // ── Foot silhouette matching reference image ───────────────────────
-    // Drawn in a normalised 0→1 space then scaled to canvas size.
-    // Shape: rounded heel at bottom, narrows at arch, widens at ball,
-    // big toe curves up-left, smaller toes step down to the right.
+    // ── Foot silhouette ────────────────────────────────────────────────
+    // Normalised 0→1 space. Dark outline + white fill so prints stay
+    // readable on top of water / growth / soil / pest colour layers.
 
     final path = ui.Path();
-
-    // Helper to convert normalised coords to canvas coords
     Offset p(double nx, double ny) => Offset(nx * w, ny * h);
 
-    // Start at heel bottom-left
     path.moveTo(p(0.35, 0.95).dx, p(0.35, 0.95).dy);
-
-    // Heel — rounded bottom
-    path.cubicTo(
-      p(0.10, 0.95).dx, p(0.10, 0.95).dy,   // control 1
-      p(0.05, 0.82).dx, p(0.05, 0.82).dy,   // control 2
-      p(0.10, 0.72).dx, p(0.10, 0.72).dy,   // end: heel left side mid
-    );
-
-    // Arch — inner edge curves inward
-    path.cubicTo(
-      p(0.14, 0.58).dx, p(0.14, 0.58).dy,
-      p(0.18, 0.48).dx, p(0.18, 0.48).dy,
-      p(0.22, 0.40).dx, p(0.22, 0.40).dy,
-    );
-
-    // Ball of foot — widens
-    path.cubicTo(
-      p(0.20, 0.28).dx, p(0.20, 0.28).dy,
-      p(0.18, 0.18).dx, p(0.18, 0.18).dy,
-      p(0.22, 0.12).dx, p(0.22, 0.12).dy,
-    );
-
-    // Big toe — rounds up
-    path.cubicTo(
-      p(0.24, 0.04).dx, p(0.24, 0.04).dy,
-      p(0.40, 0.01).dx, p(0.40, 0.01).dy,
-      p(0.48, 0.06).dx, p(0.48, 0.06).dy,
-    );
-
-    // 2nd toe
-    path.cubicTo(
-      p(0.54, 0.10).dx, p(0.54, 0.10).dy,
-      p(0.60, 0.05).dx, p(0.60, 0.05).dy,
-      p(0.64, 0.09).dx, p(0.64, 0.09).dy,
-    );
-
-    // 3rd toe
-    path.cubicTo(
-      p(0.70, 0.13).dx, p(0.70, 0.13).dy,
-      p(0.74, 0.09).dx, p(0.74, 0.09).dy,
-      p(0.77, 0.14).dx, p(0.77, 0.14).dy,
-    );
-
-    // 4th toe
-    path.cubicTo(
-      p(0.82, 0.18).dx, p(0.82, 0.18).dy,
-      p(0.84, 0.15).dx, p(0.84, 0.15).dy,
-      p(0.86, 0.20).dx, p(0.86, 0.20).dy,
-    );
-
-    // 5th (little) toe — smallest
-    path.cubicTo(
-      p(0.89, 0.24).dx, p(0.89, 0.24).dy,
-      p(0.90, 0.22).dx, p(0.90, 0.22).dy,
-      p(0.91, 0.27).dx, p(0.91, 0.27).dy,
-    );
-
-    // Outer right edge of ball — curves down
-    path.cubicTo(
-      p(0.92, 0.34).dx, p(0.92, 0.34).dy,
-      p(0.90, 0.42).dx, p(0.90, 0.42).dy,
-      p(0.86, 0.50).dx, p(0.86, 0.50).dy,
-    );
-
-    // Outer edge — heel right
-    path.cubicTo(
-      p(0.88, 0.62).dx, p(0.88, 0.62).dy,
-      p(0.88, 0.75).dx, p(0.88, 0.75).dy,
-      p(0.82, 0.88).dx, p(0.82, 0.88).dy,
-    );
-
-    // Heel bottom-right
-    path.cubicTo(
-      p(0.76, 0.97).dx, p(0.76, 0.97).dy,
-      p(0.58, 0.99).dx, p(0.58, 0.99).dy,
-      p(0.35, 0.95).dx, p(0.35, 0.95).dy,
-    );
-
+    path.cubicTo(p(0.10, 0.95).dx, p(0.10, 0.95).dy,
+        p(0.05, 0.82).dx, p(0.05, 0.82).dy, p(0.10, 0.72).dx, p(0.10, 0.72).dy);
+    path.cubicTo(p(0.14, 0.58).dx, p(0.14, 0.58).dy,
+        p(0.18, 0.48).dx, p(0.18, 0.48).dy, p(0.22, 0.40).dx, p(0.22, 0.40).dy);
+    path.cubicTo(p(0.20, 0.28).dx, p(0.20, 0.28).dy,
+        p(0.18, 0.18).dx, p(0.18, 0.18).dy, p(0.22, 0.12).dx, p(0.22, 0.12).dy);
+    path.cubicTo(p(0.24, 0.04).dx, p(0.24, 0.04).dy,
+        p(0.40, 0.01).dx, p(0.40, 0.01).dy, p(0.48, 0.06).dx, p(0.48, 0.06).dy);
+    path.cubicTo(p(0.54, 0.10).dx, p(0.54, 0.10).dy,
+        p(0.60, 0.05).dx, p(0.60, 0.05).dy, p(0.64, 0.09).dx, p(0.64, 0.09).dy);
+    path.cubicTo(p(0.70, 0.13).dx, p(0.70, 0.13).dy,
+        p(0.74, 0.09).dx, p(0.74, 0.09).dy, p(0.77, 0.14).dx, p(0.77, 0.14).dy);
+    path.cubicTo(p(0.82, 0.18).dx, p(0.82, 0.18).dy,
+        p(0.84, 0.15).dx, p(0.84, 0.15).dy, p(0.86, 0.20).dx, p(0.86, 0.20).dy);
+    path.cubicTo(p(0.89, 0.24).dx, p(0.89, 0.24).dy,
+        p(0.90, 0.22).dx, p(0.90, 0.22).dy, p(0.91, 0.27).dx, p(0.91, 0.27).dy);
+    path.cubicTo(p(0.92, 0.34).dx, p(0.92, 0.34).dy,
+        p(0.90, 0.42).dx, p(0.90, 0.42).dy, p(0.86, 0.50).dx, p(0.86, 0.50).dy);
+    path.cubicTo(p(0.88, 0.62).dx, p(0.88, 0.62).dy,
+        p(0.88, 0.75).dx, p(0.88, 0.75).dy, p(0.82, 0.88).dx, p(0.82, 0.88).dy);
+    path.cubicTo(p(0.76, 0.97).dx, p(0.76, 0.97).dy,
+        p(0.58, 0.99).dx, p(0.58, 0.99).dy, p(0.35, 0.95).dx, p(0.35, 0.95).dy);
     path.close();
-    canvas.drawPath(path, paint);
+
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = const Color(0xFF0D47A1).withOpacity(0.55)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.4
+        ..strokeJoin = StrokeJoin.round,
+    );
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = Colors.white.withOpacity(0.92)
+        ..style = PaintingStyle.fill,
+    );
   }
 
   @override
@@ -7722,12 +7759,10 @@ class _TodaysPlanSectionState extends State<_TodaysPlanSection> {
       if (completedRoutineTasks.contains(key)) {
         completedRoutineTasks.remove(key);
       } else {
+        // Today's Plan is AI-generated farm guidance — do not auto-write it
+        // into Farm Diary. Farmers add diary entries manually; numeric
+        // sensor logs continue via their existing DiaryService call sites.
         completedRoutineTasks.add(key);
-        DiaryService.log(
-          category: DiaryCategory.routine,
-          title: 'Routine task completed',
-          detail: task,
-        );
       }
     });
   }
@@ -7813,7 +7848,7 @@ class _TodaysPlanSectionState extends State<_TodaysPlanSection> {
             child: const Center(child: TX('📋', style: TextStyle(fontSize: 14))),
           ),
           const SizedBox(width: 8),
-          const TX("TODAY'S PLAN", style: TextStyle(
+          TX(_result?.title ?? "TODAY'S PLAN", style: const TextStyle(
               fontSize: 12, fontWeight: FontWeight.w900,
               color: AppColors.textLight, letterSpacing: 1.5)),
           const Spacer(),
@@ -7852,11 +7887,15 @@ class _TodaysPlanSectionState extends State<_TodaysPlanSection> {
             Icon(_result!.aiGenerated ? Icons.auto_awesome : Icons.insights_rounded,
                 size: 12, color: Colors.grey.shade500),
             const SizedBox(width: 5),
-            TX(
-              _result!.aiGenerated
-                  ? 'Personalized from your field\'s live data'
-                  : 'Built from live field data',
-              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: Colors.grey.shade500),
+            Expanded(
+              child: TX(
+                _result!.subtitle.isNotEmpty
+                    ? _result!.subtitle
+                    : (_result!.aiGenerated
+                        ? 'Personalized from your field\'s live data'
+                        : 'Built from live field data'),
+                style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: Colors.grey.shade500),
+              ),
             ),
           ]),
         ],
@@ -7923,14 +7962,14 @@ class _TodaysPlanSectionState extends State<_TodaysPlanSection> {
                   color: Color(0xFFE0E0E0)),
             ],
 
-            // ── AI generated daily tasks ───────────────────────────
-            const Padding(
-              padding: EdgeInsets.fromLTRB(14, 10, 14, 4),
+            // ── AI generated daily tasks (title from today-plan API) ─
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
               child: Row(children: [
-                Icon(Icons.auto_awesome, color: Color(0xFF1565C0), size: 12),
-                SizedBox(width: 6),
-                TX("CropO's Daily Tasks",
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800,
+                const Icon(Icons.auto_awesome, color: Color(0xFF1565C0), size: 12),
+                const SizedBox(width: 6),
+                TX(_result?.sectionTitle ?? "CropO's Daily Tasks",
+                    style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w800,
                         color: Color(0xFF1565C0))),
               ]),
             ),
@@ -8215,383 +8254,6 @@ class _CarbonCreditRewardCardState extends State<_CarbonCreditRewardCard> {
           Icon(Icons.chevron_right_rounded,
               color: saved != null ? Colors.white.withOpacity(0.85) : AppColors.textLight),
         ]),
-      ),
-    );
-  }
-}
-
-class _StreakCard extends StatefulWidget {
-  final int streak;
-  final int longestStreak;
-
-  const _StreakCard({required this.streak, required this.longestStreak});
-
-  @override
-  State<_StreakCard> createState() => _StreakCardState();
-}
-
-class _StreakCardState extends State<_StreakCard>
-    with SingleTickerProviderStateMixin {
-  late AnimationController _flicker;
-  late Animation<double> _glow;
-
-  @override
-  void initState() {
-    super.initState();
-
-    _flicker = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1400),
-    )..repeat(reverse: true);
-    _glow = Tween<double>(begin: 0.6, end: 1.0).animate(
-      CurvedAnimation(parent: _flicker, curve: Curves.easeInOut),
-    );
-  }
-
-  @override
-  void dispose() {
-    _flicker.dispose();
-    super.dispose();
-  }
-
-  // Progress toward next milestone (0.0 – 1.0)
-  double _progress(int streak) {
-    final milestones = [1, 3, 7, 14, 30, 100, 365];
-    for (final m in milestones) {
-      if (streak < m) {
-        final prev = milestones[milestones.indexOf(m) - 1 < 0
-            ? 0
-            : milestones.indexOf(m) - 1];
-        return (streak - prev) / (m - prev).clamp(1, 999).toDouble();
-      }
-    }
-    return 1.0;
-  }
-
-  int _nextMilestone(int streak) {
-    for (final m in [1, 3, 7, 14, 30, 100, 365]) {
-      if (streak < m) return m;
-    }
-    return streak + 1;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final streak  = widget.streak;
-    final emoji   = StreakService.streakEmoji(streak);
-    final label   = StreakService.streakLabel(streak);
-
-    // Colour theme: cold (grey) when no streak, warm (orange→red) as it grows
-    final Color cardBg;
-    final Color flameColor;
-    final Color textColor;
-    if (streak == 0) {
-      cardBg     = const Color(0xFFF5F5F5);
-      flameColor = Colors.grey.shade400;
-      textColor  = Colors.grey.shade600;
-    } else if (streak < 7) {
-      cardBg     = const Color(0xFFFFF8E1);
-      flameColor = const Color(0xFFFFA000);
-      textColor  = const Color(0xFFE65100);
-    } else if (streak < 30) {
-      cardBg     = const Color(0xFFFFF3E0);
-      flameColor = const Color(0xFFFF6D00);
-      textColor  = const Color(0xFFBF360C);
-    } else {
-      cardBg     = const Color(0xFFFFEBEE);
-      flameColor = const Color(0xFFD50000);
-      textColor  = const Color(0xFFB71C1C);
-    }
-
-    return Container(
-      margin: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      decoration: BoxDecoration(
-        color: cardBg,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(
-          color: streak > 0 ? flameColor.withOpacity(0.35) : Colors.grey.shade200,
-          width: 1.5,
-        ),
-      ),
-      child: Row(
-        children: [
-          // Animated flame emoji
-          AnimatedBuilder(
-            animation: _glow,
-            builder: (_, child) => Transform.scale(
-              scale: streak > 0 ? (0.92 + 0.08 * _glow.value) : 1.0,
-              child: child,
-            ),
-            child: TX(emoji, style: TextStyle(fontSize: streak > 0 ? 30 : 24)),
-          ),
-          const SizedBox(width: 12),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              TX(
-                '$streak',
-                style: TextStyle(
-                  fontSize: 26,
-                  fontWeight: FontWeight.w900,
-                  color: streak > 0 ? textColor : Colors.grey.shade400,
-                  height: 1.0,
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.only(bottom: 4, left: 4),
-                child: TX(
-                  streak == 1 ? 'day streak' : 'days streak',
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                    color: textColor.withOpacity(0.7),
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const Spacer(),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-            decoration: BoxDecoration(
-              color: streak > 0 ? flameColor.withOpacity(0.15) : Colors.grey.shade200,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: TX(
-              label,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w800,
-                color: streak > 0 ? flameColor : Colors.grey.shade500,
-                letterSpacing: 0.4,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ── Milestone chip ─────────────────────────────────────────────────────────
-
-class _MilestoneChip extends StatelessWidget {
-  final int days;
-  final bool achieved;
-  final bool isCurrent;
-  final Color flameColor;
-
-  const _MilestoneChip({
-    required this.days,
-    required this.achieved,
-    required this.isCurrent,
-    required this.flameColor,
-  });
-
-  String _label(int d) {
-    if (d >= 365) return '1yr';
-    if (d >= 30)  return '${d}d';
-    return '${d}d';
-  }
-
-  String _emoji(int d) {
-    if (d >= 365) return '🏆';
-    if (d >= 100) return '💎';
-    if (d >= 30)  return '🌟';
-    if (d >= 14)  return '🔥';
-    if (d >= 7)   return '⚡';
-    if (d >= 3)   return '🌿';
-    return '🌱';
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.only(right: 8),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: achieved
-            ? flameColor.withOpacity(0.15)
-            : isCurrent
-                ? flameColor.withOpacity(0.06)
-                : Colors.grey.shade100,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: achieved
-              ? flameColor.withOpacity(0.5)
-              : isCurrent
-                  ? flameColor.withOpacity(0.3)
-                  : Colors.grey.shade300,
-          width: isCurrent ? 1.5 : 1.0,
-        ),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          TX(_emoji(days), style: TextStyle(
-            fontSize: 14,
-            color: achieved ? null : const Color(0x88000000),
-          )),
-          const SizedBox(width: 4),
-          TX(
-            _label(days),
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w800,
-              color: achieved
-                  ? flameColor
-                  : isCurrent
-                      ? flameColor.withOpacity(0.7)
-                      : Colors.grey.shade400,
-            ),
-          ),
-          if (achieved) ...[
-            const SizedBox(width: 3),
-            Icon(Icons.check_circle_rounded,
-                size: 11, color: flameColor),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-// ═══════════════════════════════════════════════════════════════════════════
-//  STREAK TOAST — animated celebration shown on new-day open
-// ═══════════════════════════════════════════════════════════════════════════
-
-class _StreakToast extends StatefulWidget {
-  final int streak;
-  final VoidCallback onDismiss;
-
-  const _StreakToast({required this.streak, required this.onDismiss});
-
-  @override
-  State<_StreakToast> createState() => _StreakToastState();
-}
-
-class _StreakToastState extends State<_StreakToast>
-    with SingleTickerProviderStateMixin {
-  late AnimationController _ctrl;
-  late Animation<double> _scale;
-  late Animation<double> _opacity;
-
-  @override
-  void initState() {
-    super.initState();
-
-    _ctrl = AnimationController(
-        vsync: this, duration: const Duration(milliseconds: 500));
-    _scale = Tween<double>(begin: 0.7, end: 1.0).animate(
-        CurvedAnimation(parent: _ctrl, curve: Curves.elasticOut));
-    _opacity = Tween<double>(begin: 0.0, end: 1.0).animate(
-        CurvedAnimation(parent: _ctrl, curve: const Interval(0, 0.4)));
-    _ctrl.forward();
-  }
-
-  @override
-  void dispose() {
-    _ctrl.dispose();
-    super.dispose();
-  }
-
-  String get _message {
-    final s = widget.streak;
-    if (s == 1)       return "First day! Let's build that streak 🌱";
-    if (s < 7)        return '$s days in a row! Keep going! 💪';
-    if (s == 7)       return "One full week! You're on fire! 🔥";
-    if (s < 14)       return '$s days strong! Amazing dedication! ⚡';
-    if (s == 14)      return "Two weeks! You're a true farmer! 🌾";
-    if (s < 30)       return '$s day streak! Nothing stops you! 🌟';
-    if (s == 30)      return 'One month streak! Legendary! 🏆';
-    if (s < 100)      return '$s days! Your crops feel the love 💎';
-    if (s == 100)     return '100 DAYS! Diamond farmer! 💎👑';
-    if (s >= 365)     return "365 days! You're a Crop O Legend! 🏆";
-    return '$s day streak! Incredible! 🔥';
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final emoji = StreakService.streakEmoji(widget.streak);
-    return AnimatedBuilder(
-      animation: _ctrl,
-      builder: (_, child) => Opacity(
-        opacity: _opacity.value,
-        child: Transform.scale(scale: _scale.value, child: child),
-      ),
-      child: GestureDetector(
-        onTap: widget.onDismiss,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-          decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              colors: [Color(0xFFFF6D00), Color(0xFFFFA000)],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-            ),
-            borderRadius: BorderRadius.circular(20),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.orange.withOpacity(0.45),
-                blurRadius: 18,
-                offset: const Offset(0, 6),
-              ),
-            ],
-          ),
-          child: Row(
-            children: [
-              TX(emoji, style: const TextStyle(fontSize: 32)),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(children: [
-                      const TX(
-                        '🔥 STREAK',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w900,
-                          fontSize: 13,
-                          letterSpacing: 1.5,
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 7, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withOpacity(0.25),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: TX(
-                          '${widget.streak} ${widget.streak == 1 ? "DAY" : "DAYS"}',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w900,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ),
-                    ]),
-                    const SizedBox(height: 3),
-                    TX(
-                      _message,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 14,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              const Icon(Icons.close, color: Colors.white70, size: 18),
-            ],
-          ),
-        ),
       ),
     );
   }
@@ -9358,6 +9020,7 @@ class _SyncedMiniMap extends StatelessWidget {
   final Color              borderColor;
   final String?            tileUrl;      // GEE tile URL — real satellite analysis
   final VoidCallback       onRecenter;
+  final VoidCallback       onMinimize;
   final VoidCallback       onClose;
 
   const _SyncedMiniMap({
@@ -9367,6 +9030,7 @@ class _SyncedMiniMap extends StatelessWidget {
     required this.borderColor,
     this.tileUrl,
     required this.onRecenter,
+    required this.onMinimize,
     required this.onClose,
   });
 
@@ -9472,11 +9136,103 @@ class _SyncedMiniMap extends StatelessWidget {
             Positioned(
               top: 8,
               right: 8,
-              child: _MiniMapIconBtn(
-                icon: Icons.close_rounded,
-                color: Colors.white70,
-                onTap: onClose,
-                size: btnSize,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _MiniMapIconBtn(
+                    icon: Icons.remove_rounded,
+                    color: Colors.white70,
+                    onTap: onMinimize,
+                    size: btnSize,
+                  ),
+                  SizedBox(width: btnSize * 0.22),
+                  _MiniMapIconBtn(
+                    icon: Icons.close_rounded,
+                    color: Colors.white70,
+                    onTap: onClose,
+                    size: btnSize,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Compact chip shown after minimizing the layer inset — tap to restore.
+class _MinimizedLayerChip extends StatelessWidget {
+  final String label;
+  final Color accent;
+  final VoidCallback onExpand;
+  final VoidCallback onClose;
+
+  const _MinimizedLayerChip({
+    required this.label,
+    required this.accent,
+    required this.onExpand,
+    required this.onClose,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(10, 6, 6, 6),
+        decoration: BoxDecoration(
+          color: Colors.black.withOpacity(0.82),
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: accent.withOpacity(0.75), width: 1.4),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withOpacity(0.35),
+              blurRadius: 8,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onExpand,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.layers_rounded, size: 16, color: accent),
+                  const SizedBox(width: 6),
+                  Text(
+                    label,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: 0.3,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  const Icon(Icons.open_in_full_rounded,
+                      size: 14, color: Colors.white70),
+                ],
+              ),
+            ),
+            const SizedBox(width: 4),
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onClose,
+              child: Container(
+                width: 26,
+                height: 26,
+                decoration: BoxDecoration(
+                  color: Colors.white.withOpacity(0.10),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(Icons.close_rounded,
+                    size: 14, color: Colors.white70),
               ),
             ),
           ],

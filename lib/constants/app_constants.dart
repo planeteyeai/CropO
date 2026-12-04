@@ -49,10 +49,10 @@ class AppTheme {
       );
 }
 
-// ─── Fix 9: Correct area calculation using Shoelace + EPSG:3857 projection ───
-// Mirrors the JS reference implementation provided, adapted for Dart/Flutter.
-// Input: list of [lat, lng] pairs (the polygon ring, may or may not be closed).
-// Returns a record with sqm, hectares, and acres.
+// ─── Plot area — same equirectangular + shoelace as Measure → Area ─────────
+// Web Mercator (EPSG:3857) was used earlier and overstated acres at Indian
+// latitudes. Measure tool uses local metres via cos(refLat)*111319.5; that
+// matches field checks, so plot registration / My Lands use it too.
 class AreaMetrics {
   final double sqm;
   final double hectares;
@@ -64,34 +64,65 @@ class AreaMetrics {
     if (acres >= 0.1) return '${acres.toStringAsFixed(2)} Ac';
     return '${sqm.toStringAsFixed(0)} m²';
   }
+
+  String get fullLabel {
+    if (sqm < 100) return '${sqm.toStringAsFixed(1)} m²';
+    return '${sqm.toStringAsFixed(0)} m²  ·  ${acres.toStringAsFixed(3)} acres  ·  ${hectares.toStringAsFixed(3)} ha';
+  }
 }
 
 class PlotAreaCalculator {
-  static const double _sqmPerAcre = 4046.8564224;
+  static const double _sqmPerAcre = 4046.86; // same constant as measure_screen
+  static const double _mPerDegLat = 111319.5;
 
-  /// Projects a geographic [lat, lng] point to Web Mercator (EPSG:3857) metres.
-  static (double x, double y) _project(double lat, double lng) {
-    const r = 6378137.0; // WGS-84 equatorial radius in metres
-    final x = r * lng * math.pi / 180.0;
-    final y = r * math.log(math.tan(math.pi / 4 + lat * math.pi / 360.0));
-    return (x, y);
+  /// Suggested row × plant spacing (metres) for common crops.
+  static (double rowM, double plantM) suggestedSpacingM(String crop) {
+    final s = crop.toLowerCase();
+    // Values mirror add_plot_screen presets (stored there in feet).
+    const feet = <String, (double, double)>{
+      'wheat': (0.7, 0.3),
+      'rice': (0.8, 0.5),
+      'corn': (2.5, 0.8),
+      'maize': (2.5, 0.8),
+      'cotton': (3.0, 2.0),
+      'soybean': (1.5, 0.2),
+      'sugarcane': (3.0, 2.0),
+      'potato': (2.0, 1.0),
+      'onion': (0.5, 0.3),
+      'tomato': (2.0, 1.5),
+      'cabbage': (2.0, 1.5),
+      'cauliflower': (2.0, 1.6),
+      'sunflower': (3.0, 1.0),
+      'mustard': (1.0, 0.3),
+      'chickpea': (1.0, 0.3),
+      'groundnut': (1.0, 0.3),
+      'sesame': (1.0, 0.3),
+      'marigold': (1.5, 1.0),
+      'grape': (10.0, 3.3),
+    };
+    for (final e in feet.entries) {
+      if (s.contains(e.key)) {
+        return (e.value.$1 * 0.3048, e.value.$2 * 0.3048);
+      }
+    }
+    return (1.0 * 0.3048, 0.5 * 0.3048);
   }
 
   /// Calculates the area of a polygon defined by [points] (list of [lat, lng]).
-  /// Returns null if polygon has fewer than 3 distinct points.
+  /// Same projection as Measure → Area tool.
   static AreaMetrics? calculate(List<List<double>> points) {
     if (points.length < 3) return null;
 
-    // Project all points to metres
-    final projected = points.map((p) => _project(p[0], p[1])).toList();
+    final refLat = points.first[0] * math.pi / 180.0;
+    final xs = points.map((p) => p[1] * math.cos(refLat) * _mPerDegLat).toList();
+    final ys = points.map((p) => p[0] * _mPerDegLat).toList();
 
-    // Shoelace formula on projected coordinates
     double area = 0.0;
-    final n = projected.length;
+    final n = xs.length;
     for (int i = 0; i < n; i++) {
-      final (x1, y1) = projected[i];
-      final (x2, y2) = projected[(i + 1) % n];
-      area += x1 * y2 - x2 * y1;
+      final j = (i + 1) % n;
+      area += xs[i] * ys[j];
+      area -= xs[j] * ys[i];
     }
     final sqm = area.abs() / 2.0;
     return AreaMetrics(
@@ -111,6 +142,17 @@ class PlotAreaCalculator {
     } catch (_) {
       return null;
     }
+  }
+
+  /// Build area metrics from water-uptake / water-remain `area_m2` when the
+  /// polygon is missing but the API already measured the plot.
+  static AreaMetrics? fromAreaM2(double areaM2) {
+    if (areaM2 <= 0) return null;
+    return AreaMetrics(
+      sqm: areaM2,
+      hectares: areaM2 / 10000.0,
+      acres: areaM2 / _sqmPerAcre,
+    );
   }
 }
 

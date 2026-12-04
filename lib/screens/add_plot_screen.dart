@@ -166,6 +166,12 @@ class _AddPlotScreenState extends State<AddPlotScreen> {
           foundationPruningDate: foundationPruningStr,
           fruitPruningDate: fruitPruningStr,
           irrigationType: _irrigation,
+          areaLabel: areaLabel,
+          areaM2: areaMetrics?.sqm,
+          areaAcres: areaMetrics?.acres,
+          areaHectares: areaMetrics?.hectares,
+          rowSpacingM: _rowSpacingM > 0 ? _rowSpacingM : null,
+          plantSpacingM: _plantSpacingM > 0 ? _plantSpacingM : null,
         );
         serverPlotId = result['id']?.toString();
         final crops = result['crops'];
@@ -568,7 +574,7 @@ class _AddPlotScreenState extends State<AddPlotScreen> {
                 const SizedBox(height: 28),
 
                 // ─── Crop Spacing ─────────────────────────────────────
-                _SpacingSection(
+                CropSpacingSection(
                   rowSpacingM:   _rowSpacingM,
                   plantSpacingM: _plantSpacingM,
                   cropType:      _cropType,
@@ -716,62 +722,86 @@ class _PruningDateField extends StatelessWidget {
 //    • Hint text: "Leave blank to use crop defaults"
 // ═══════════════════════════════════════════════════════════════════════════
 
-// Strips a trailing ".0" for whole-number feet, keeps one decimal place
-// otherwise — "3" reads better than "3.0", but "0.7" needs the decimal
-// to be meaningful. Top-level so both _SpacingSectionState and
-// _SpacingPreviewBar can use it without an awkward cross-class reference.
-String _formatFeet(double ft) {
-  final rounded = (ft * 10).round() / 10;
+/// Format metres for display / API: at most 2 decimals, strip trailing zeros.
+String _formatMetres(double m) {
+  final rounded = double.parse(m.toStringAsFixed(2));
   return rounded == rounded.roundToDouble()
       ? rounded.round().toString()
-      : rounded.toString();
+      : rounded.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '');
 }
 
-class _SpacingSection extends StatefulWidget {
+/// Shared crop spacing editor (spacing_a / spacing_b in metres).
+/// Used by Add Plot and first-field registration → `crop_details.spacing_*`.
+class CropSpacingSection extends StatefulWidget {
   final double rowSpacingM;
   final double plantSpacingM;
   final String cropType;
   final void Function(double rowM, double plantM) onChanged;
 
-  const _SpacingSection({
+  const CropSpacingSection({
+    super.key,
     required this.rowSpacingM,
     required this.plantSpacingM,
     required this.cropType,
     required this.onChanged,
   });
 
+  /// Client-side rule matching the register API (0–999.99, ≤2 decimals).
+  /// Empty is allowed (omit / null). Returns an error string or null.
+  static String? validateMetresField(String raw) {
+    final t = raw.trim();
+    if (t.isEmpty) return null;
+    if (!RegExp(r'^\d+(\.\d{1,2})?$').hasMatch(t)) {
+      return 'Use a number 0–999.99 (max 2 decimals)';
+    }
+    final v = double.tryParse(t);
+    if (v == null) return 'Enter a valid number';
+    if (v < 0 || v > 999.99) return 'Must be between 0 and 999.99 m';
+    return null;
+  }
+
+  /// Parses optional metres for the API. Empty / 0 → null (omit).
+  static double? parseMetresForApi(String raw) {
+    final t = raw.trim();
+    if (t.isEmpty) return null;
+    if (validateMetresField(t) != null) return null;
+    final v = double.parse(t);
+    if (v <= 0) return null;
+    return double.parse(v.toStringAsFixed(2));
+  }
+
   @override
-  State<_SpacingSection> createState() => _SpacingSectionState();
+  State<CropSpacingSection> createState() => _CropSpacingSectionState();
 }
 
-class _SpacingSectionState extends State<_SpacingSection> {
+class _CropSpacingSectionState extends State<CropSpacingSection> {
   late TextEditingController _rowCtrl;
   late TextEditingController _plantCtrl;
   bool _expanded = false;
+  String? _rowError;
+  String? _plantError;
 
-  // Suggested spacings per common crop (row ft, plant ft) — converted
-  // from the original cm values (1 ft = 30.48 cm), rounded to a sensible
-  // display precision.
+  // Suggested spacings in metres (spacing_a = row, spacing_b = plant).
   static const Map<String, (double, double)> _suggestions = {
-    'wheat':      (0.7, 0.3),
-    'rice':       (0.8, 0.5),
-    'corn':       (2.5, 0.8),
-    'maize':      (2.5, 0.8),
-    'cotton':     (3.0, 2.0),
-    'soybean':    (1.5, 0.2),
-    'sugarcane':  (3.0, 2.0),
-    'potato':     (2.0, 1.0),
-    'onion':      (0.5, 0.3),
-    'tomato':     (2.0, 1.5),
-    'cabbage':    (2.0, 1.5),
-    'cauliflower':(2.0, 1.6),
-    'sunflower':  (3.0, 1.0),
-    'mustard':    (1.0, 0.3),
-    'chickpea':   (1.0, 0.3),
-    'groundnut':  (1.0, 0.3),
-    'sesame':     (1.0, 0.3),
-    'marigold':   (1.5, 1.0),
-    'grape':      (10.0, 3.3),
+    'wheat':      (0.21, 0.09),
+    'rice':       (0.24, 0.15),
+    'corn':       (0.76, 0.24),
+    'maize':      (0.76, 0.24),
+    'cotton':     (0.91, 0.61),
+    'soybean':    (0.46, 0.06),
+    'sugarcane':  (0.91, 0.61),
+    'potato':     (0.61, 0.30),
+    'onion':      (0.15, 0.09),
+    'tomato':     (0.61, 0.46),
+    'cabbage':    (0.61, 0.46),
+    'cauliflower':(0.61, 0.49),
+    'sunflower':  (0.91, 0.30),
+    'mustard':    (0.30, 0.09),
+    'chickpea':   (0.30, 0.09),
+    'groundnut':  (0.30, 0.09),
+    'sesame':     (0.30, 0.09),
+    'marigold':   (0.46, 0.30),
+    'grape':      (3.05, 1.01),
   };
 
   (double, double) get _suggested {
@@ -779,19 +809,17 @@ class _SpacingSectionState extends State<_SpacingSection> {
     for (final entry in _suggestions.entries) {
       if (s.contains(entry.key)) return entry.value;
     }
-    return (1.0, 0.5); // generic default
+    return (1.0, 0.5); // generic default metres
   }
 
   @override
   void initState() {
     super.initState();
     _rowCtrl = TextEditingController(
-        text: widget.rowSpacingM > 0
-            ? _formatFeet(widget.rowSpacingM * 3.28084)
-            : '');
+        text: widget.rowSpacingM > 0 ? _formatMetres(widget.rowSpacingM) : '');
     _plantCtrl = TextEditingController(
         text: widget.plantSpacingM > 0
-            ? _formatFeet(widget.plantSpacingM * 3.28084)
+            ? _formatMetres(widget.plantSpacingM)
             : '');
   }
 
@@ -803,27 +831,37 @@ class _SpacingSectionState extends State<_SpacingSection> {
   }
 
   void _notify() {
-    final rowFt    = double.tryParse(_rowCtrl.text)   ?? 0;
-    final plantFt  = double.tryParse(_plantCtrl.text) ?? 0;
-    widget.onChanged(rowFt * 0.3048, plantFt * 0.3048);
+    final rowErr = CropSpacingSection.validateMetresField(_rowCtrl.text);
+    final plantErr = CropSpacingSection.validateMetresField(_plantCtrl.text);
+    setState(() {
+      _rowError = rowErr;
+      _plantError = plantErr;
+    });
+    final rowM = rowErr == null
+        ? (double.tryParse(_rowCtrl.text.trim()) ?? 0)
+        : widget.rowSpacingM;
+    final plantM = plantErr == null
+        ? (double.tryParse(_plantCtrl.text.trim()) ?? 0)
+        : widget.plantSpacingM;
+    if (rowErr == null && plantErr == null) {
+      widget.onChanged(rowM, plantM);
+    }
   }
 
   void _applyPreset((double, double) preset) {
-    _rowCtrl.text   = _formatFeet(preset.$1);
-    _plantCtrl.text = _formatFeet(preset.$2);
+    _rowCtrl.text = _formatMetres(preset.$1);
+    _plantCtrl.text = _formatMetres(preset.$2);
     _notify();
-    setState(() {});
   }
 
   @override
   Widget build(BuildContext context) {
     final sug = _suggested;
-    final rowFt   = double.tryParse(_rowCtrl.text)   ?? 0;
-    final plantFt = double.tryParse(_plantCtrl.text) ?? 0;
-    final hasCustom = rowFt > 0 || plantFt > 0;
+    final rowM = double.tryParse(_rowCtrl.text.trim()) ?? 0;
+    final plantM = double.tryParse(_plantCtrl.text.trim()) ?? 0;
+    final hasCustom = rowM > 0 || plantM > 0;
 
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      // ── Section header ──────────────────────────────────────────────
       Padding(
         padding: const EdgeInsets.only(left: 8, bottom: 12),
         child: Row(children: [
@@ -851,8 +889,8 @@ class _SpacingSectionState extends State<_SpacingSection> {
                       letterSpacing: 1.5)),
               TX(
                 hasCustom
-                    ? '${_formatFeet(rowFt)} ft rows · ${_formatFeet(plantFt)} ft plants'
-                    : 'Optional — uses crop defaults if blank',
+                    ? '${_formatMetres(rowM)} m × ${_formatMetres(plantM)} m (A × B)'
+                    : 'Optional — spacing_a / spacing_b in metres',
                 style: TextStyle(
                     fontSize: 13,
                     color: hasCustom
@@ -895,7 +933,6 @@ class _SpacingSectionState extends State<_SpacingSection> {
         ]),
       ),
 
-      // ── Expanded panel ──────────────────────────────────────────────
       AnimatedCrossFade(
         duration: const Duration(milliseconds: 250),
         crossFadeState: _expanded
@@ -911,7 +948,6 @@ class _SpacingSectionState extends State<_SpacingSection> {
           ),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-            // Suggested preset chip
             Row(children: [
               Text(AppStrings.of(context).suggestedForCrop,
                   style: const TextStyle(
@@ -934,7 +970,7 @@ class _SpacingSectionState extends State<_SpacingSection> {
                     const Icon(Icons.auto_fix_high_rounded,
                         size: 12, color: AppColors.primary),
                     const SizedBox(width: 5),
-                    Text('${_formatFeet(sug.$1)} × ${_formatFeet(sug.$2)}${tr(' ft')}',
+                    Text('${_formatMetres(sug.$1)} × ${_formatMetres(sug.$2)} m',
                         style: const TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w800,
@@ -945,42 +981,41 @@ class _SpacingSectionState extends State<_SpacingSection> {
             ]),
             const SizedBox(height: 16),
 
-            // Row spacing + Plant spacing inputs
             Row(children: [
               Expanded(child: _SpacingInput(
-                label: tr('Row Gap'),
-                hint: _formatFeet(sug.$1),
+                label: tr('Spacing A'),
+                hint: _formatMetres(sug.$1),
                 icon: Icons.swap_vert_rounded,
                 controller: _rowCtrl,
+                errorText: _rowError,
                 onChanged: (_) => _notify(),
               )),
               const SizedBox(width: 14),
               Expanded(child: _SpacingInput(
-                label: tr('Plant Gap'),
-                hint: _formatFeet(sug.$2),
+                label: tr('Spacing B'),
+                hint: _formatMetres(sug.$2),
                 icon: Icons.swap_horiz_rounded,
                 controller: _plantCtrl,
+                errorText: _plantError,
                 onChanged: (_) => _notify(),
               )),
             ]),
             const SizedBox(height: 14),
 
-            // Live spacing preview bar
-            if (rowFt > 0 || plantFt > 0)
+            if (rowM > 0 || plantM > 0)
               _SpacingPreviewBar(
-                  rowFt: rowFt > 0 ? rowFt : sug.$1,
-                  plantFt: plantFt > 0 ? plantFt : sug.$2),
+                  rowM: rowM > 0 ? rowM : sug.$1,
+                  plantM: plantM > 0 ? plantM : sug.$2),
 
             const SizedBox(height: 10),
-            // Info note
             Row(children: [
               Icon(Icons.info_outline_rounded,
                   size: 12, color: Colors.grey.shade400),
               const SizedBox(width: 6),
               Expanded(
                 child: TX(
-                  'Enter spacing in centimetres. '
-                  'This makes the field animation match your actual farm layout.',
+                  'Enter planting spacing in metres (0–999.99, max 2 decimals). '
+                  'Saved as crop_details.spacing_a / spacing_b.',
                   style: TextStyle(
                       fontSize: 12,
                       color: Colors.grey.shade400,
@@ -1003,6 +1038,7 @@ class _SpacingInput extends StatelessWidget {
   final IconData icon;
   final TextEditingController controller;
   final void Function(String) onChanged;
+  final String? errorText;
 
   const _SpacingInput({
     required this.label,
@@ -1010,10 +1046,12 @@ class _SpacingInput extends StatelessWidget {
     required this.icon,
     required this.controller,
     required this.onChanged,
+    this.errorText,
   });
 
   @override
   Widget build(BuildContext context) {
+    final hasError = errorText != null && errorText!.isNotEmpty;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Padding(
         padding: const EdgeInsets.only(left: 4, bottom: 6),
@@ -1032,7 +1070,10 @@ class _SpacingInput extends StatelessWidget {
         decoration: BoxDecoration(
           color: AppColors.background,
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: AppColors.borderLight, width: 1.5),
+          border: Border.all(
+            color: hasError ? const Color(0xFFC62828) : AppColors.borderLight,
+            width: 1.5,
+          ),
         ),
         child: Row(children: [
           const SizedBox(width: 14),
@@ -1065,14 +1106,23 @@ class _SpacingInput extends StatelessWidget {
               color: Colors.grey.shade100,
               borderRadius: BorderRadius.circular(10),
             ),
-            child: Text(AppStrings.of(context).cm,
-                style: const TextStyle(
+            child: const Text('m',
+                style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w800,
                     color: AppColors.textLight)),
           ),
         ]),
       ),
+      if (hasError)
+        Padding(
+          padding: const EdgeInsets.only(left: 4, top: 4),
+          child: Text(errorText!,
+              style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFFC62828))),
+        ),
     ]);
   }
 }
@@ -1080,24 +1130,17 @@ class _SpacingInput extends StatelessWidget {
 // ── Live spacing preview — visual dot-grid diagram ────────────────────────
 
 class _SpacingPreviewBar extends StatelessWidget {
-  final double rowFt;
-  final double plantFt;
+  final double rowM;
+  final double plantM;
 
-  const _SpacingPreviewBar({required this.rowFt, required this.plantFt});
+  const _SpacingPreviewBar({required this.rowM, required this.plantM});
 
   @override
   Widget build(BuildContext context) {
-    // Was computed but never actually used anywhere below — cols/rows/
-    // colStep/rowStep were all hardcoded constants, so the preview drew
-    // the exact same fixed grid regardless of what spacing was entered;
-    // only the text label above it changed. Fixed: step sizes now scale
-    // with the real spacing values, relative to a "normal" baseline
-    // (~3ft rows / ~1ft plants), clamped so extreme values still render
-    // sensibly inside the fixed-size preview box rather than overflowing
-    // or clumping into an unreadable mess.
-    const baseRowFt = 3.0, basePlantFt = 1.0;
-    final rowScale   = (rowFt   / baseRowFt).clamp(0.4, 2.5);
-    final plantScale = (plantFt / basePlantFt).clamp(0.4, 2.5);
+    // Preview scales relative to a typical ~1 m × 0.5 m baseline.
+    const baseRowM = 1.0, basePlantM = 0.5;
+    final rowScale = (rowM / baseRowM).clamp(0.4, 2.5);
+    final plantScale = (plantM / basePlantM).clamp(0.4, 2.5);
     const dotR = 4.0;
     const previewW = 220.0;
     const previewH = 48.0;
@@ -1107,7 +1150,7 @@ class _SpacingPreviewBar extends StatelessWidget {
     final rowStep = (previewH / (rows + 1)) * rowScale;
 
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text('${tr('Preview  (')}${_formatFeet(rowFt)}${tr(' ft × ')}${_formatFeet(plantFt)}${tr(' ft)')}',
+      Text('${tr('Preview  (')}${_formatMetres(rowM)}${tr(' m × ')}${_formatMetres(plantM)}${tr(' m)')}',
           style: TextStyle(
               fontSize: 12,
               color: Colors.grey.shade400,

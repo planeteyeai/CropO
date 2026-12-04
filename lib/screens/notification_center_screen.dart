@@ -109,7 +109,7 @@ class _NotificationCenterScreenState extends State<NotificationCenterScreen> {
       const TX("You're all caught up", style: TextStyle(
           fontSize: 15, fontWeight: FontWeight.w700, color: Color(0xFF6B7280))),
       const SizedBox(height: 6),
-      TX('Booking updates and weather alerts will show up here.',
+      TX('Rain, weather changes, and farm-status alerts will show up here.',
           textAlign: TextAlign.center,
           style: TextStyle(fontSize: 13.5, color: Colors.grey.shade400, height: 1.5)),
     ]),

@@ -366,6 +366,17 @@ class SubscriptionOffer {
 
   int? get durationDays => grantDays ?? trialDays;
 
+  /// Farmer-facing visibility: only `is_active: true` rows from GET /api/offers/.
+  /// Inactive or empty-title rows must not drive the opening poster or Offers UI.
+  bool get isDisplayable => isActive && title.trim().isNotEmpty;
+
+  /// Opening full-screen image trail / poster.
+  ///
+  /// Only when the backend actively sends an offer with a real image
+  /// payload. Empty `/api/offers/` (or rows without image / inactive) →
+  /// the app must NOT show any opening poster component.
+  bool get isOpeningPosterEligible => isDisplayable && hasOfferImage;
+
   /// Promo grant card from GET /api/offers/ (e.g. id 100001 / grant_days 365).
   /// The plain 3-day trial row has no grant — Redeem is only on this card.
   /// Never use DateTime.now() here; if the API stops returning the row, the
@@ -377,6 +388,26 @@ class SubscriptionOffer {
     if (grantPlanCode != null && grantPlanCode!.isNotEmpty) return true;
     return false;
   }
+
+  /// Plain short free-trial row (e.g. "3 Days Free Trial") — not a promo grant.
+  /// Premium / full-access farmers must never see these.
+  bool get isShortFreeTrial {
+    if (isPromoRedeemable) return false;
+    final type = offerType.trim().toUpperCase();
+    final days = trialDays ?? durationDays;
+    final titleL = title.trim().toLowerCase();
+    final looksLikeTrial = type.contains('FREE_TRIAL') ||
+        type == 'TRIAL' ||
+        titleL.contains('free trial') ||
+        titleL.contains('3 day') ||
+        titleL.contains('3-day');
+    if (!looksLikeTrial) return false;
+    if (days == null) return type.contains('FREE_TRIAL') || titleL.contains('free trial');
+    return days > 0 && days < 30;
+  }
+
+  /// Shows a Redeem button — promo grant cards and the 3-day free trial.
+  bool get isRedeemable => isPromoRedeemable || isShortFreeTrial;
 
   bool get hasOfferImage =>
       decodedImageBytes != null ||
@@ -514,13 +545,24 @@ class SubscriptionService {
       Uri.parse('${AppEnv.apiBaseUrl}/api/offers/'),
       headers: _publicHeaders,
     );
+    // 204/205 = intentionally no offers → hide opening poster + offer cards.
+    if (resp.statusCode == 204 || resp.statusCode == 205) {
+      cachedOffers = const [];
+      return const [];
+    }
+    final body = resp.body.trim();
+    if (resp.statusCode == 200 && body.isEmpty) {
+      cachedOffers = const [];
+      return const [];
+    }
     dynamic decoded;
-    try { decoded = jsonDecode(resp.body); } catch (_) { decoded = null; }
+    try { decoded = body.isEmpty ? null : jsonDecode(body); } catch (_) { decoded = null; }
     final rows = _offerListFrom(decoded);
     if (resp.statusCode == 200 && rows != null) {
       final list = rows
           .whereType<Map>()
           .map((item) => SubscriptionOffer.fromJson(Map<String, dynamic>.from(item)))
+          .where((o) => o.isDisplayable)
           .toList();
       cachedOffers = list;
       return list;
@@ -584,6 +626,98 @@ class SubscriptionService {
     return plan != null && plan.isPremium && plan.isActivelyPaid;
   }
 
+  /// Paid Premium (not merely an active short trial).
+  static bool get isPremiumSubscriber {
+    final plan = cachedPlan;
+    return plan != null && plan.isPremium && plan.isActivelyPaid;
+  }
+
+  /// Offers visible to the current viewer. Premium never sees the 3-day
+  /// free-trial card / image trail.
+  static List<SubscriptionOffer> filterOffersForViewer(
+      List<SubscriptionOffer> offers) {
+    final hideTrial = isPremiumSubscriber || hasFullAccess;
+    return offers.where((o) {
+      if (!o.isDisplayable) return false;
+      if (hideTrial && o.isShortFreeTrial) return false;
+      return true;
+    }).toList();
+  }
+
+  /// Whether the promo Redeem button should stay disabled.
+  ///
+  /// Do NOT use [ActivePlanStatus.isPremium] alone — start-trial grants often
+  /// land as an active trial / grant source while plan code is still free or
+  /// non-premium, which made Redeem reappear after logout/login.
+  static bool get hasRedeemedPromoOffer {
+    if (hasFullAccess) return true;
+    final trial = cachedTrial;
+    if (trial != null && (trial.isTrialActive || trial.trialUsed)) return true;
+    final plan = cachedPlan;
+    if (plan == null) return false;
+    if (plan.isPremium && plan.isActivelyPaid) return true;
+    final src = plan.source.trim().toLowerCase();
+    final grantLike = src.contains('trial') ||
+        src.contains('promo') ||
+        src.contains('grant') ||
+        src.contains('offer');
+    if (grantLike && !plan.isFree && plan.isActivelyPaid) return true;
+    return false;
+  }
+
+  /// In-session flag so Redeem stays locked even before prefs/farmerId settle.
+  static bool _promoRedeemedMemory = false;
+
+  static String get _promoRedeemedPrefsKey {
+    final id = ApiService.farmerId;
+    return id == null ? 'promo_offer_redeemed_anon' : 'promo_offer_redeemed_$id';
+  }
+
+  /// Survives app kill / re-login when /me/ is slow or incomplete.
+  static Future<void> markPromoRedeemedLocally() async {
+    _promoRedeemedMemory = true;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_promoRedeemedPrefsKey, true);
+      final id = ApiService.farmerId;
+      if (id != null) {
+        await prefs.setBool('promo_offer_redeemed_$id', true);
+      }
+    } catch (_) {}
+  }
+
+  static Future<bool> isPromoRedeemedLocally() async {
+    if (_promoRedeemedMemory) return true;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final id = ApiService.farmerId;
+      if (id != null && prefs.getBool('promo_offer_redeemed_$id') == true) {
+        _promoRedeemedMemory = true;
+        return true;
+      }
+      final anon = prefs.getBool('promo_offer_redeemed_anon') == true ||
+          prefs.getBool('promo_offer_redeemed') == true;
+      if (anon) {
+        _promoRedeemedMemory = true;
+        if (id != null) {
+          await prefs.setBool('promo_offer_redeemed_$id', true);
+        }
+        return true;
+      }
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> resolvePromoAlreadyRedeemed() async {
+    if (hasRedeemedPromoOffer) {
+      await markPromoRedeemedLocally();
+      return true;
+    }
+    return isPromoRedeemedLocally();
+  }
+
   static bool isFeatureActive(String featureCode) =>
       _alwaysFreeFeatureCodes.contains(featureCode) ||
       hasFullAccess || cachedFeatures?[featureCode] == 'active';
@@ -595,6 +729,9 @@ class SubscriptionService {
     cachedChatUsage = null;
     cachedReportUsage = null;
     _meInFlight = null;
+    // Drop in-memory only — per-farmer prefs stay so re-login still shows
+    // "Already redeemed" before /me/ returns.
+    _promoRedeemedMemory = false;
   }
 
   // ── 1) GET /plans/ — no auth ──────────────────────────────────────
@@ -666,6 +803,11 @@ class SubscriptionService {
       cachedReportUsage = ReportUsage.fromJson(
         usage?['farm_report'] is Map ? Map<String, dynamic>.from(usage!['farm_report'] as Map) : null,
       );
+      // Persist redeem so Offers stays locked across logout / app kill
+      // even when /me/ is briefly incomplete next session.
+      if (hasRedeemedPromoOffer) {
+        await markPromoRedeemedLocally();
+      }
       return (plan: plan, features: features);
     }
     if (resp.statusCode == 401) {
@@ -767,11 +909,15 @@ class SubscriptionService {
     final resp = await http.post(Uri.parse(url), headers: _authHeaders, body: '{}');
     debugPrint('[SubscriptionService] start-trial ${resp.statusCode}: ${resp.body}');
     final body = _safeJson(resp.body);
-    if (resp.statusCode == 201) return;
+    if (resp.statusCode == 201) {
+      await markPromoRedeemedLocally();
+      return;
+    }
     final msg = body['error']?.toString() ??
         body['message']?.toString() ??
         body['detail']?.toString();
     if (resp.statusCode == 409) {
+      await markPromoRedeemedLocally();
       throw SubscriptionApiException(
         (msg != null && msg.isNotEmpty)
             ? msg

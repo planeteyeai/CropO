@@ -63,26 +63,8 @@ class OfferImageCache {
       };
 
   static List<String> _candidateUrls(String displayUrl) {
-    if (!kIsWeb) return [displayUrl];
-    final proxied = _proxied(displayUrl);
-    if (proxied != displayUrl) return [proxied, displayUrl];
+    // Always hit the real API host (ngrok / Railway). Do not rewrite to :8006.
     return [displayUrl];
-  }
-
-  static String _proxied(String url) {
-    final parsed = Uri.tryParse(url);
-    if (parsed == null || !AppEnv.isNgrokUrl(url)) return url;
-    final proxy = Uri.tryParse(AppEnv.apiBaseUrl);
-    if (proxy == null) return url;
-    final host = proxy.host.toLowerCase();
-    if (host != '127.0.0.1' && host != 'localhost') return url;
-    return Uri(
-      scheme: proxy.scheme,
-      host: proxy.host,
-      port: proxy.hasPort ? proxy.port : null,
-      path: parsed.path,
-      query: parsed.hasQuery ? parsed.query : null,
-    ).toString();
   }
 
   static Future<Uint8List?> _getBytes(String url) async {
