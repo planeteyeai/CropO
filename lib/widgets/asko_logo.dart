@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
-/// AskO mark — same as commit 25bde14: play `asko_chatbot.gif` via [Image.asset].
-/// (Original continuous 3D clockwise GIF visualization; no substitute spin.)
+/// AskO mark — shipped animated WebP (GIF sources are gitignored for deploy size).
 class AskoLogo extends StatelessWidget {
   final double size;
   final bool spin;
@@ -9,7 +8,7 @@ class AskoLogo extends StatelessWidget {
   final BoxFit fit;
   final int? cacheSize;
 
-  static const String asset = 'assets/images/asko_chatbot.gif';
+  static const String asset = 'assets/images/asko_chatbot.webp';
 
   const AskoLogo({
     super.key,

@@ -151,7 +151,7 @@ local_api_proxy_server.py
 fruit_proxy_server.js
 # Keep: tools/gif_to_webp_hq.py, fix_lfs_placeholders.py, compute_app_size.py
 
-# ??? Legacy GIF sources superseded by WebP (do NOT ship; not in pubspec) ??
+# Local oversized GIF sources (do NOT ship — pubspec uses tracked *.webp).
 # Still shipped (keep tracked): warehouse / wholesaler / logistics role GIFs.
 assets/images/CropO GIF.gif
 assets/images/asko_chatbot.gif

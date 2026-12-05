@@ -158,7 +158,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
       body: Stack(children: [
         // ── Hero GIF (same as commit 25bde14) ─────────────────────────
         Positioned.fill(
-          child: Image.asset('assets/images/CropO GIF.gif',
+          child: Image.asset('assets/images/CropO GIF.webp',
               fit: BoxFit.cover)),
 
         // ── Role GIF overlay (fades in on role tap) ────────────────────

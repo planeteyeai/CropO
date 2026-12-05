@@ -74,16 +74,14 @@ flutter:
     - assets/animations/warehouse.gif
     - assets/animations/wholesaler.gif
     - assets/animations/logistics.gif
-    # Onboarding hero kept as bundled WebP fallback when CROPO_HERO_URL is unset.
-    # Prefer --dart-define=CROPO_HERO_URL=... to keep this out of the base APK.
-    - assets/images/CropO GIF.gif
+    # Ship only git-tracked assets (large GIFs are gitignored — use WebP).
     - assets/images/CropO GIF.webp
-    - assets/images/animals/male_chicken.gif
-    - assets/images/animals/female_chicken.gif
-    - assets/images/animals/duck.gif
-    - assets/images/animals/lamb.gif
-    - assets/images/animals/rabbit.gif
-    - assets/images/animals/sheep.gif
+    - assets/images/animals/male_chicken.webp
+    - assets/images/animals/female_chicken.webp
+    - assets/images/animals/duck.webp
+    - assets/images/animals/lamb.webp
+    - assets/images/animals/rabbit.webp
+    - assets/images/animals/sheep.webp
     - assets/images/farmstatus.png
     - assets/images/farmboard.png
     - assets/images/ai_help.png
@@ -92,12 +90,11 @@ flutter:
     - assets/images/under_maintenance.png
     - assets/images/ai_scan.png
     - assets/images/ai_cam.png
-    - assets/images/asko_chatbot.gif
-    - assets/images/asko_bot.gif
+    - assets/images/asko_chatbot.webp
     - assets/three/farm_3d.html
     - assets/three/three.min.js
-    - assets/images/farmer_walk.gif
-    - assets/images/farmer_hi.gif
+    - assets/images/farmer_walk.webp
+    - assets/images/farmer_hi.webp
     - assets/images/dummy_warehouse/
     - assets/crops/wheat.png
     - assets/crops/corn.png
