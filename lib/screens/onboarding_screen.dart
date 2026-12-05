@@ -9,7 +9,7 @@ import 'forgot_password_screen.dart';
 import '../utils/mixpanel_events.dart';
 
 import '../widgets/tx.dart';
-import '../widgets/cached_remote_image.dart';
+import '../widgets/asko_logo.dart';
 // ═══════════════════════════════════════════════════════════════════════════
 //  OnboardingScreen — 4-role animated login/register
 // ═══════════════════════════════════════════════════════════════════════════
@@ -156,9 +156,10 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     return Scaffold(
       backgroundColor: Colors.black,
       body: Stack(children: [
-        // ── Hero: remote cache when CROPO_HERO_URL set, else bundled WebP ─
+        // ── Hero GIF (same as commit 25bde14) ─────────────────────────
         Positioned.fill(
-          child: CachedRemoteImage.cropoHero(fit: BoxFit.cover)),
+          child: Image.asset('assets/images/CropO GIF.gif',
+              fit: BoxFit.cover)),
 
         // ── Role GIF overlay (fades in on role tap) ────────────────────
         if (_selected != _Role.none && _gifAsset.isNotEmpty)
@@ -166,7 +167,8 @@ class _OnboardingScreenState extends State<OnboardingScreen>
             child: FadeTransition(
               opacity: _bgFade,
               child: Image.asset(_gifAsset, fit: BoxFit.cover,
-                  key: ValueKey(_gifAsset)),
+                  key: ValueKey(_gifAsset),
+                  cacheWidth: 720),
             )),
 
         // ── Dark gradient overlay ─────────────────────────────────────
@@ -195,6 +197,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                 _CropOLogo(size: 52),
               ]),
               const SizedBox(height: 6),
+              // Tagline translates; brand word "Crop" in _CropOLogo stays English.
               TX(
                 _selected == _Role.none
                     ? 'Your crops are waiting'
@@ -773,8 +776,8 @@ class _CropOLogo extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        // ── "Crop" in dark green ──────────────────────────────────────
-        TX(
+        // Brand word stays English — never run through TX/i18n.
+        Text(
           'Crop',
           style: TextStyle(
             fontSize: textH,
@@ -790,7 +793,10 @@ class _CropOLogo extends StatelessWidget {
           child: SizedBox(
             width: circleD,
             height: circleD,
-            child: Image.asset('assets/images/asko_chatbot.webp', fit: BoxFit.cover),
+            child: AskoLogo(
+              size: circleD,
+              fit: BoxFit.cover,
+            ),
           ),
         ),
       ],

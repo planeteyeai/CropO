@@ -23,6 +23,7 @@ import '../widgets/rain_overlay.dart';
 import '../widgets/weather_alert_banner.dart';
 import '../widgets/cluster_fab.dart';
 import '../widgets/asko_chatbot.dart';
+import '../widgets/asko_logo.dart';
 import '../services/weather_service.dart';
 import '../services/plot_layer_api.dart';
 import '../services/plot_api_prefetch.dart';
@@ -627,7 +628,7 @@ class _DashboardScreenState extends State<DashboardScreen>
         ctaLabel: 'View Forecast',
         onCta: _openWeatherSheet,
         source: BubbleSource.weather,
-        gifAsset: 'assets/images/animals/duck.webp',
+        gifAsset: 'assets/images/animals/duck.gif',
       ),
 
       // ── Water uptake → from FARM STATUS ────────────────────────────
@@ -654,7 +655,7 @@ class _DashboardScreenState extends State<DashboardScreen>
         ctaLabel: 'Open Pest Layer',
         onCta: () => _openEngageLayer('PESTS'),
         source: BubbleSource.farmStatus,
-        gifAsset: 'assets/images/animals/female_chicken.webp',
+        gifAsset: 'assets/images/animals/female_chicken.gif',
       ),
 
       // ── Growth → from FARM STATUS ───────────────────────────────────
@@ -668,7 +669,7 @@ class _DashboardScreenState extends State<DashboardScreen>
         ctaLabel: 'Open Growth Layer',
         onCta: () => _openEngageLayer('GROWTH'),
         source: BubbleSource.farmStatus,
-        gifAsset: 'assets/images/animals/lamb.webp',
+        gifAsset: 'assets/images/animals/lamb.gif',
       ),
 
       // ── Soil moisture → from FARM STATUS ────────────────────────────
@@ -682,7 +683,7 @@ class _DashboardScreenState extends State<DashboardScreen>
         ctaLabel: 'Open Soil Layer',
         onCta: () => _openEngageLayer('SOIL'),
         source: BubbleSource.farmStatus,
-        gifAsset: 'assets/images/animals/rabbit.webp',
+        gifAsset: 'assets/images/animals/rabbit.gif',
       ),
 
       // ── Market price → from live mandi marquee ──────────────────────
@@ -696,7 +697,7 @@ class _DashboardScreenState extends State<DashboardScreen>
         ctaLabel: 'Check Rates',
         onCta: () => setState(() => _panel = ActivePanel.market),
         source: BubbleSource.market,
-        gifAsset: 'assets/images/animals/male_chicken.webp',
+        gifAsset: 'assets/images/animals/male_chicken.gif',
       ),
 
       // ── Chatbot → from AI HELP ──────────────────────────────────────
@@ -756,7 +757,7 @@ class _DashboardScreenState extends State<DashboardScreen>
             field: widget.field,
             actionableAlerts: widget.actionableAlerts)),
         source: BubbleSource.farmBoard,
-        gifAsset: 'assets/images/animals/sheep.webp',
+        gifAsset: 'assets/images/animals/sheep.gif',
       ),
     ];
 
@@ -4328,14 +4329,7 @@ class _FloatingAskOBackState extends State<_FloatingAskOBack>
       child: AnimatedBuilder(
         animation: _anim,
         builder: (_, child) => Transform.scale(scale: _anim.value, child: child),
-        child: Image.asset(
-          'assets/images/asko_chatbot.webp',
-          width: 56,
-          height: 56,
-          fit: BoxFit.contain,
-          errorBuilder: (_, __, ___) => const Icon(
-            Icons.smart_toy_rounded, size: 48, color: Color(0xFF66BB6A)),
-        ),
+        child: const AskoLogo(size: 56),
       ),
     );
   }
@@ -4761,23 +4755,7 @@ class _BottomBarAskOState extends State<_BottomBarAskO>
             scale: _pulse.value,
             child: child,
           ),
-          child: Image.asset(
-            'assets/images/asko_chatbot.webp',
-            width: 62,
-            height: 62,
-            fit: BoxFit.contain,
-            errorBuilder: (_, __, ___) => Container(
-              width: 62,
-              height: 62,
-              decoration: const BoxDecoration(
-                color: Color(0xFF2E7D32),
-                shape: BoxShape.circle,
-              ),
-              alignment: Alignment.center,
-              child: const Icon(Icons.smart_toy_rounded,
-                  color: Colors.white, size: 34),
-            ),
-          ),
+          child: const AskoLogo(size: 62),
         ),
       ),
     );
@@ -6397,17 +6375,21 @@ class _WeatherForecastSheetState extends State<_WeatherForecastSheet> {
       final maxT = (daily['temperature_2m_max'] as List?) ?? const [];
       final minT = (daily['temperature_2m_min'] as List?) ?? const [];
 
-      final cropDays = crop?.days ?? const <TempDayForecast>[];
-      final count = cropDays.isNotEmpty
-          ? [dates.length, cropDays.length].reduce((a, b) => a < b ? a : b)
-          : dates.length;
+      // Never shrink Open-Meteo's 16-day series to CropO's shorter list.
+      // Older min(crop, om) logic left Weekly/Monthly with 1 day whenever
+      // TemperatureApi only returned today (e.g. missing /temperature-forecast).
+      final cropByDate = <String, TempDayForecast>{
+        for (final d in (crop?.days ?? const <TempDayForecast>[])) d.date: d,
+      };
+      final count = dates.length;
       if (count == 0) {
         if (mounted) setState(() => _dailyLoading = false);
         return;
       }
 
       final list = List.generate(count, (i) {
-        final cropDay = i < cropDays.length ? cropDays[i] : null;
+        final date = dates[i];
+        final cropDay = cropByDate[date];
         final omMax = i < maxT.length && maxT[i] is num
             ? (maxT[i] as num).toDouble()
             : null;
@@ -6415,7 +6397,7 @@ class _WeatherForecastSheetState extends State<_WeatherForecastSheet> {
             ? (minT[i] as num).toDouble()
             : null;
         return _DailyForecast(
-          date: cropDay?.date ?? dates[i],
+          date: date,
           maxTempC: cropDay?.maxTempC ?? omMax ?? cropDay?.avgTempC ?? omMin ?? 0,
           minTempC: cropDay?.minTempC ?? omMin ?? cropDay?.avgTempC ?? omMax ?? 0,
           rainPct: i < rainP.length
@@ -7779,8 +7761,9 @@ class _TodaysPlanIntroOverlayState extends State<_TodaysPlanIntroOverlay>
           top: -92, right: -14,
           child: IgnorePointer(
             child: Image.asset(
-              'assets/images/animals/male_chicken.webp',
+              'assets/images/animals/male_chicken.gif',
               width: 192,
+              cacheWidth: 384,
               errorBuilder: (_, __, ___) => const SizedBox.shrink(),
             ),
           ),

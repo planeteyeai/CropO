@@ -22,11 +22,12 @@ import '../services/cropo_chatbot_service.dart';
 import '../services/cropo_ai_backend_service.dart';
 import '../main.dart' show appLocale;
 
+import 'asko_logo.dart';
 import 'tx.dart';
 // ═══════════════════════════════════════════════════════════════════════════
 //  ASKO — Floating Farm AI Chatbot
 //
-//  • Floating button on the LEFT side using the AskO GIF
+//  • Floating button on the LEFT side using the AskO logo (GPU spin)
 //  • Opens an attractive bottom sheet chatbot panel
 //  • Fetches live soil, weather, alerts context before calling Gemini
 //  • Gemini 2.5 Flash answers farming questions with remedies, causes, etc.
@@ -98,12 +99,7 @@ class _AskOFloatingButtonState extends State<AskOFloatingButton>
           scale: _isOpen ? 1.0 : _pulseAnim.value,
           child: child,
         ),
-        child: Image.asset(
-          'assets/images/asko_chatbot.webp',
-          width: 72,
-          height: 72,
-          fit: BoxFit.contain,
-        ),
+        child: const AskoLogo(size: 72),
       ),
     );
   }
@@ -908,11 +904,8 @@ Do NOT give generic advice — always connect to the actual numbers from the far
                 shape: BoxShape.circle,
                 border: Border.all(color: Colors.white.withOpacity(0.3), width: 2),
               ),
-              child: ClipOval(
-                child: Image.asset(
-                  'assets/images/asko_chatbot.webp',
-                  fit: BoxFit.cover,
-                ),
+              child: const ClipOval(
+                child: AskoLogo(size: 46, spin: false, fit: BoxFit.cover),
               ),
             ),
             const SizedBox(width: 12),
@@ -1286,11 +1279,8 @@ class _MessageBubble extends StatelessWidget {
             Container(
               width: 32, height: 32,
               decoration: const BoxDecoration(shape: BoxShape.circle),
-              child: ClipOval(
-                child: Image.asset(
-                  'assets/images/asko_chatbot.webp',
-                  fit: BoxFit.cover,
-                ),
+              child: const ClipOval(
+                child: AskoLogo(size: 32, spin: false, fit: BoxFit.cover),
               ),
             ),
             const SizedBox(width: 8),
@@ -1413,11 +1403,8 @@ class _TypingBubble extends StatelessWidget {
         Container(
           width: 32, height: 32,
           decoration: const BoxDecoration(shape: BoxShape.circle),
-          child: ClipOval(
-            child: Image.asset(
-              'assets/images/asko_chatbot.webp',
-              fit: BoxFit.cover,
-            ),
+          child: const ClipOval(
+            child: AskoLogo(size: 32, spin: false, fit: BoxFit.cover),
           ),
         ),
         const SizedBox(width: 8),

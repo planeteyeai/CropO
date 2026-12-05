@@ -508,28 +508,38 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
     final excPct  = waterPcts['excellent'] ?? 0;
     final exsPct  = waterPcts['excess']    ?? 0;
 
+    // Status / title keys stay English for TX catalog lookup; detail templates
+    // use placeholders so numbers stay live while the sentence translates.
     String waterStatus, waterDetail, waterAction;
     Color waterStatusColor;
     if (waterVal < 0.3) {
       waterStatus = 'LOW';
       waterStatusColor = const Color(0xFF0288D1);
-      waterDetail = '${lessPct.toStringAsFixed(0)}% low, ${defPct.toStringAsFixed(0)}% deficient. Root zone stress. Irrigate immediately.';
-      waterAction = 'Apply ${((1.0 - waterVal) * 25).round()}mm irrigation. Target deficient zones first. Evening 5–7 PM.';
+      waterDetail = tr('{less}% low, {def}% deficient. Root zone stress. Irrigate immediately.')
+          .replaceAll('{less}', lessPct.toStringAsFixed(0))
+          .replaceAll('{def}', defPct.toStringAsFixed(0));
+      waterAction = tr('Apply {mm}mm irrigation. Target deficient zones first. Evening 5–7 PM.')
+          .replaceAll('{mm}', ((1.0 - waterVal) * 25).round().toString());
     } else if (waterVal < 0.6) {
       waterStatus = 'MODERATE';
       waterStatusColor = const Color(0xFF0288D1);
-      waterDetail = '${adqPct.toStringAsFixed(0)}% adequate, ${lessPct.toStringAsFixed(0)}% low. Trending downward.';
-      waterAction = 'Light irrigation 8–12mm within 48h. Avoid overwatering adequate zones.';
+      waterDetail = tr('{adq}% adequate, {less}% low. Trending downward.')
+          .replaceAll('{adq}', adqPct.toStringAsFixed(0))
+          .replaceAll('{less}', lessPct.toStringAsFixed(0));
+      waterAction = tr('Light irrigation 8–12mm within 48h. Avoid overwatering adequate zones.');
     } else if (exsPct > 20) {
       waterStatus = 'EXCESS';
       waterStatusColor = const Color(0xFF1565C0);
-      waterDetail = '${exsPct.toStringAsFixed(0)}% excess moisture. Waterlogging and root rot risk.';
-      waterAction = 'Stop irrigation. Clear drainage channels. Monitor for fungal disease.';
+      waterDetail = tr('{exs}% excess moisture. Waterlogging and root rot risk.')
+          .replaceAll('{exs}', exsPct.toStringAsFixed(0));
+      waterAction = tr('Stop irrigation. Clear drainage channels. Monitor for fungal disease.');
     } else {
       waterStatus = 'ADEQUATE';
       waterStatusColor = const Color(0xFF2E7D32);
-      waterDetail = '${adqPct.toStringAsFixed(0)}% adequate, ${excPct.toStringAsFixed(0)}% excellent. Healthy uptake.';
-      waterAction = 'No irrigation today. Recheck in 2–3 days.';
+      waterDetail = tr('{adq}% adequate, {exc}% excellent. Healthy uptake.')
+          .replaceAll('{adq}', adqPct.toStringAsFixed(0))
+          .replaceAll('{exc}', excPct.toStringAsFixed(0));
+      waterAction = tr('No irrigation today. Recheck in 2–3 days.');
     }
     // Pest
     String pestStatus, pestDetail, pestAction;
@@ -537,18 +547,23 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
     if (pestVal > 0.7) {
       pestStatus = 'HIGH';
       pestStatusColor = const Color(0xFFD32F2F);
-      pestDetail = 'High risk ${(pestVal * 100).round()}%. ${tempC.round()}°C favours Aphids & Whitefly.';
-      pestAction = 'Scout field now. Apply neem oil. Target boundaries first.';
+      pestDetail = tr('High risk {pct}%. {temp}°C favours Aphids & Whitefly.')
+          .replaceAll('{pct}', (pestVal * 100).round().toString())
+          .replaceAll('{temp}', tempC.round().toString());
+      pestAction = tr('Scout field now. Apply neem oil. Target boundaries first.');
     } else if (pestVal > 0.4) {
       pestStatus = 'MODERATE';
       pestStatusColor = const Color(0xFFF57C00);
-      pestDetail = 'Moderate risk ${(pestVal * 100).round()}%. ${tempC.round()}°C supports pest activity.';
-      pestAction = 'Inspect weekly. Prepare biological controls. Avoid spray in high wind.';
+      pestDetail = tr('Moderate risk {pct}%. {temp}°C supports pest activity.')
+          .replaceAll('{pct}', (pestVal * 100).round().toString())
+          .replaceAll('{temp}', tempC.round().toString());
+      pestAction = tr('Inspect weekly. Prepare biological controls. Avoid spray in high wind.');
     } else {
       pestStatus = 'LOW';
       pestStatusColor = const Color(0xFF2E7D32);
-      pestDetail = 'Low activity — risk ${(pestVal * 100).round()}%. Conditions unfavourable for infestation.';
-      pestAction = 'Continue routine monitoring. Maintain beneficial insect habitats.';
+      pestDetail = tr('Low activity — risk {pct}%. Conditions unfavourable for infestation.')
+          .replaceAll('{pct}', (pestVal * 100).round().toString());
+      pestAction = tr('Continue routine monitoring. Maintain beneficial insect habitats.');
     }
     // Weather / Micro-Climate
     String climateStatus, climateDetail, climateAction;
@@ -557,24 +572,33 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
     if (wCond == WeatherCondition.rain || wCond == WeatherCondition.thunderstorm) {
       climateStatus = 'WET';
       climateStatusColor = const Color(0xFF0288D1);
-      climateDetail = 'Active rain. Humidity $humidity%, wind ${windMs.toStringAsFixed(1)} m/s. Operations disrupted.';
-      climateAction = 'Postpone spraying & harvest. Check drainage. Resume after 24h dry.';
+      climateDetail = tr('Active rain. Humidity {hum}%, wind {wind} m/s. Operations disrupted.')
+          .replaceAll('{hum}', '$humidity')
+          .replaceAll('{wind}', windMs.toStringAsFixed(1));
+      climateAction = tr('Postpone spraying & harvest. Check drainage. Resume after 24h dry.');
     } else if (windMs > 8) {
       climateStatus = 'WINDY';
       climateStatusColor = const Color(0xFFF57C00);
-      climateDetail = 'Wind ${windMs.toStringAsFixed(1)} m/s — above spray threshold. ${tempC.round()}°C, humidity $humidity%.';
-      climateAction = 'Delay fertiliser/pesticide spray. Secure drip lines. Monitor lodging.';
+      climateDetail = tr('Wind {wind} m/s — above spray threshold. {temp}°C, humidity {hum}%.')
+          .replaceAll('{wind}', windMs.toStringAsFixed(1))
+          .replaceAll('{temp}', tempC.round().toString())
+          .replaceAll('{hum}', '$humidity');
+      climateAction = tr('Delay fertiliser/pesticide spray. Secure drip lines. Monitor lodging.');
     } else if (tempC > 38) {
       climateStatus = 'HOT';
       climateStatusColor = const Color(0xFFD32F2F);
-      climateDetail = 'Extreme ${tempC.round()}°C. High evapotranspiration. Humidity $humidity%.';
-      climateAction = 'Irrigate 5–7 AM only. No field work 11 AM–3 PM.';
+      climateDetail = tr('Extreme {temp}°C. High evapotranspiration. Humidity {hum}%.')
+          .replaceAll('{temp}', tempC.round().toString())
+          .replaceAll('{hum}', '$humidity');
+      climateAction = tr('Irrigate 5–7 AM only. No field work 11 AM–3 PM.');
     } else {
       climateStatus = 'FAIR';
       climateStatusColor = const Color(0xFFF57C00);
-      climateDetail =
-          'Favourable: ${tempC.round()}°C, humidity $humidity%, wind ${windMs.toStringAsFixed(1)} m/s.';
-      climateAction = 'Best spray window: tomorrow 6–10 AM. Low drift risk.';
+      climateDetail = tr('Favourable: {temp}°C, humidity {hum}%, wind {wind} m/s.')
+          .replaceAll('{temp}', tempC.round().toString())
+          .replaceAll('{hum}', '$humidity')
+          .replaceAll('{wind}', windMs.toStringAsFixed(1));
+      climateAction = tr('Best spray window: tomorrow 6–10 AM. Low drift risk.');
     }
 
     return [
@@ -629,16 +653,28 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
         String status; Color statusColor; String detail; String action;
         if (progress > 0.70) {
           status = 'RICH'; statusColor = const Color(0xFF1B5E20);
-          detail = 'N: ${soilN.toStringAsFixed(0)}, P: ${soilP.toStringAsFixed(0)}, K: ${soilK.toStringAsFixed(0)} kg/ha. pH ${ph.toStringAsFixed(1)} — optimal.';
-          action = 'Healthy levels. Maintain schedule. Avoid over-fertilisation.';
+          detail = tr('N: {n}, P: {p}, K: {k} kg/ha. pH {ph} — optimal.')
+              .replaceAll('{n}', soilN.toStringAsFixed(0))
+              .replaceAll('{p}', soilP.toStringAsFixed(0))
+              .replaceAll('{k}', soilK.toStringAsFixed(0))
+              .replaceAll('{ph}', ph.toStringAsFixed(1));
+          action = tr('Healthy levels. Maintain schedule. Avoid over-fertilisation.');
         } else if (progress > 0.40) {
           status = 'READY'; statusColor = const Color(0xFF2E7D32);
-          detail = 'N: ${soilN.toStringAsFixed(0)}, P: ${soilP.toStringAsFixed(0)}, K: ${soilK.toStringAsFixed(0)} kg/ha. pH ${ph.toStringAsFixed(1)}.';
-          action = 'Nitrogen top-dressing (Urea 46%) within 7 days.';
+          detail = tr('N: {n}, P: {p}, K: {k} kg/ha. pH {ph}.')
+              .replaceAll('{n}', soilN.toStringAsFixed(0))
+              .replaceAll('{p}', soilP.toStringAsFixed(0))
+              .replaceAll('{k}', soilK.toStringAsFixed(0))
+              .replaceAll('{ph}', ph.toStringAsFixed(1));
+          action = tr('Nitrogen top-dressing (Urea 46%) within 7 days.');
         } else {
           status = 'LOW'; statusColor = const Color(0xFFF57F17);
-          detail = 'N: ${soilN.toStringAsFixed(0)}, P: ${soilP.toStringAsFixed(0)}, K: ${soilK.toStringAsFixed(0)} kg/ha. pH ${ph.toStringAsFixed(1)} — intervene now.';
-          action = 'Apply NPK 20:20:20 immediately. Check pH 6.0–7.5.';
+          detail = tr('N: {n}, P: {p}, K: {k} kg/ha. pH {ph} — intervene now.')
+              .replaceAll('{n}', soilN.toStringAsFixed(0))
+              .replaceAll('{p}', soilP.toStringAsFixed(0))
+              .replaceAll('{k}', soilK.toStringAsFixed(0))
+              .replaceAll('{ph}', ph.toStringAsFixed(1));
+          action = tr('Apply NPK 20:20:20 immediately. Check pH 6.0–7.5.');
         }
 
         return {
@@ -747,6 +783,7 @@ class _InsightsFullScreenState extends State<InsightsFullScreen>
         insight:             insight,
         weather:             _weather,
         tempForecast:        _tempForecast,
+        tempLoading:         _tempLoading,
         soilData:            widget.soilData,
         waterData:           _waterData,
         pestData:            _pestData,
@@ -2059,7 +2096,8 @@ class _SummaryPoints extends StatelessWidget {
                 style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w900,
                     color: Colors.black54))),
           ),
-          Expanded(child: TX(e.value,
+          // Detail text is already tr()'d in _buildInsights (with live numbers).
+          Expanded(child: Text(e.value,
               maxLines: 2, overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600,
                   color: Color(0xCC000000), height: 1.3))),
@@ -2794,9 +2832,15 @@ class _WeatherPainter extends CustomPainter {
 // ═══════════════════════════════════════════════════════════════════════════
 class _WeatherTempChart extends StatefulWidget {
   final TempForecastResult? tempForecast;
+  final bool                tempLoading;
   final WeatherData?        weather;
   final Color               color;
-  const _WeatherTempChart({this.tempForecast, this.weather, required this.color});
+  const _WeatherTempChart({
+    this.tempForecast,
+    this.tempLoading = false,
+    this.weather,
+    required this.color,
+  });
   @override State<_WeatherTempChart> createState() => _WeatherTempChartState();
 }
 
@@ -3200,10 +3244,27 @@ class _WeatherTempChartState extends State<_WeatherTempChart>
     );
   }
 
+  Widget _forecastBusyOrEmpty(String emptyMsg) {
+    if (widget.tempLoading ||
+        (widget.tempForecast == null && widget.weather == null)) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 28),
+        child: Center(
+          child: SizedBox(
+            width: 22,
+            height: 22,
+            child: CircularProgressIndicator(strokeWidth: 2.2),
+          ),
+        ),
+      );
+    }
+    return _noData(emptyMsg);
+  }
+
   // ── Hourly forecast ──────────────────────────────────────────────────
   Widget _hourlyForecast(TempForecastResult? tf) {
     final hourly = tf?.days.isNotEmpty == true ? tf!.days[0].hourly : <TempHourPoint>[];
-    if (hourly.isEmpty) return _noData('Hourly data unavailable');
+    if (hourly.isEmpty) return _forecastBusyOrEmpty('Hourly data unavailable');
     return SizedBox(
       height: 112,
       child: ListView.builder(
@@ -3246,7 +3307,9 @@ class _WeatherTempChartState extends State<_WeatherTempChart>
 
   // ── Weekly forecast ──────────────────────────────────────────────────
   Widget _weeklyForecast(TempForecastResult? tf) {
-    if (tf == null || tf.days.isEmpty) return _noData('Weekly data unavailable');
+    if (tf == null || tf.days.isEmpty) {
+      return _forecastBusyOrEmpty('Weekly data unavailable');
+    }
     return SizedBox(
       height: 112,
       child: ListView.builder(
@@ -3285,7 +3348,9 @@ class _WeatherTempChartState extends State<_WeatherTempChart>
 
   // ── Monthly forecast ─────────────────────────────────────────────────
   Widget _monthlyForecast(TempForecastResult? tf) {
-    if (tf == null || tf.days.isEmpty) return _noData('Monthly data unavailable');
+    if (tf == null || tf.days.isEmpty) {
+      return _forecastBusyOrEmpty('Monthly data unavailable');
+    }
     // Group into weeks of 7
     final days = tf.days;
     final weekCount = (days.length / 7).ceil();
@@ -6022,6 +6087,7 @@ class FieldDetailScreen extends StatefulWidget {
   final Map<String, dynamic> insight;
   final WeatherData?         weather;
   final TempForecastResult?  tempForecast;
+  final bool                 tempLoading;
   final SoilData             soilData;
   final PlotLayerResponse?   waterData;
   final PlotLayerResponse?   pestData;
@@ -6039,6 +6105,7 @@ class FieldDetailScreen extends StatefulWidget {
     required this.insight,
     required this.weather,
     this.tempForecast,
+    this.tempLoading = false,
     required this.soilData,
     this.waterData,
     this.pestData,
@@ -7236,6 +7303,7 @@ class FieldDetailScreenState extends State<FieldDetailScreen>
               if (apiType == 'weather') ...[
                 _WeatherTempChart(
                   tempForecast: widget.tempForecast,
+                  tempLoading:  widget.tempLoading,
                   weather:      widget.weather,
                   color:        color,
                 ),

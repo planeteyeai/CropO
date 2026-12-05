@@ -421,17 +421,22 @@ class _ClusterLabel extends StatelessWidget {
 // ═══════════════════════════════════════════════════════════════════════════
 
 class MapLayerItem {
-  final String label;
+  /// Stable English key used for API / gating / map state (`GROWTH`, `WATER`, …).
+  /// Never translate this — only [label] is localized for UI.
+  final String id;
   final String emoji;
   final Color color;
   bool active;
 
   MapLayerItem({
-    required this.label,
+    required this.id,
     required this.emoji,
     required this.color,
     this.active = false,
   });
+
+  /// Localized chip text only — do not use for switches or API calls.
+  String get label => tr(id);
 }
 
 typedef PlotAnalysisLayerCallback = void Function(
@@ -477,10 +482,10 @@ class _MapLayersClusterState extends State<MapLayersCluster>
   String? _loadingLabel;
 
   final List<MapLayerItem> _layers = [
-    MapLayerItem(label: tr('GROWTH'), emoji: '🌱', color: const Color(0xFF43A047)),
-    MapLayerItem(label: tr('WATER'), emoji: '💧', color: const Color(0xFF0288D1)),
-    MapLayerItem(label: tr('SOIL'), emoji: '🟫', color: const Color(0xFF8D6E63)),
-    MapLayerItem(label: tr('PESTS'), emoji: '🐛', color: const Color(0xFFE53935)),
+    MapLayerItem(id: 'GROWTH', emoji: '🌱', color: const Color(0xFF43A047)),
+    MapLayerItem(id: 'WATER', emoji: '💧', color: const Color(0xFF0288D1)),
+    MapLayerItem(id: 'SOIL', emoji: '🟫', color: const Color(0xFF8D6E63)),
+    MapLayerItem(id: 'PESTS', emoji: '🐛', color: const Color(0xFFE53935)),
   ];
 
   @override
@@ -521,11 +526,14 @@ class _MapLayersClusterState extends State<MapLayersCluster>
       return;
     }
 
+    // Always use English [layer.id] for API / map state. [layer.label] is
+    // display-only and changes with app language.
+    final id = layer.id;
+
     if (layer.active) {
-      final label = layer.label;
       setState(() => layer.active = false);
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) widget.onAnalysisLayer(label, false, null);
+        if (mounted) widget.onAnalysisLayer(id, false, null);
       });
       // Close the cluster — user must tap FARM STATUS again to reopen
       // the layer picker before changing or re-toggling a layer.
@@ -533,10 +541,10 @@ class _MapLayersClusterState extends State<MapLayersCluster>
       return;
     }
 
-    setState(() => _loadingLabel = layer.label);
+    setState(() => _loadingLabel = id);
     try {
       final PlotLayerResponse res;
-      switch (layer.label) {
+      switch (id) {
         case 'GROWTH':
           res = await PlotLayerApi.fetchGrowth(plot);
           break;
@@ -559,18 +567,17 @@ class _MapLayersClusterState extends State<MapLayersCluster>
       }
 
       if (!mounted || widget.plotName.trim() != plot) return;
-      final label = layer.label;
       setState(() {
         // ── Auto-deactivate all other layers ──────────────────────
         // Only one layer can be active at a time — clear the rest
         // so the UI shows a single selected state.
         for (final l in _layers) {
-          l.active = l.label == label;
+          l.active = l.id == id;
         }
         _loadingLabel = null;
       });
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) widget.onAnalysisLayer(label, true, res);
+        if (mounted) widget.onAnalysisLayer(id, true, res);
       });
       // Close the cluster — user must tap FARM STATUS again to reopen
       // the layer picker before changing or switching off this layer.
@@ -667,7 +674,7 @@ class _MapLayersClusterState extends State<MapLayersCluster>
                         ),
                       ),
                       child: Center(
-                        child: _loadingLabel == layer.label
+                        child: _loadingLabel == layer.id
                             ? const SizedBox(
                                 width: 22,
                                 height: 22,
@@ -691,8 +698,9 @@ class _MapLayersClusterState extends State<MapLayersCluster>
                             : Colors.black.withOpacity(0.55),
                         borderRadius: BorderRadius.circular(6),
                       ),
+                      // Pass English id — TX translates for display only.
                       child: TX(
-                        layer.label,
+                        layer.id,
                         style: const TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w900,

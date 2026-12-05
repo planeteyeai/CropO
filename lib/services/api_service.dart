@@ -340,7 +340,9 @@ class ApiService {
     if (msg.contains('SocketException') || msg.contains('Failed host lookup') ||
         msg.contains('No address associated') || msg.contains('errno = 7') ||
         msg.contains('Network is unreachable') || msg.contains('Connection refused') ||
-        msg.contains('ClientException')) {
+        msg.contains('ClientException') || msg.contains('Failed to fetch') ||
+        msg.contains('XMLHttpRequest')) {
+      // On Flutter web this often means CORS / blocked header, not offline.
       return 'Unable to connect. Please check your internet connection.';
     }
     if (msg.contains('TimeoutException') || msg.contains('timed out')) {

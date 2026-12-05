@@ -353,9 +353,10 @@ class TempHourPoint {
   final int    rainPct;
   const TempHourPoint({required this.time, required this.tempC, required this.rainPct});
   factory TempHourPoint.fromJson(Map<String, dynamic> j) => TempHourPoint(
-    time:    j['time']                as String,
-    tempC:   (j['temperature_celsius'] as num).toDouble(),
-    rainPct: (j['rainfall_percentage'] as num).toInt(),
+    time:    (j['time'] ?? '').toString(),
+    // Hosted API may return null precipitation_probability for some hours.
+    tempC:   (j['temperature_celsius'] as num?)?.toDouble() ?? 0,
+    rainPct: (j['rainfall_percentage'] as num?)?.toInt() ?? 0,
   );
   // Hour label: "14:00"
   String get hourLabel => time.length >= 16 ? time.substring(11, 16) : time;
@@ -374,13 +375,24 @@ class TempDayForecast {
   });
   factory TempDayForecast.fromJson(Map<String, dynamic> j) {
     final rawHourly = j['hourly'] as List? ?? [];
+    final hourly = <TempHourPoint>[];
+    for (final e in rawHourly) {
+      if (e is! Map) continue;
+      try {
+        hourly.add(TempHourPoint.fromJson(Map<String, dynamic>.from(e)));
+      } catch (_) {}
+    }
+    final minT = (j['min_temperature_celsius'] as num?)?.toDouble();
+    final maxT = (j['max_temperature_celsius'] as num?)?.toDouble();
+    final avg = (j['average_temperature_celsius'] as num?)?.toDouble()
+        ?? ((minT != null && maxT != null) ? (minT + maxT) / 2.0 : minT ?? maxT ?? 0);
     return TempDayForecast(
-      date:       j['date']                          as String,
-      avgTempC:   (j['average_temperature_celsius']  as num).toDouble(),
-      avgRainPct: (j['average_rainfall_percentage']  as num).toDouble(),
-      minTempC:   (j['min_temperature_celsius']       as num?)?.toDouble(),
-      maxTempC:   (j['max_temperature_celsius']       as num?)?.toDouble(),
-      hourly:     rawHourly.map((e) => TempHourPoint.fromJson(e as Map<String, dynamic>)).toList(),
+      date:       (j['date'] ?? '').toString(),
+      avgTempC:   avg,
+      avgRainPct: (j['average_rainfall_percentage'] as num?)?.toDouble() ?? 0,
+      minTempC:   minT,
+      maxTempC:   maxT,
+      hourly:     hourly,
     );
   }
   // Short weekday label for 7-day bar
@@ -432,74 +444,76 @@ class TemperatureApi {
   static String _key(double lat, double lon) =>
       '${lat.toStringAsFixed(3)}_${lon.toStringAsFixed(3)}';
 
-  /// Fetches both /current-temperature (today hourly) and
-  /// /temperature-forecast (7-day) and merges them.
+  /// Fetches both /current-temperature (today hourly + up to 7 daily rows)
+  /// and /temperature-forecast (7-day daily summary) and merges them.
   ///
   /// CropO temperature endpoints require `ACCESS_TOKEN`. When that token is
   /// missing or the backend returns non-200, fall back to Open-Meteo so
   /// Weekly / Monthly / Hourly tabs still show live data instead of
   /// "unavailable".
+  ///
+  /// Important: hosted `/current-temperature` already returns 7 day objects
+  /// in `data[]`. Older client logic only kept today's hourly and dropped
+  /// days 2–7 whenever `/temperature-forecast` was missing (404), which made
+  /// Weekly/Monthly look empty after language remounts re-hit the cache.
   static Future<TempForecastResult?> fetch(double lat, double lon, {bool forceRefresh = false}) async {
     final key = _key(lat, lon);
-    if (!forceRefresh && _cache.containsKey(key)) return _cache[key];
+    if (!forceRefresh && _cache.containsKey(key)) {
+      final cached = _cache[key];
+      // Drop incomplete entries left by the old parser (today-only) so
+      // Weekly/Monthly recover after language remount without app reinstall.
+      if (cached != null && cached.days.length >= 2) return cached;
+      _cache.remove(key);
+    }
     try {
-      // 1. Hourly today
       final uriHourly = Uri.parse('$_base/current-temperature?lat=$lat&lon=$lon');
-      final resForecast = await http.get(
-        Uri.parse('$_base/temperature-forecast?lat=$lat&lon=$lon'),
-        headers: AppEnv.jsonHeaders(),
-      ).timeout(const Duration(seconds: 12));
+      final uriForecast = Uri.parse('$_base/temperature-forecast?lat=$lat&lon=$lon');
+      final headers = AppEnv.jsonHeaders();
+
+      final responses = await Future.wait([
+        http.get(uriForecast, headers: headers).timeout(const Duration(seconds: 12)),
+        http.get(uriHourly, headers: headers).timeout(const Duration(seconds: 12)),
+      ]);
+      final resForecast = responses[0];
+      final resHourly = responses[1];
 
       List<TempDayForecast> days = [];
 
       if (resForecast.statusCode == 200) {
-        final j = json.decode(resForecast.body) as Map<String, dynamic>;
-        final rawDays = j['data'] as List? ?? [];
-        days = rawDays
-            .map((e) => TempDayForecast.fromJson(e as Map<String, dynamic>))
-            .toList();
+        try {
+          final j = json.decode(resForecast.body) as Map<String, dynamic>;
+          final rawDays = j['data'] as List? ?? [];
+          for (final e in rawDays) {
+            if (e is! Map) continue;
+            try {
+              final day = TempDayForecast.fromJson(Map<String, dynamic>.from(e));
+              if (day.date.isNotEmpty) days.add(day);
+            } catch (_) {}
+          }
+        } catch (_) {}
       }
 
-      // 2. Hourly for today — inject into first day
-      final resHourly = await http.get(uriHourly, headers: AppEnv.jsonHeaders())
-          .timeout(const Duration(seconds: 10));
+      // /current-temperature returns { data: [ day, day, ... ] } with hourly
+      // only on today. Parse every day so Weekly/Monthly still work when
+      // /temperature-forecast is 404 on the host.
       if (resHourly.statusCode == 200) {
         final raw = json.decode(resHourly.body);
-        List<TempHourPoint> hourly = [];
-        // Response may be a list directly or a map with 'data'
-        if (raw is List) {
-          hourly = raw.map((e) => TempHourPoint.fromJson(e as Map<String, dynamic>)).toList();
-        } else if (raw is Map && raw.containsKey('data')) {
-          final data = raw['data'] as List? ?? [];
-          // First element may be a day object with 'hourly' key
-          if (data.isNotEmpty && (data.first as Map).containsKey('hourly')) {
-            final firstDay = data.first as Map<String, dynamic>;
-            hourly = (firstDay['hourly'] as List? ?? [])
-                .map((e) => TempHourPoint.fromJson(e as Map<String, dynamic>))
-                .toList();
-          } else {
-            hourly = data.map((e) => TempHourPoint.fromJson(e as Map<String, dynamic>)).toList();
-          }
+        final fromCurrent = _parseCurrentTemperaturePayload(raw);
+        if (days.isEmpty) {
+          days = fromCurrent.days;
+        } else {
+          days = _mergeDayLists(days, fromCurrent.days);
         }
-        if (hourly.isNotEmpty && days.isNotEmpty) {
-          // Replace first day's hourly with live data
-          days[0] = TempDayForecast(
-            date:       days[0].date,
-            avgTempC:   days[0].avgTempC,
-            avgRainPct: days[0].avgRainPct,
-            minTempC:   days[0].minTempC,
-            maxTempC:   days[0].maxTempC,
-            hourly:     hourly,
-          );
-        } else if (hourly.isNotEmpty) {
-          // No forecast yet — create a day from hourly only
+        // Legacy flat hourly list with no day wrappers.
+        if (days.isEmpty && fromCurrent.flatHourly.isNotEmpty) {
+          final hourly = fromCurrent.flatHourly;
           final avg = hourly.map((h) => h.tempC).reduce((a, b) => a + b) / hourly.length;
           final minT = hourly.map((h) => h.tempC).reduce((a, b) => a < b ? a : b);
           final maxT = hourly.map((h) => h.tempC).reduce((a, b) => a > b ? a : b);
           final avgR = hourly.map((h) => h.rainPct.toDouble()).reduce((a, b) => a + b) / hourly.length;
           final today = DateTime.now();
           days = [TempDayForecast(
-            date: '${today.year}-${today.month.toString().padLeft(2,'0')}-${today.day.toString().padLeft(2,'0')}',
+            date: '${today.year}-${today.month.toString().padLeft(2, '0')}-${today.day.toString().padLeft(2, '0')}',
             avgTempC: avg, avgRainPct: avgR, minTempC: minT, maxTempC: maxT, hourly: hourly,
           )];
         }
@@ -518,6 +532,91 @@ class TemperatureApi {
       _cache[key] = fallback;
       return fallback;
     }
+  }
+
+  /// Parse hosted `/current-temperature` body without assuming forecast exists.
+  static ({List<TempDayForecast> days, List<TempHourPoint> flatHourly})
+      _parseCurrentTemperaturePayload(dynamic raw) {
+    if (raw is List) {
+      final hourly = <TempHourPoint>[];
+      for (final e in raw) {
+        if (e is! Map) continue;
+        try {
+          hourly.add(TempHourPoint.fromJson(Map<String, dynamic>.from(e)));
+        } catch (_) {}
+      }
+      return (days: const <TempDayForecast>[], flatHourly: hourly);
+    }
+    if (raw is! Map || !raw.containsKey('data')) {
+      return (days: const <TempDayForecast>[], flatHourly: const <TempHourPoint>[]);
+    }
+    final data = raw['data'] as List? ?? [];
+    if (data.isEmpty) {
+      return (days: const <TempDayForecast>[], flatHourly: const <TempHourPoint>[]);
+    }
+
+    final first = data.first;
+    final looksLikeDay = first is Map &&
+        (first.containsKey('date') ||
+            first.containsKey('average_temperature_celsius') ||
+            first.containsKey('hourly'));
+
+    if (looksLikeDay) {
+      final days = <TempDayForecast>[];
+      for (final e in data) {
+        if (e is! Map) continue;
+        try {
+          final day = TempDayForecast.fromJson(Map<String, dynamic>.from(e));
+          if (day.date.isNotEmpty) days.add(day);
+        } catch (_) {}
+      }
+      return (days: days, flatHourly: const <TempHourPoint>[]);
+    }
+
+    final hourly = <TempHourPoint>[];
+    for (final e in data) {
+      if (e is! Map) continue;
+      try {
+        hourly.add(TempHourPoint.fromJson(Map<String, dynamic>.from(e)));
+      } catch (_) {}
+    }
+    return (days: const <TempDayForecast>[], flatHourly: hourly);
+  }
+
+  /// Prefer forecast daily rows; keep hourly / min-max from current-temperature.
+  static List<TempDayForecast> _mergeDayLists(
+    List<TempDayForecast> primary,
+    List<TempDayForecast> secondary,
+  ) {
+    if (secondary.isEmpty) return primary;
+    final byDate = <String, TempDayForecast>{
+      for (final d in secondary) d.date: d,
+    };
+    final merged = <TempDayForecast>[];
+    final seen = <String>{};
+
+    for (final d in primary) {
+      seen.add(d.date);
+      final s = byDate[d.date];
+      if (s == null) {
+        merged.add(d);
+        continue;
+      }
+      merged.add(TempDayForecast(
+        date: d.date,
+        avgTempC: d.avgTempC,
+        avgRainPct: d.avgRainPct,
+        minTempC: d.minTempC ?? s.minTempC,
+        maxTempC: d.maxTempC ?? s.maxTempC,
+        hourly: s.hourly.isNotEmpty ? s.hourly : d.hourly,
+      ));
+    }
+    for (final s in secondary) {
+      if (seen.contains(s.date)) continue;
+      merged.add(s);
+    }
+    merged.sort((a, b) => a.date.compareTo(b.date));
+    return merged;
   }
 
   /// Open-Meteo fallback for hourly + up to 16 daily points when CropO

@@ -113,12 +113,13 @@ app.*.map.json
 # Web
 **/web/flutter_service_worker.js
 
-# ??? Secrets / credentials (NEVER commit real values) ?????????????????????
+# ??? Secrets / credentials (NEVER commit — includes examples) ?????????????
 .env
 .env.*
-!.env.example
+.env.example
 **/.env
-!**/.env.example
+**/.env.*
+**/.env.example
 assets/.env
 assets/.env.override
 assets/app.env
@@ -134,11 +135,20 @@ GoogleService-Info.plist.local
 # ??? Local-only / one-off scripts & outputs (not for Play deploy) ?????????
 _strings.txt
 _patch_langs.py
+_asset_backup_animations/
 tools/cdn_host/
 tools/wireless_debug_qr.png
 tools/wireless_debug_qr.html
 tools/make_wireless_qr.py
 tools/check_symbol_and_size.py
+tools/patch_field_analysis_i18n.py
+tools/optimize_animations.py
+tools/make_cropo_button_icons.py
+tools/translate_farm_report_strings.py
+tools/_*.py
+tools/_*.txt
+local_api_proxy_server.py
+fruit_proxy_server.js
 # Keep: tools/gif_to_webp_hq.py, fix_lfs_placeholders.py, compute_app_size.py
 
 # ??? Legacy GIF sources superseded by WebP (do NOT ship; not in pubspec) ??

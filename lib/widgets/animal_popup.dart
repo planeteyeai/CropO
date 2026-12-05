@@ -128,6 +128,7 @@ class _AnimalPopupOverlayState extends State<AnimalPopupOverlay>
                           ? Image.asset(cfg.gifAsset!,
                               width: mascotW,
                               fit: BoxFit.contain,
+                              cacheWidth: (mascotW * 2).round().clamp(160, 480),
                               errorBuilder: (_, __, ___) =>
                                   Icon(cfg.icon, size: mascotW * 0.4, color: color))
                           : Icon(cfg.icon, size: mascotW * 0.4, color: color),

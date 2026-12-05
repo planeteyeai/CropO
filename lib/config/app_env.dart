@@ -94,14 +94,17 @@ class AppEnv {
   /// [accessToken] in Bearer here — Django SimpleJWT then returns
   /// "Given token not valid for any token type" on login.
   ///
-  /// The shared gate is still sent as [X-Access-Token] when set (farmer
-  /// host gate). Admin / plot-layer hosts use [adminApiAuthHeaders] instead.
+  /// [X-Access-Token] (shared gate) is sent on **native** only. Chrome CORS
+  /// for the farmer host does not allow that header name, so including it
+  /// on web makes every login/plot call fail as "Unable to connect" even
+  /// though the network is fine. Admin / plot-layer hosts use
+  /// [adminApiAuthHeaders] (`Authorization: Bearer <ACCESS_TOKEN>`) instead.
   static Map<String, String> farmerApiAuthHeaders({String? farmerJwt}) {
     final farmer = farmerJwt?.trim() ?? '';
     final gate = accessToken;
     return {
       if (farmer.isNotEmpty) 'Authorization': 'Bearer $farmer',
-      if (gate.isNotEmpty) 'X-Access-Token': gate,
+      if (!kIsWeb && gate.isNotEmpty) 'X-Access-Token': gate,
       if (isNgrokUrl(directApiBaseUrl)) 'ngrok-skip-browser-warning': 'true',
     };
   }
