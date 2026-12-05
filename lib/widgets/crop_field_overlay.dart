@@ -966,38 +966,54 @@ class _CropFieldLayerState extends State<CropFieldLayer>
     for (int i = 0; i < src.length; i++) {
       final plant = src[i];
       if (plant.rowIndex % skip != 0 || plant.colIndex % skip != 0) continue;
-      final sp = cam.latLngToScreenPoint(plant.ll);
-      px.add(_PxPlant(Offset(sp.x.toDouble(), sp.y.toDouble()), plant));
+      px.add(_PxPlant(_projectPoint(plant.ll, cam), plant));
     }
-    final mapSize = Size(cam.size.x, cam.size.y);
-    return MobileLayerTransformer(
-      child: IgnorePointer(
-        child: AnimatedBuilder(
-          animation: Listenable.merge([_windCtrl, _rustleCtrl]),
-          builder: (_, __) => ClipPath(
-            clipper: _PolygonClipper(polyPx),
-            child: CustomPaint(
-              painter: _FieldPainter(
-                // Tea PNG missing → grass vectors still sway; never a blank plot.
-                family:        _teaFallbackImg != null
-                    ? CropFamily.teaBitmap
-                    : CropFamily.grass,
-                polygonPx:     polyPx,
-                plants:        px,
-                wind:          _windCtrl.value,
-                rustle:        _rustleCtrl.value,
-                windSpeedMs:   widget.windSpeedMs,
-                windDeg:       widget.windDeg,
-                mpp:           mpp,
-                bitmapImg:     _teaFallbackImg,
-                customImg:     null,
-                seedlingImg:   null,
-                grapeRowImg:   null,
-                heatmapActive: widget.heatmapActive,
-              ),
-              size: mapSize,
-            ),
+    return _buildOverlayPaint(
+      cam: cam,
+      polyPx: polyPx,
+      plants: px,
+      mpp: mpp,
+      family: _teaFallbackImg != null ? CropFamily.teaBitmap : CropFamily.grass,
+      bitmapImg: _teaFallbackImg,
+      customImg: null,
+      grapeRowImg: null,
+    );
+  }
+
+  /// Paint crops in FlutterMap *screen* space (already includes bearing).
+  /// Do not wrap in [MobileLayerTransformer] — that would rotate again and
+  /// shove plants off the field in drone/3D mode.
+  Widget _buildOverlayPaint({
+    required MapCamera cam,
+    required List<Offset> polyPx,
+    required List<_PxPlant> plants,
+    required double mpp,
+    required CropFamily family,
+    required ui.Image? bitmapImg,
+    required ui.Image? customImg,
+    required ui.Image? grapeRowImg,
+  }) {
+    final mapSize = Size(cam.nonRotatedSize.x, cam.nonRotatedSize.y);
+    return IgnorePointer(
+      child: AnimatedBuilder(
+        animation: Listenable.merge([_windCtrl, _rustleCtrl]),
+        builder: (_, __) => CustomPaint(
+          painter: _FieldPainter(
+            family:        family,
+            polygonPx:     polyPx,
+            plants:        plants,
+            wind:          _windCtrl.value,
+            rustle:        _rustleCtrl.value,
+            windSpeedMs:   widget.windSpeedMs,
+            windDeg:       widget.windDeg,
+            mpp:           mpp,
+            bitmapImg:     bitmapImg,
+            customImg:     customImg,
+            seedlingImg:   null,
+            grapeRowImg:   grapeRowImg,
+            heatmapActive: widget.heatmapActive,
           ),
+          size: mapSize,
         ),
       ),
     );
@@ -1058,43 +1074,21 @@ class _CropFieldLayerState extends State<CropFieldLayer>
     for (int i = 0; i < srcPlants.length; i++) {
       final plant = srcPlants[i];
       if (plant.rowIndex % skip != 0 || plant.colIndex % skip != 0) continue;
-      final sp = cam.latLngToScreenPoint(plant.ll);
-      plants.add(_PxPlant(Offset(sp.x.toDouble(), sp.y.toDouble()), plant));
+      plants.add(_PxPlant(_projectPoint(plant.ll, cam), plant));
     }
     if (plants.isEmpty && !screenSpace.contains(family)) {
       return _teaFallback(cam);
     }
 
-    final mapSize = Size(cam.size.x, cam.size.y);
-    return MobileLayerTransformer(
-      child: IgnorePointer(
-        child: AnimatedBuilder(
-          animation: Listenable.merge([_windCtrl, _rustleCtrl]),
-          builder: (_, __) => ClipPath(
-            clipper: _PolygonClipper(polyPx),
-            child: CustomPaint(
-              painter: _FieldPainter(
-                family:        family,
-                polygonPx:     polyPx,
-                plants:        plants,
-                wind:          _windCtrl.value,
-                rustle:        _rustleCtrl.value,
-                windSpeedMs:   widget.windSpeedMs,
-                windDeg:       widget.windDeg,
-                mpp:           mpp,
-                bitmapImg:     _bitmapImg,
-                customImg:     _customImg,
-                // Never replace the crop animation with seedlings-only —
-                // young plots still need the crop-family sway visible.
-                seedlingImg:   null,
-                grapeRowImg:   _grapeRowImg,
-                heatmapActive: widget.heatmapActive,
-              ),
-              size: mapSize,
-            ),
-          ),
-        ),
-      ),
+    return _buildOverlayPaint(
+      cam: cam,
+      polyPx: polyPx,
+      plants: plants,
+      mpp: mpp,
+      family: family,
+      bitmapImg: _bitmapImg,
+      customImg: _customImg,
+      grapeRowImg: _grapeRowImg,
     );
   }
 }
@@ -1424,7 +1418,7 @@ class _FieldPainter extends CustomPainter {
         final dst = Rect.fromLTWH(tileX, rowY, rW, rH);
         // Clip to field polygon already applied by canvas.clipPath
         canvas.drawImageRect(img, srcRect, dst, Paint()
-          ..filterQuality = FilterQuality.medium
+          ..filterQuality = FilterQuality.high
           ..color = Color.fromRGBO(255, 255, 255,
               (0.82 + t * 0.15).clamp(0.0, 1.0)));
         tileX += rW * 0.92; // slight overlap between tiles for seamless look
@@ -1525,7 +1519,7 @@ class _FieldPainter extends CustomPainter {
 
       canvas.drawImageRect(img, srcRect, dstRect,
           Paint()
-            ..filterQuality = FilterQuality.medium
+            ..filterQuality = FilterQuality.high
             ..color = Color.fromRGBO(255, 255, 255, opacity));
 
       canvas.restore();
@@ -1603,7 +1597,7 @@ class _FieldPainter extends CustomPainter {
       canvas.drawImageRect(img, srcRect,
           Rect.fromCenter(center: Offset(0, -dH * 0.48), width: dW, height: dH),
           Paint()
-            ..filterQuality = FilterQuality.medium
+            ..filterQuality = FilterQuality.high
             ..color = Color.fromRGBO(255, 255, 255, opacity));
       canvas.restore();
     }
@@ -1672,7 +1666,7 @@ class _FieldPainter extends CustomPainter {
       canvas.drawImageRect(img, srcRect,
           Rect.fromCenter(center: Offset(0, -dH * 0.48), width: dW, height: dH),
           Paint()
-            ..filterQuality = FilterQuality.medium
+            ..filterQuality = FilterQuality.high
             ..color = Color.fromRGBO(255, 255, 255, opacity));
       canvas.restore();
     }
@@ -1758,7 +1752,7 @@ class _FieldPainter extends CustomPainter {
       canvas.drawImageRect(img, srcRect,
           Rect.fromCenter(center: Offset(0, -dH * 0.48), width: dW, height: dH),
           Paint()
-            ..filterQuality = FilterQuality.medium
+            ..filterQuality = FilterQuality.high
             ..color = Color.fromRGBO(255, 255, 255, opacity));
 
       canvas.restore();
@@ -2964,7 +2958,7 @@ class _FieldPainter extends CustomPainter {
 
       canvas.drawImageRect(img, srcRect, dstRect,
           Paint()
-            ..filterQuality = FilterQuality.medium
+            ..filterQuality = FilterQuality.high
             ..color = Color.fromRGBO(255, 255, 255, opacity));
 
       canvas.restore();
@@ -3031,7 +3025,7 @@ class _FieldPainter extends CustomPainter {
 
       canvas.drawImageRect(img, srcRect, dstRect,
           Paint()
-            ..filterQuality = FilterQuality.medium
+            ..filterQuality = FilterQuality.high
             ..color = Color.fromRGBO(255, 255, 255, opacity));
 
       canvas.restore();
@@ -4497,11 +4491,16 @@ List<_Plant> _buildGrid(List<LatLng> poly, double rowM, double colM) {
 
 // ─── Utilities ────────────────────────────────────────────────────────────
 
+/// Project a lat/lng into FlutterMap widget screen space.
+/// Includes camera bearing already — overlays that use this must NOT also
+/// wrap themselves in [MobileLayerTransformer] (that double-rotates in 3D).
+Offset _projectPoint(LatLng ll, MapCamera cam) {
+  final sp = cam.latLngToScreenPoint(ll);
+  return Offset(sp.x.toDouble(), sp.y.toDouble());
+}
+
 List<Offset> _projectPoly(List<LatLng> poly, MapCamera cam) =>
-    poly.map((ll) {
-      final sp = cam.latLngToScreenPoint(ll);
-      return Offset(sp.x.toDouble(), sp.y.toDouble());
-    }).toList(growable: false);
+    poly.map((ll) => _projectPoint(ll, cam)).toList(growable: false);
 
 double _mpp(double lat, double zoom) =>
     40075016.686 * cos(lat * pi / 180) / (256 * pow(2, zoom));

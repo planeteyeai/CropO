@@ -15,4 +15,6 @@ paths = [
 ]
 regexes = [
   '''ENABLE_DOCS=true''',
+  # Empty ACCESS_TOKEN= lines in templates are not secrets.
+  '''ACCESS_TOKEN=\s*$''',
 ]

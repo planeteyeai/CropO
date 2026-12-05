@@ -36,6 +36,7 @@ import 'widgets/crop_field_overlay.dart' show classifyCropFamily, CropFamily;
 
 import 'widgets/tx.dart';
 import 'services/mixpanel_service.dart';
+import 'services/remote_asset_cache.dart';
 import 'utils/mixpanel_events.dart';
 // Global locale notifier — persisted in SharedPreferences
 final ValueNotifier<Locale> appLocale = ValueNotifier(const Locale('en'));
@@ -108,6 +109,9 @@ Future<void> main() async {
   } catch (e) {
     dev.log('Mixpanel initialization failed: $e');
   }
+
+  // Prefetch onboarding hero when CROPO_HERO_URL is set (CDN / first-run).
+  RemoteAssetCache.prefetchCropoHero();
 
   // Secrets now loaded via --dart-define at compile time (not from assets/app.env)
   // Length only — never log the raw ACCESS_TOKEN. Empty => Admin APIs 401.
@@ -1537,7 +1541,7 @@ class _AppNavigatorState extends State<AppNavigator> with WidgetsBindingObserver
     backgroundColor: AppColors.background,
     body: Center(
       child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Image.asset('assets/images/farmer_walk.gif',
+        Image.asset('assets/images/farmer_walk.webp',
             height: 220, fit: BoxFit.contain),
         const SizedBox(height: 8),
         const _LoadingDots(),
@@ -1814,7 +1818,7 @@ class _GlobalAskOBackButtonState extends State<_GlobalAskOBackButton>
         animation: _anim,
         builder: (_, child) => Transform.scale(scale: _anim.value, child: child),
         child: Image.asset(
-          'assets/images/asko_chatbot.gif',
+          'assets/images/asko_chatbot.webp',
           width: 34,
           height: 34,
           fit: BoxFit.contain,

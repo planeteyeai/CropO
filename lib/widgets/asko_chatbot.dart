@@ -99,7 +99,7 @@ class _AskOFloatingButtonState extends State<AskOFloatingButton>
           child: child,
         ),
         child: Image.asset(
-          'assets/images/asko_chatbot.gif',
+          'assets/images/asko_chatbot.webp',
           width: 72,
           height: 72,
           fit: BoxFit.contain,
@@ -910,7 +910,7 @@ Do NOT give generic advice — always connect to the actual numbers from the far
               ),
               child: ClipOval(
                 child: Image.asset(
-                  'assets/images/asko_chatbot.gif',
+                  'assets/images/asko_chatbot.webp',
                   fit: BoxFit.cover,
                 ),
               ),
@@ -1288,7 +1288,7 @@ class _MessageBubble extends StatelessWidget {
               decoration: const BoxDecoration(shape: BoxShape.circle),
               child: ClipOval(
                 child: Image.asset(
-                  'assets/images/asko_chatbot.gif',
+                  'assets/images/asko_chatbot.webp',
                   fit: BoxFit.cover,
                 ),
               ),
@@ -1415,7 +1415,7 @@ class _TypingBubble extends StatelessWidget {
           decoration: const BoxDecoration(shape: BoxShape.circle),
           child: ClipOval(
             child: Image.asset(
-              'assets/images/asko_chatbot.gif',
+              'assets/images/asko_chatbot.webp',
               fit: BoxFit.cover,
             ),
           ),

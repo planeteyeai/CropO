@@ -250,4 +250,10 @@ class AppEnv {
   static const String sarvamApiKey = String.fromEnvironment('SARVAM_API_KEY', defaultValue: '');
   static bool get sarvamConfigured => sarvamApiKey.isNotEmpty;
 
+  /// Full-quality onboarding hero WebP URL (CDN / first-run download).
+  /// When set, the ~64 MB clip is fetched once and cached — not shipped in
+  /// the base APK. Leave empty to use the bundled `CropO GIF.webp` asset.
+  static const String cropoHeroUrl =
+      String.fromEnvironment('CROPO_HERO_URL', defaultValue: '');
+
 }

@@ -71,9 +71,9 @@ import '../config/app_env.dart';
 import 'alert_feed_screen.dart' show ActionableAlert;
 import '../widgets/farmer_animations.dart';
 import '../utils/mixpanel_events.dart';
-
 import '../services/translator.dart';
 import '../widgets/tx.dart';
+
 class DashboardScreen extends StatefulWidget {
   final FieldModel field;
   final List<FieldModel> fields;
@@ -627,7 +627,7 @@ class _DashboardScreenState extends State<DashboardScreen>
         ctaLabel: 'View Forecast',
         onCta: _openWeatherSheet,
         source: BubbleSource.weather,
-        gifAsset: 'assets/images/animals/duck.gif',
+        gifAsset: 'assets/images/animals/duck.webp',
       ),
 
       // ── Water uptake → from FARM STATUS ────────────────────────────
@@ -654,7 +654,7 @@ class _DashboardScreenState extends State<DashboardScreen>
         ctaLabel: 'Open Pest Layer',
         onCta: () => _openEngageLayer('PESTS'),
         source: BubbleSource.farmStatus,
-        gifAsset: 'assets/images/animals/female_chicken.gif',
+        gifAsset: 'assets/images/animals/female_chicken.webp',
       ),
 
       // ── Growth → from FARM STATUS ───────────────────────────────────
@@ -668,7 +668,7 @@ class _DashboardScreenState extends State<DashboardScreen>
         ctaLabel: 'Open Growth Layer',
         onCta: () => _openEngageLayer('GROWTH'),
         source: BubbleSource.farmStatus,
-        gifAsset: 'assets/images/animals/lamb.gif',
+        gifAsset: 'assets/images/animals/lamb.webp',
       ),
 
       // ── Soil moisture → from FARM STATUS ────────────────────────────
@@ -682,7 +682,7 @@ class _DashboardScreenState extends State<DashboardScreen>
         ctaLabel: 'Open Soil Layer',
         onCta: () => _openEngageLayer('SOIL'),
         source: BubbleSource.farmStatus,
-        gifAsset: 'assets/images/animals/rabbit.gif',
+        gifAsset: 'assets/images/animals/rabbit.webp',
       ),
 
       // ── Market price → from live mandi marquee ──────────────────────
@@ -696,7 +696,7 @@ class _DashboardScreenState extends State<DashboardScreen>
         ctaLabel: 'Check Rates',
         onCta: () => setState(() => _panel = ActivePanel.market),
         source: BubbleSource.market,
-        gifAsset: 'assets/images/animals/male_chicken.gif',
+        gifAsset: 'assets/images/animals/male_chicken.webp',
       ),
 
       // ── Chatbot → from AI HELP ──────────────────────────────────────
@@ -756,7 +756,7 @@ class _DashboardScreenState extends State<DashboardScreen>
             field: widget.field,
             actionableAlerts: widget.actionableAlerts)),
         source: BubbleSource.farmBoard,
-        gifAsset: 'assets/images/animals/sheep.gif',
+        gifAsset: 'assets/images/animals/sheep.webp',
       ),
     ];
 
@@ -3005,7 +3005,7 @@ class _DashboardScreenState extends State<DashboardScreen>
           right: 16,
           child: GestureDetector(
             onTap: () {
-              // Tap to toggle 3D/2D
+              // Tap to toggle 3D/2D (drone tilt camera)
               if (!_droneMode) {
                 final center = widget.field.center;
                 _flyToPoint(LatLng(center[0], center[1]),
@@ -4329,10 +4329,12 @@ class _FloatingAskOBackState extends State<_FloatingAskOBack>
         animation: _anim,
         builder: (_, child) => Transform.scale(scale: _anim.value, child: child),
         child: Image.asset(
-          'assets/images/asko_chatbot.gif',
+          'assets/images/asko_chatbot.webp',
           width: 56,
           height: 56,
           fit: BoxFit.contain,
+          errorBuilder: (_, __, ___) => const Icon(
+            Icons.smart_toy_rounded, size: 48, color: Color(0xFF66BB6A)),
         ),
       ),
     );
@@ -4646,8 +4648,16 @@ class _FloatingAskOBotState extends State<_FloatingAskOBot>
                     color: Colors.transparent,
                   ),
                   child: ClipOval(
-                    child: Image.asset('assets/images/cropo_assist_icon.png',
-                        fit: BoxFit.cover),
+                    child: Image.asset(
+                      'assets/images/cropo_assist_icon.png',
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => Container(
+                        color: const Color(0xFF1B5E20),
+                        alignment: Alignment.center,
+                        child: const Icon(Icons.support_agent_rounded,
+                            color: Colors.white, size: 28),
+                      ),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 2),
@@ -4752,10 +4762,21 @@ class _BottomBarAskOState extends State<_BottomBarAskO>
             child: child,
           ),
           child: Image.asset(
-            'assets/images/asko_chatbot.gif',
+            'assets/images/asko_chatbot.webp',
             width: 62,
             height: 62,
             fit: BoxFit.contain,
+            errorBuilder: (_, __, ___) => Container(
+              width: 62,
+              height: 62,
+              decoration: const BoxDecoration(
+                color: Color(0xFF2E7D32),
+                shape: BoxShape.circle,
+              ),
+              alignment: Alignment.center,
+              child: const Icon(Icons.smart_toy_rounded,
+                  color: Colors.white, size: 34),
+            ),
           ),
         ),
       ),
@@ -6275,35 +6296,50 @@ class _WeatherForecastSheetState extends State<_WeatherForecastSheet> {
       final lat = widget.fieldLat;
       final lon = widget.fieldLon;
 
-      // Temperature is exclusively CropO data. Open-Meteo is used only for
-      // the weather-condition code used by the hourly icons.
+      // TemperatureApi prefers CropO and falls back to Open-Meteo.
+      // Also pull weather_code (+ temp/rain) from Open-Meteo so icons and
+      // hourly still work if CropO returns no hourly points.
       final crop = await TemperatureApi.fetch(lat, lon);
       final uri = Uri.parse(
         'https://api.open-meteo.com/v1/forecast'
         '?latitude=$lat&longitude=$lon'
-        '&hourly=weather_code'
+        '&hourly=temperature_2m,precipitation_probability,weather_code'
         '&forecast_days=2&timezone=auto',
       );
       final r = await http.get(uri).timeout(const Duration(seconds: 15));
 
       final codeByTime = <String, int>{};
+      final omHourly = <TempHourPoint>[];
       if (r.statusCode == 200) {
         final j = jsonDecode(r.body) as Map<String, dynamic>;
         final hourly = j['hourly'] as Map<String, dynamic>;
         final times = (hourly['time'] as List).cast<String>();
         final codes = (hourly['weather_code'] as List)
             .map((e) => (e as num).toInt()).toList();
-        for (var i = 0; i < times.length && i < codes.length; i++) {
-          codeByTime[times[i]] = codes[i];
+        final temps = (hourly['temperature_2m'] as List?) ?? const [];
+        final rains = (hourly['precipitation_probability'] as List?) ?? const [];
+        for (var i = 0; i < times.length; i++) {
+          if (i < codes.length) codeByTime[times[i]] = codes[i];
+          if (i < temps.length && temps[i] is num) {
+            omHourly.add(TempHourPoint(
+              time: times[i],
+              tempC: (temps[i] as num).toDouble(),
+              rainPct: i < rains.length && rains[i] is num
+                  ? (rains[i] as num).toInt()
+                  : 0,
+            ));
+          }
         }
       }
 
-      final sourceHourly = crop?.todayHourly ?? const <TempHourPoint>[];
+      final sourceHourly = (crop?.todayHourly.isNotEmpty == true)
+          ? crop!.todayHourly
+          : omHourly;
       if (sourceHourly.isEmpty) {
         if (mounted) {
           setState(() {
           _hourlyWeather = [];
-          _weatherError = 'CropO temperature data unavailable';
+          _weatherError = 'Hourly forecast unavailable';
           _weatherLoading = false;
         });
         }
@@ -6316,8 +6352,6 @@ class _WeatherForecastSheetState extends State<_WeatherForecastSheet> {
       for (final h in sourceHourly) {
         final dt = DateTime.tryParse(h.time)?.toLocal();
         if (dt == null || dt.isBefore(currentHour)) continue;
-        // Rain probability remains the CropO value bundled with each
-        // /current-temperature point.
         final code = codeByTime[h.time] ??
             (h.rainPct >= 70 ? 61 : h.rainPct >= 30 ? 3 : 0);
         list.add(_HourlyWeather(h.time, h.tempC, h.rainPct, code));
@@ -6334,18 +6368,19 @@ class _WeatherForecastSheetState extends State<_WeatherForecastSheet> {
       final lat = widget.fieldLat;
       final lon = widget.fieldLon;
 
-      // Daily temperatures come from CropO. Open-Meteo supplies only the
-      // non-temperature companion data here: rain probability, condition
-      // icon code, and UV index.
+      // Prefer CropO daily temps (TemperatureApi already falls back to
+      // Open-Meteo when ACCESS_TOKEN / CropO is unavailable). Open-Meteo
+      // still supplies rain %, weather codes and UV. Request 16 days so
+      // the Monthly tab has enough points to group into weeks.
       final crop = await TemperatureApi.fetch(lat, lon);
       final uri = Uri.parse(
         'https://api.open-meteo.com/v1/forecast'
         '?latitude=$lat&longitude=$lon'
-        '&daily=precipitation_probability_max,weather_code,uv_index_max'
-        '&forecast_days=7&timezone=auto',
+        '&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code,uv_index_max'
+        '&forecast_days=16&timezone=auto',
       );
       final r = await http.get(uri).timeout(const Duration(seconds: 15));
-      if (r.statusCode != 200 || crop == null || crop.days.isEmpty) {
+      if (r.statusCode != 200) {
         if (mounted) setState(() => _dailyLoading = false);
         return;
       }
@@ -6359,15 +6394,33 @@ class _WeatherForecastSheetState extends State<_WeatherForecastSheet> {
           .map((e) => (e as num).toInt()).toList();
       final uvRaw = (daily['uv_index_max'] as List?)
           ?.map((e) => e == null ? null : (e as num).toDouble()).toList();
+      final maxT = (daily['temperature_2m_max'] as List?) ?? const [];
+      final minT = (daily['temperature_2m_min'] as List?) ?? const [];
 
-      final count = [dates.length, crop.days.length].reduce((a, b) => a < b ? a : b);
+      final cropDays = crop?.days ?? const <TempDayForecast>[];
+      final count = cropDays.isNotEmpty
+          ? [dates.length, cropDays.length].reduce((a, b) => a < b ? a : b)
+          : dates.length;
+      if (count == 0) {
+        if (mounted) setState(() => _dailyLoading = false);
+        return;
+      }
+
       final list = List.generate(count, (i) {
-        final d = crop.days[i];
+        final cropDay = i < cropDays.length ? cropDays[i] : null;
+        final omMax = i < maxT.length && maxT[i] is num
+            ? (maxT[i] as num).toDouble()
+            : null;
+        final omMin = i < minT.length && minT[i] is num
+            ? (minT[i] as num).toDouble()
+            : null;
         return _DailyForecast(
-          date: d.date,
-          maxTempC: d.maxTempC ?? d.avgTempC,
-          minTempC: d.minTempC ?? d.avgTempC,
-          rainPct: i < rainP.length ? rainP[i] : d.avgRainPct.round(),
+          date: cropDay?.date ?? dates[i],
+          maxTempC: cropDay?.maxTempC ?? omMax ?? cropDay?.avgTempC ?? omMin ?? 0,
+          minTempC: cropDay?.minTempC ?? omMin ?? cropDay?.avgTempC ?? omMax ?? 0,
+          rainPct: i < rainP.length
+              ? rainP[i]
+              : (cropDay?.avgRainPct.round() ?? 0),
           weatherCode: i < wcode.length ? wcode[i] : 3,
         );
       });
@@ -7726,7 +7779,7 @@ class _TodaysPlanIntroOverlayState extends State<_TodaysPlanIntroOverlay>
           top: -92, right: -14,
           child: IgnorePointer(
             child: Image.asset(
-              'assets/images/animals/male_chicken.gif',
+              'assets/images/animals/male_chicken.webp',
               width: 192,
               errorBuilder: (_, __, ___) => const SizedBox.shrink(),
             ),

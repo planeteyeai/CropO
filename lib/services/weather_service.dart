@@ -434,6 +434,11 @@ class TemperatureApi {
 
   /// Fetches both /current-temperature (today hourly) and
   /// /temperature-forecast (7-day) and merges them.
+  ///
+  /// CropO temperature endpoints require `ACCESS_TOKEN`. When that token is
+  /// missing or the backend returns non-200, fall back to Open-Meteo so
+  /// Weekly / Monthly / Hourly tabs still show live data instead of
+  /// "unavailable".
   static Future<TempForecastResult?> fetch(double lat, double lon, {bool forceRefresh = false}) async {
     final key = _key(lat, lon);
     if (!forceRefresh && _cache.containsKey(key)) return _cache[key];
@@ -500,12 +505,96 @@ class TemperatureApi {
         }
       }
 
-      if (days.isEmpty) { _cache[key] = null; return null; }
+      if (days.isEmpty) {
+        final fallback = await _fetchOpenMeteoFallback(lat, lon);
+        _cache[key] = fallback;
+        return fallback;
+      }
       final result = TempForecastResult(days: days);
       _cache[key] = result;
       return result;
-    } catch (e) {
-      _cache[key] = null;
+    } catch (_) {
+      final fallback = await _fetchOpenMeteoFallback(lat, lon);
+      _cache[key] = fallback;
+      return fallback;
+    }
+  }
+
+  /// Open-Meteo fallback for hourly + up to 16 daily points when CropO
+  /// temperature APIs are unreachable / unauthenticated.
+  static Future<TempForecastResult?> _fetchOpenMeteoFallback(
+      double lat, double lon) async {
+    try {
+      final uri = Uri.parse(
+        'https://api.open-meteo.com/v1/forecast'
+        '?latitude=$lat&longitude=$lon'
+        '&hourly=temperature_2m,precipitation_probability'
+        '&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max'
+        '&forecast_days=16&timezone=auto',
+      );
+      final res = await http.get(uri).timeout(const Duration(seconds: 15));
+      if (res.statusCode != 200) return null;
+
+      final j = json.decode(res.body) as Map<String, dynamic>;
+      final daily = j['daily'] as Map<String, dynamic>?;
+      final hourly = j['hourly'] as Map<String, dynamic>?;
+      if (daily == null) return null;
+
+      final dates = (daily['time'] as List?)?.cast<String>() ?? const <String>[];
+      final maxT = (daily['temperature_2m_max'] as List?) ?? const [];
+      final minT = (daily['temperature_2m_min'] as List?) ?? const [];
+      final rain = (daily['precipitation_probability_max'] as List?) ?? const [];
+      if (dates.isEmpty) return null;
+
+      final hourlyByDate = <String, List<TempHourPoint>>{};
+      if (hourly != null) {
+        final times = (hourly['time'] as List?)?.cast<String>() ?? const <String>[];
+        final temps = (hourly['temperature_2m'] as List?) ?? const [];
+        final rains = (hourly['precipitation_probability'] as List?) ?? const [];
+        for (var i = 0; i < times.length; i++) {
+          final t = times[i];
+          final date = t.length >= 10 ? t.substring(0, 10) : t;
+          final temp = i < temps.length && temps[i] is num
+              ? (temps[i] as num).toDouble()
+              : null;
+          if (temp == null) continue;
+          final rainPct = i < rains.length && rains[i] is num
+              ? (rains[i] as num).toInt()
+              : 0;
+          (hourlyByDate[date] ??= []).add(TempHourPoint(
+            time: t,
+            tempC: temp,
+            rainPct: rainPct,
+          ));
+        }
+      }
+
+      final days = <TempDayForecast>[];
+      for (var i = 0; i < dates.length; i++) {
+        final date = dates[i];
+        final hi = i < maxT.length && maxT[i] is num
+            ? (maxT[i] as num).toDouble()
+            : null;
+        final lo = i < minT.length && minT[i] is num
+            ? (minT[i] as num).toDouble()
+            : null;
+        if (hi == null && lo == null) continue;
+        final avg = ((hi ?? lo!) + (lo ?? hi!)) / 2.0;
+        final rainPct = i < rain.length && rain[i] is num
+            ? (rain[i] as num).toDouble()
+            : 0.0;
+        days.add(TempDayForecast(
+          date: date,
+          avgTempC: avg,
+          avgRainPct: rainPct,
+          minTempC: lo,
+          maxTempC: hi,
+          hourly: hourlyByDate[date] ?? const [],
+        ));
+      }
+      if (days.isEmpty) return null;
+      return TempForecastResult(days: days);
+    } catch (_) {
       return null;
     }
   }

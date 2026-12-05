@@ -46,6 +46,11 @@ dependencies:
   razorpay_flutter: ^1.3.7
   mixpanel_flutter: ^3.2.0
 
+dependency_overrides:
+  # Flutter 3.50 / Dart 3.14 rejects @JS on extension-type constructors
+  # in camera_web 0.3.5+4; 0.3.6 removes those annotations.
+  camera_web: ^0.3.6
+
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -62,43 +67,35 @@ flutter_launcher_icons:
 flutter:
   uses-material-design: true
   assets:
-    - assets/app.env.example
     - assets/i18n/
-    - assets/audio/festival_crackers.wav
     - assets/data/micronutrient_schedule.json
-    - assets/animations/farmer.gif
+    # Role animations — farmer is HQ WebP; others stay GIF (WebP was larger)
+    - assets/animations/farmer.webp
     - assets/animations/warehouse.gif
     - assets/animations/wholesaler.gif
     - assets/animations/logistics.gif
-    - assets/CropO l.jpg
-    - assets/images/CropO GIF.gif
-    - assets/images/animals/male_chicken.gif
-    - assets/images/animals/female_chicken.gif
-    - assets/images/animals/duck.gif
-    - assets/images/animals/lamb.gif
-    - assets/images/animals/rabbit.gif
-    - assets/images/animals/sheep.gif
-    - assets/images/homapges ai .png
-    - assets/images/maize_field.png
-    - assets/images/plant_root.png
-    - assets/images/plant_root_new.png
+    # Onboarding hero kept as bundled WebP fallback when CROPO_HERO_URL is unset.
+    # Prefer --dart-define=CROPO_HERO_URL=... to keep this out of the base APK.
+    - assets/images/CropO GIF.webp
+    - assets/images/animals/male_chicken.webp
+    - assets/images/animals/female_chicken.webp
+    - assets/images/animals/duck.webp
+    - assets/images/animals/lamb.webp
+    - assets/images/animals/rabbit.webp
+    - assets/images/animals/sheep.webp
     - assets/images/farmstatus.png
     - assets/images/farmboard.png
-    - assets/images/fab_icon.png
     - assets/images/ai_help.png
-    - assets/images/assist_icon.png
     - assets/images/cropo_assist_icon.png
     - assets/images/cropo_logo.png
-    - assets/images/diwali_offer_poster_bg.png
     - assets/images/under_maintenance.png
     - assets/images/ai_scan.png
     - assets/images/ai_cam.png
-    - assets/images/asko_chatbot.gif
-    - assets/images/asko_bot.gif
+    - assets/images/asko_chatbot.webp
     - assets/three/farm_3d.html
     - assets/three/three.min.js
-    - assets/images/farmer_walk.gif
-    - assets/images/farmer_hi.gif
+    - assets/images/farmer_walk.webp
+    - assets/images/farmer_hi.webp
     - assets/images/dummy_warehouse/
     - assets/crops/wheat.png
     - assets/crops/corn.png

@@ -2,6 +2,7 @@
 *.class
 *.log
 *.pyc
+*.pyo
 *.swp
 .DS_Store
 .atom/
@@ -10,8 +11,10 @@
 .svn/
 .swiftpm/
 migrate_working_dir/
+Thumbs.db
+Desktop.ini
 
-# IntelliJ / VS Code
+# IntelliJ / VS Code / Cursor
 *.iml
 *.ipr
 *.iws
@@ -21,6 +24,8 @@ migrate_working_dir/
 !.vscode/tasks.json
 !.vscode/launch.json
 !.vscode/extensions.json
+.cursor/
+.agent-transcripts/
 
 # Flutter / Dart
 .dart_tool/
@@ -38,6 +43,14 @@ coverage/
 app.*.symbols
 app.*.map.json
 
+# Built packages (never commit release binaries)
+*.apk
+*.aab
+*.ap_
+*.ipa
+*.app.dSYM.zip
+*.symbols.zip
+
 # Android
 **/android/**/gradle-wrapper.jar
 **/android/.gradle
@@ -47,9 +60,13 @@ app.*.map.json
 **/android/local.properties
 **/android/**/GeneratedPluginRegistrant.java
 **/android/key.properties
+**/android/app/key.properties
 *.jks
+*.keystore
 **/android/keystore/
 **/android/keystore.jks
+**/android/app/*.jks
+**/android/app/*.keystore
 
 # iOS / macOS
 **/ios/**/*.mode1v3
@@ -96,18 +113,59 @@ app.*.map.json
 # Web
 **/web/flutter_service_worker.js
 
+# ??? Secrets / credentials (NEVER commit real values) ?????????????????????
+.env
+.env.*
+!.env.example
+**/.env
+!**/.env.example
 assets/.env
-# Root .env (optional duplicate for editors); Flutter loads assets/.env â€” do not commit real keys to public repos.
-/.env
-.env.local
+assets/.env.override
+assets/app.env
+assets/app.env.example
+assets/local-api-values.txt
 **/secrets/
 *.pem
+*.p12
+*.mobileprovision
+google-services.json.local
+GoogleService-Info.plist.local
 
-# Env overrides (if you use a second file for secrets)
-assets/.env.override
-
-# Local Flutter env (secrets) — use assets/app.env.example
-assets/app.env
-assets/local-api-values.txt
+# ??? Local-only / one-off scripts & outputs (not for Play deploy) ?????????
+_strings.txt
 _patch_langs.py
+tools/cdn_host/
+tools/wireless_debug_qr.png
+tools/wireless_debug_qr.html
+tools/make_wireless_qr.py
+tools/check_symbol_and_size.py
+# Keep: tools/gif_to_webp_hq.py, fix_lfs_placeholders.py, compute_app_size.py
 
+# ??? Legacy GIF sources superseded by WebP (do NOT ship; not in pubspec) ??
+# Still shipped (keep tracked): warehouse / wholesaler / logistics role GIFs.
+assets/images/CropO GIF.gif
+assets/images/asko_chatbot.gif
+assets/images/asko_bot.gif
+assets/images/asko_bot.webp
+assets/images/farmer_walk.gif
+assets/images/farmer_hi.gif
+assets/animations/farmer.gif
+assets/images/animals/*.gif
+assets/gifs/
+assets/audio/festival_crackers.wav
+assets/CropO l.jpg
+assets/images/homapges ai .png
+assets/images/maize_field.png
+assets/images/plant_root.png
+assets/images/plant_root_new.png
+assets/images/fab_icon.png
+assets/images/assist_icon.png
+assets/images/diwali_offer_poster_bg.png
+
+# Scratch / editor dumps
+*.tmp
+*.bak
+*~
+.DS_Store
+__pycache__/
+*.zip

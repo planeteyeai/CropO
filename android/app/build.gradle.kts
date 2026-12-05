@@ -59,6 +59,12 @@ android {
         versionCode = flutter.versionCode
         versionName = flutter.versionName
         multiDexEnabled = true
+        // Ship only 64-bit ARM in the AAB. Play already splits ABIs; this
+        // drops armeabi-v7a / x86 / x86_64 native libs from the bundle and
+        // shrinks download size for modern devices (vast majority of users).
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
     }
 
     buildTypes {

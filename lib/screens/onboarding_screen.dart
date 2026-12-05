@@ -9,6 +9,7 @@ import 'forgot_password_screen.dart';
 import '../utils/mixpanel_events.dart';
 
 import '../widgets/tx.dart';
+import '../widgets/cached_remote_image.dart';
 // ═══════════════════════════════════════════════════════════════════════════
 //  OnboardingScreen — 4-role animated login/register
 // ═══════════════════════════════════════════════════════════════════════════
@@ -109,7 +110,9 @@ class _OnboardingScreenState extends State<OnboardingScreen>
 
   String get _gifAsset {
     switch (_selected) {
-      case _Role.farmer:    return 'assets/animations/farmer.gif';
+      // farmer WebP is ~44% smaller; warehouse/wholesaler/logistics stay GIF
+      // (palette clips that grow when re-encoded as WebP).
+      case _Role.farmer:    return 'assets/animations/farmer.webp';
       case _Role.warehouse: return 'assets/animations/warehouse.gif';
       case _Role.wholesaler:return 'assets/animations/wholesaler.gif';
       case _Role.logistics: return 'assets/animations/logistics.gif';
@@ -153,10 +156,9 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     return Scaffold(
       backgroundColor: Colors.black,
       body: Stack(children: [
-        // ── Static background image ────────────────────────────────────
+        // ── Hero: remote cache when CROPO_HERO_URL set, else bundled WebP ─
         Positioned.fill(
-          child: Image.asset('assets/images/CropO GIF.gif',
-              fit: BoxFit.cover)),
+          child: CachedRemoteImage.cropoHero(fit: BoxFit.cover)),
 
         // ── Role GIF overlay (fades in on role tap) ────────────────────
         if (_selected != _Role.none && _gifAsset.isNotEmpty)
@@ -788,7 +790,7 @@ class _CropOLogo extends StatelessWidget {
           child: SizedBox(
             width: circleD,
             height: circleD,
-            child: Image.asset('assets/images/asko_chatbot.gif', fit: BoxFit.cover),
+            child: Image.asset('assets/images/asko_chatbot.webp', fit: BoxFit.cover),
           ),
         ),
       ],
