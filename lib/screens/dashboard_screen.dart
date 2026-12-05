@@ -628,7 +628,7 @@ class _DashboardScreenState extends State<DashboardScreen>
         ctaLabel: 'View Forecast',
         onCta: _openWeatherSheet,
         source: BubbleSource.weather,
-        gifAsset: 'assets/images/animals/duck.webp',
+        gifAsset: 'assets/images/animals/duck.gif',
       ),
 
       // ── Water uptake → from FARM STATUS ────────────────────────────
@@ -655,7 +655,7 @@ class _DashboardScreenState extends State<DashboardScreen>
         ctaLabel: 'Open Pest Layer',
         onCta: () => _openEngageLayer('PESTS'),
         source: BubbleSource.farmStatus,
-        gifAsset: 'assets/images/animals/female_chicken.webp',
+        gifAsset: 'assets/images/animals/female_chicken.gif',
       ),
 
       // ── Growth → from FARM STATUS ───────────────────────────────────
@@ -669,7 +669,7 @@ class _DashboardScreenState extends State<DashboardScreen>
         ctaLabel: 'Open Growth Layer',
         onCta: () => _openEngageLayer('GROWTH'),
         source: BubbleSource.farmStatus,
-        gifAsset: 'assets/images/animals/lamb.webp',
+        gifAsset: 'assets/images/animals/lamb.gif',
       ),
 
       // ── Soil moisture → from FARM STATUS ────────────────────────────
@@ -683,7 +683,7 @@ class _DashboardScreenState extends State<DashboardScreen>
         ctaLabel: 'Open Soil Layer',
         onCta: () => _openEngageLayer('SOIL'),
         source: BubbleSource.farmStatus,
-        gifAsset: 'assets/images/animals/rabbit.webp',
+        gifAsset: 'assets/images/animals/rabbit.gif',
       ),
 
       // ── Market price → from live mandi marquee ──────────────────────
@@ -697,7 +697,7 @@ class _DashboardScreenState extends State<DashboardScreen>
         ctaLabel: 'Check Rates',
         onCta: () => setState(() => _panel = ActivePanel.market),
         source: BubbleSource.market,
-        gifAsset: 'assets/images/animals/male_chicken.webp',
+        gifAsset: 'assets/images/animals/male_chicken.gif',
       ),
 
       // ── Chatbot → from AI HELP ──────────────────────────────────────
@@ -757,7 +757,7 @@ class _DashboardScreenState extends State<DashboardScreen>
             field: widget.field,
             actionableAlerts: widget.actionableAlerts)),
         source: BubbleSource.farmBoard,
-        gifAsset: 'assets/images/animals/sheep.webp',
+        gifAsset: 'assets/images/animals/sheep.gif',
       ),
     ];
 
@@ -7761,7 +7761,7 @@ class _TodaysPlanIntroOverlayState extends State<_TodaysPlanIntroOverlay>
           top: -92, right: -14,
           child: IgnorePointer(
             child: Image.asset(
-              'assets/images/animals/male_chicken.webp',
+              'assets/images/animals/male_chicken.gif',
               width: 192,
               cacheWidth: 384,
               errorBuilder: (_, __, ___) => const SizedBox.shrink(),

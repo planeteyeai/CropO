@@ -69,19 +69,18 @@ flutter:
   assets:
     - assets/i18n/
     - assets/data/micronutrient_schedule.json
-    # Role animations — farmer is HQ WebP; others stay GIF (WebP was larger)
-    - assets/animations/farmer.webp
+    # Animations — exact assets from commit 25bde14 (GIF, not WebP).
+    - assets/animations/farmer.gif
     - assets/animations/warehouse.gif
     - assets/animations/wholesaler.gif
     - assets/animations/logistics.gif
-    # Ship only git-tracked assets (large GIFs are gitignored — use WebP).
-    - assets/images/CropO GIF.webp
-    - assets/images/animals/male_chicken.webp
-    - assets/images/animals/female_chicken.webp
-    - assets/images/animals/duck.webp
-    - assets/images/animals/lamb.webp
-    - assets/images/animals/rabbit.webp
-    - assets/images/animals/sheep.webp
+    - assets/images/CropO GIF.gif
+    - assets/images/animals/male_chicken.gif
+    - assets/images/animals/female_chicken.gif
+    - assets/images/animals/duck.gif
+    - assets/images/animals/lamb.gif
+    - assets/images/animals/rabbit.gif
+    - assets/images/animals/sheep.gif
     - assets/images/farmstatus.png
     - assets/images/farmboard.png
     - assets/images/ai_help.png
@@ -90,11 +89,12 @@ flutter:
     - assets/images/under_maintenance.png
     - assets/images/ai_scan.png
     - assets/images/ai_cam.png
-    - assets/images/asko_chatbot.webp
+    - assets/images/asko_chatbot.gif
+    - assets/images/asko_bot.gif
     - assets/three/farm_3d.html
     - assets/three/three.min.js
-    - assets/images/farmer_walk.webp
-    - assets/images/farmer_hi.webp
+    - assets/images/farmer_walk.gif
+    - assets/images/farmer_hi.gif
     - assets/images/dummy_warehouse/
     - assets/crops/wheat.png
     - assets/crops/corn.png

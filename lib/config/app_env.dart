@@ -255,7 +255,7 @@ class AppEnv {
 
   /// Full-quality onboarding hero WebP URL (CDN / first-run download).
   /// When set, the ~64 MB clip is fetched once and cached — not shipped in
-  /// the base APK. Leave empty to use the bundled `CropO GIF.webp` asset.
+  /// the base APK. Leave empty to use the bundled `CropO GIF.gif` asset.
   static const String cropoHeroUrl =
       String.fromEnvironment('CROPO_HERO_URL', defaultValue: '');
 

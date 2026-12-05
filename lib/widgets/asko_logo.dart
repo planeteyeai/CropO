@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-/// AskO mark — shipped animated WebP (GIF sources are gitignored for deploy size).
+/// AskO mark — same as commit 25bde14: play `asko_chatbot.gif` via [Image.asset].
 class AskoLogo extends StatelessWidget {
   final double size;
   final bool spin;
@@ -8,7 +8,7 @@ class AskoLogo extends StatelessWidget {
   final BoxFit fit;
   final int? cacheSize;
 
-  static const String asset = 'assets/images/asko_chatbot.webp';
+  static const String asset = 'assets/images/asko_chatbot.gif';
 
   const AskoLogo({
     super.key,

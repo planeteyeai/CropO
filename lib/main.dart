@@ -1542,7 +1542,7 @@ class _AppNavigatorState extends State<AppNavigator> with WidgetsBindingObserver
     backgroundColor: AppColors.background,
     body: Center(
       child: Column(mainAxisSize: MainAxisSize.min, children: [
-        Image.asset('assets/images/farmer_walk.webp',
+        Image.asset('assets/images/farmer_walk.gif',
             height: 220, fit: BoxFit.contain,
             cacheHeight: 440),
         const SizedBox(height: 8),

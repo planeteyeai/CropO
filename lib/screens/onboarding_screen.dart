@@ -112,7 +112,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
     switch (_selected) {
       // farmer WebP is ~44% smaller; warehouse/wholesaler/logistics stay GIF
       // (palette clips that grow when re-encoded as WebP).
-      case _Role.farmer:    return 'assets/animations/farmer.webp';
+      case _Role.farmer:    return 'assets/animations/farmer.gif';
       case _Role.warehouse: return 'assets/animations/warehouse.gif';
       case _Role.wholesaler:return 'assets/animations/wholesaler.gif';
       case _Role.logistics: return 'assets/animations/logistics.gif';
@@ -158,7 +158,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
       body: Stack(children: [
         // ── Hero GIF (same as commit 25bde14) ─────────────────────────
         Positioned.fill(
-          child: Image.asset('assets/images/CropO GIF.webp',
+          child: Image.asset('assets/images/CropO GIF.gif',
               fit: BoxFit.cover)),
 
         // ── Role GIF overlay (fades in on role tap) ────────────────────

@@ -18,7 +18,7 @@ class RemoteAssetCache {
   static const String cropoHeroFileName = 'cropo_hero.webp';
   static const String cropoHeroPlaceholder = 'assets/images/cropo_logo.png';
   static const String cropoHeroBundledFallback =
-      'assets/images/CropO GIF.webp';
+      'assets/images/CropO GIF.gif';
 
   /// Local filesystem path for [url], or null on web / failure.
   static Future<String?> getLocalPath({

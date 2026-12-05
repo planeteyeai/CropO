@@ -151,16 +151,9 @@ local_api_proxy_server.py
 fruit_proxy_server.js
 # Keep: tools/gif_to_webp_hq.py, fix_lfs_placeholders.py, compute_app_size.py
 
-# Local oversized GIF sources (do NOT ship — pubspec uses tracked *.webp).
-# Still shipped (keep tracked): warehouse / wholesaler / logistics role GIFs.
-assets/images/CropO GIF.gif
-assets/images/asko_chatbot.gif
-assets/images/asko_bot.gif
+# Keep commit-25bde14 GIFs tracked (AskO / farmer / animals / CropO hero).
+# Optional local-only / unused media:
 assets/images/asko_bot.webp
-assets/images/farmer_walk.gif
-assets/images/farmer_hi.gif
-assets/animations/farmer.gif
-assets/images/animals/*.gif
 assets/gifs/
 assets/audio/festival_crackers.wav
 assets/CropO l.jpg
@@ -171,6 +164,13 @@ assets/images/plant_root_new.png
 assets/images/fab_icon.png
 assets/images/assist_icon.png
 assets/images/diwali_offer_poster_bg.png
+# Blurry WebP substitutes — do not ship; GIFs are the source of truth.
+assets/images/CropO GIF.webp
+assets/images/asko_chatbot.webp
+assets/images/farmer_walk.webp
+assets/images/farmer_hi.webp
+assets/animations/farmer.webp
+assets/images/animals/*.webp
 
 # Scratch / editor dumps
 *.tmp
